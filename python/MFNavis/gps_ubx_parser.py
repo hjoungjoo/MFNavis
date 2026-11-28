@@ -351,7 +351,10 @@ class UBXParser:
                 logger.exception("Error reading data.")
                 break
 
-            await asyncio.sleep(0.1)  # Prevent tight loop
+            # GPSD already paces live reads. Sleeping here caps throughput and
+            # makes receiver timestamps fall behind on a busy stream.
+            if self.file_path:
+                await asyncio.sleep(0.1)
 
         # Ensure cleanup when loop ends
         self._version_result("GPS VER\nDisconnected")

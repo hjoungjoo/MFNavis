@@ -1,8 +1,10 @@
 import asyncio
 import struct
+from queue import Queue
 
 import pytest
 
+from PiFinder.gps_ubx import process_messages
 from PiFinder.gps_ubx_parser import UBXParser
 
 
@@ -156,6 +158,36 @@ def drain(parser):
         return [msg async for msg in parser.parse_messages()]
 
     return asyncio.run(collect())
+
+
+@pytest.mark.unit
+def test_live_gps_delivers_buffered_time_samples_without_pacing(monkeypatch):
+    frames = [
+        make_frame(1, 0x20, struct.pack("<IihbBI", tow, 0, 2300, 18, 7, 10))
+        for tow in (1000, 2000, 3000)
+    ]
+    parser = UBXParser(
+        None, reader=FakeReader(frames[0][:5], frames[0][5:], *frames[1:])
+    )
+    gps_queue = Queue()
+    for _ in range(51):
+        gps_queue.put(("satellites", ()))
+    delays = []
+
+    async def record_sleep(delay):
+        if delay > 0:
+            delays.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", record_sleep)
+    asyncio.run(process_messages(parser.parse_messages, gps_queue, Queue(), {}))
+    samples = []
+    while not gps_queue.empty():
+        tag, content = gps_queue.get_nowait()
+        if tag == "time":
+            samples.append(content["time"])
+    assert len(samples) == 3
+    assert [(t - samples[0]).total_seconds() for t in samples] == [0, 1, 2]
+    assert delays == []
 
 
 @pytest.mark.unit

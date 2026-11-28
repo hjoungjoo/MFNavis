@@ -96,6 +96,8 @@ async def process_messages(
     wait=0,
     info=None,
     clock=time.monotonic,
+    *,
+    pace_replay=False,
 ):
     gps_locked = False
     last_nav_sat = None  # monotonic stamp of the most recent NAV-SAT message
@@ -214,11 +216,14 @@ async def process_messages(
                 )
                 logger.debug("GPS fix: %s", msg)
 
-        # Wait a bit more on processing, if messages pile up in the queue
-        if gps_queue.qsize() > 50:
-            await asyncio.sleep(0.7)
-        elif gps_queue.qsize() > 10:
-            await asyncio.sleep(0.1)
+        # File playback can pause at its source. A live receiver keeps sending
+        # while we sleep, leaving old fixes and times queued in the socket.
+        if pace_replay:
+            pending = gps_queue.qsize()
+            if pending > 50:
+                await asyncio.sleep(0.7)
+            elif pending > 10:
+                await asyncio.sleep(0.1)
         await asyncio.sleep(wait)
 
 

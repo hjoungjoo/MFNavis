@@ -42,6 +42,7 @@ async def emit(f_path: str, gps_queue: Queue, console_queue: Queue, filename: st
             error_info,
             wait=0,
             info=filename,
+            pace_replay=True,
         )
         while gps_queue.qsize() > 20:
             logger.error("GPS queue: %s", gps_queue.qsize())
