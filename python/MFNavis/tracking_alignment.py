@@ -369,9 +369,17 @@ class AlignmentDispatcher:
             )
             return
         if decision == "solved_alignment":
-            if p.get("origin") == "lcd":
-                cfg.save_target_pixel(pixel)
-            shared.set_target_pixel(pixel)
+            try:
+                if p.get("origin") == "lcd":
+                    cfg.save_target_pixel(pixel)
+                if p.get("skysafari_request_id") is None:
+                    shared.set_target_pixel(pixel)
+                else:
+                    service.apply_skysafari_alignment(p["skysafari_request_id"], pixel)
+            except (OSError, ValueError, RuntimeError) as exc:
+                self._status("error", reason=str(exc))
+                self.pending = None
+                return
             reason = "accepted_solve"
             if p["mount_sync_enabled"]:
                 from PiFinder.calc_utils import catalog_to_equinox_of_date

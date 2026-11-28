@@ -28,7 +28,7 @@ from PIL import Image
 # Installs the ``_()`` gettext builtin that PiFinder.ui modules rely on.
 import PiFinder.i18n  # noqa: F401
 
-from PiFinder import config
+from PiFinder import config, pos_server
 from PiFinder.displays import get_display
 from PiFinder.state import SharedStateObj, UIState
 from PiFinder.types.positioning import AlignedResult
@@ -105,6 +105,82 @@ def saved_point(cfg, index):
 @pytest.mark.unit
 def test_shared_state_starts_from_the_active_telescopes_point(shared_state):
     assert tuple(shared_state.target_pixel()) == tuple(POINT_A)
+
+
+@pytest.mark.unit
+def test_skysafari_sync_window_saves_second_point_and_starts_a_new_pair(
+    cfg, shared_state, monkeypatch
+):
+    # Exercise the LX200 entry point. Each solve yields a distinct pixel so a
+    # saved first point or a write on the third request is visible on disk.
+    monkeypatch.setattr(pos_server, "pos_server_config", cfg)
+    monkeypatch.setattr(pos_server, "_get_config_option", lambda key, default: default)
+    monkeypatch.setattr(pos_server, "_mount_control_status", lambda: {})
+    monkeypatch.setattr(pos_server, "_has_solved_pointing", lambda _: True)
+    monkeypatch.setattr(pos_server, "_catalog_target", lambda _, ra, dec: (ra, dec))
+    monkeypatch.setattr(pos_server, "_publish_push_target", lambda *a, **k: None)
+    monkeypatch.setattr(pos_server, "projection_context", lambda *_: ())
+    monkeypatch.setattr(pos_server, "mountcontrol_queue", None)
+    monkeypatch.setattr(pos_server, "goto_guide_queue", None)
+    ui = queue.Queue()
+    monkeypatch.setattr(pos_server, "ui_queue", ui, raising=False)
+    monkeypatch.setattr(pos_server, "_lx200_target_host", "192.0.2.1")
+    monkeypatch.setattr(pos_server, "sr_result", (1, 0, 0))
+    monkeypatch.setattr(pos_server, "sd_result", (1, 2, 0, 0))
+    shared_state.solution().last_solve_success = 1
+    for when, pixel, saved in (
+        (100, (101, 201), POINT_A),
+        (120, (102, 202), [102, 202]),
+        (121, (103, 203), [102, 202]),
+        (141.001, (104, 204), [102, 202]),
+        (142, (105, 205), [105, 205]),
+    ):
+        monkeypatch.setattr(pos_server.time, "monotonic", lambda: when)
+        monkeypatch.setattr(pos_server, "cached_target_pixel", lambda *a, **k: pixel)
+        assert pos_server.handle_frame(":CM#", shared_state) == "Coordinates matched.#"
+        assert shared_state.target_pixel() == pixel
+        assert saved_point(cfg, 0) == saved
+    assert SharedStateObj().target_pixel() == (105, 205)
+    assert saved_point(cfg, 1) is None
+    assert list(ui.queue) == ["alignment_saved", "alignment_saved"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("interruption", ["client", "failed_sync", "lcd", "telescope"])
+def test_skysafari_confirmation_requires_consecutive_alignment_on_same_scope(
+    cfg, shared_state, interruption
+):
+    first = shared_state.begin_skysafari_alignment("client A")
+    assert not shared_state.apply_skysafari_alignment(first, (123, 234))
+    client = "client A"
+    if interruption == "client":
+        client = "client B"
+    elif interruption == "failed_sync":
+        shared_state.begin_skysafari_alignment(client)  # no optical result
+    elif interruption == "lcd":
+        shared_state.set_target_pixel((256, 256))
+    else:
+        cfg.equipment.active_telescope_index = 1
+        cfg.save_equipment()
+    second = shared_state.begin_skysafari_alignment(client)
+    assert not shared_state.apply_skysafari_alignment(second, (200, 300))
+    assert saved_point(cfg, 0) == POINT_A and saved_point(cfg, 1) is None
+
+
+@pytest.mark.unit
+def test_delayed_second_solve_uses_request_time_and_can_only_save_once(
+    cfg, shared_state, monkeypatch
+):
+    monkeypatch.setattr(pos_server.time, "monotonic", lambda: 100.0)
+    first = shared_state.begin_skysafari_alignment("client")
+    shared_state.apply_skysafari_alignment(first, (101, 201))
+    monkeypatch.setattr(pos_server.time, "monotonic", lambda: 119.0)
+    second = shared_state.begin_skysafari_alignment("client")
+    monkeypatch.setattr(pos_server.time, "monotonic", lambda: 132.0)
+    assert shared_state.apply_skysafari_alignment(second, (102, 202))
+    with pytest.raises(ValueError, match="superseded"):
+        shared_state.apply_skysafari_alignment(second, (103, 203))
+    assert saved_point(cfg, 0) == [102, 202]
 
 
 @pytest.mark.unit

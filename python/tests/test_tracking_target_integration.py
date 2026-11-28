@@ -565,7 +565,7 @@ def test_common_dispatcher_completes_once_and_uses_remaining_wait(
 
 
 @pytest.mark.parametrize("origin", ["lcd", "skysafari", "web", "user"])
-def test_common_dispatcher_persists_only_successful_lcd_alignment(monkeypatch, origin):
+def test_single_alignment_persists_only_for_lcd(monkeypatch, origin):
     ledger, shared, _service, cfg, dispatcher = dispatcher_scene(monkeypatch)
     dispatcher.submit(alignment_command(40.0, 20.0, origin=origin), cfg)
     assert ledger.update()["status"]["result"] == "solved_alignment"
@@ -574,6 +574,24 @@ def test_common_dispatcher_persists_only_successful_lcd_alignment(monkeypatch, o
         cfg.save_target_pixel.assert_called_once_with((260, 250))
     else:
         cfg.save_target_pixel.assert_not_called()
+
+
+def test_skysafari_sync_reaches_optical_result_through_dispatcher(monkeypatch):
+    from PiFinder import pos_server
+
+    _, shared, service, cfg, dispatcher = dispatcher_scene(monkeypatch)
+    shared.begin_skysafari_alignment = Mock(return_value="external-sync")
+    service.apply_skysafari_alignment = Mock()
+    guide = queue.Queue()
+    monkeypatch.setattr(pos_server, "goto_guide_queue", guide)
+    monkeypatch.setattr(pos_server, "_get_config_option", cfg.get_option)
+    monkeypatch.setattr(pos_server, "_mount_control_status", lambda: {})
+    monkeypatch.setattr(pos_server, "_target_from_parsed_coordinates", lambda: (40, 20))
+    assert pos_server.handle_frame(":CM#", shared) == "Alignment requested.#"
+    dispatcher.submit(guide.get_nowait(), cfg)
+    service.apply_skysafari_alignment.assert_called_once_with(
+        "external-sync", (260, 250)
+    )
 
 
 @pytest.mark.parametrize("sync_result", [True, False, "timeout"])

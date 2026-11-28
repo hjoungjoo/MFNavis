@@ -1166,7 +1166,9 @@ def _set_imu_alignment_from_target_if_no_solve(
     return True
 
 
-def _align_pifinder_if_enabled(shared_state, ra_deg: float, dec_deg: float) -> bool:
+def _align_pifinder_if_enabled(
+    shared_state, ra_deg: float, dec_deg: float, request_id: str
+) -> bool:
     if not _get_config_option("skysafari_pifinder_align", True):
         return False
     started = time.monotonic()
@@ -1193,13 +1195,15 @@ def _align_pifinder_if_enabled(shared_state, ra_deg: float, dec_deg: float) -> b
         logger.warning("SkySafari cached align unavailable: %s", exc)
         return False
 
+    saved = shared_state.apply_skysafari_alignment(request_id, target_pixel)
+    if saved:
+        ui_queue.put("alignment_saved")
     if mountcontrol_queue is not None and _mount_control_enabled():
         mountcontrol_queue.put({"type": "toggle_guide_correction", "enabled": False})
-    # Runtime alignment stays in shared RAM; only successful LCD alignment
-    # replaces the saved startup alignment point.
-    shared_state.set_target_pixel(target_pixel)
     if console_queue is not None:
-        console_queue.put("SkySafari Alignment Set")
+        console_queue.put(
+            "SkySafari Alignment Saved" if saved else "SkySafari Alignment Set"
+        )
     logger.info(
         "SkySafari MFNavis align set target pixel: %s "
         "(solve age %.3fs, pose source %s, %.1fms)",
@@ -1447,6 +1451,7 @@ def handle_slew_command(shared_state, _input_str: str):
 
 
 def handle_sync_command(shared_state, _input_str: str):
+    request_id = shared_state.begin_skysafari_alignment(_lx200_target_host)
     parsed_target = _target_from_parsed_coordinates()
     target_source = "parsed_coordinates" if parsed_target is not None else "last_goto"
     target = parsed_target or last_target_coordinates
@@ -1467,14 +1472,14 @@ def handle_sync_command(shared_state, _input_str: str):
     ):
         from PiFinder.tracking_alignment import alignment_command
 
-        goto_guide_queue.put(
-            alignment_command(
-                ra_deg,
-                dec_deg,
-                frame="catalog" if is_stellarium else "of_date",
-                origin="skysafari",
-            )
+        command = alignment_command(
+            ra_deg,
+            dec_deg,
+            frame="catalog" if is_stellarium else "of_date",
+            origin="skysafari",
         )
+        command["skysafari_request_id"] = request_id
+        goto_guide_queue.put(command)
         return "Alignment requested."
     has_solved_pointing = _has_solved_pointing(shared_state)
     pifinder_aligned = False
@@ -1488,7 +1493,15 @@ def handle_sync_command(shared_state, _input_str: str):
         # (target_pixel) changes through the LCD menu alone.
         if goto_method == "mfnavis":
             ra_deg, dec_deg = _catalog_target(shared_state, ra_deg, dec_deg)
-            pifinder_aligned = _align_pifinder_if_enabled(shared_state, ra_deg, dec_deg)
+            try:
+                pifinder_aligned = _align_pifinder_if_enabled(
+                    shared_state, ra_deg, dec_deg, request_id
+                )
+            except (OSError, ValueError, RuntimeError) as exc:
+                logger.warning("SkySafari alignment could not be applied: %s", exc)
+                if console_queue is not None:
+                    console_queue.put("SkySafari Alignment Failed")
+                return "Alignment unavailable."
             if (
                 _get_config_option("skysafari_pifinder_align", True)
                 and not pifinder_aligned
@@ -1500,7 +1513,7 @@ def handle_sync_command(shared_state, _input_str: str):
                     shared_state,
                     ra_deg,
                     dec_deg,
-                    align_target=True,
+                    skysafari_request_id=request_id,
                 ):
                     return "Alignment requested."
                 # Do not partially sync the mount or arm tracking after a
@@ -1516,7 +1529,7 @@ def handle_sync_command(shared_state, _input_str: str):
                 goto_guide_queue,
                 shared_state,
                 *_catalog_target(shared_state, ra_deg, dec_deg),
-                align_target=True,
+                skysafari_request_id=request_id,
             ):
                 return "Alignment requested."
         if os.environ.get("MFNAVIS_VISUAL_TRACKING_EXPERIMENT"):

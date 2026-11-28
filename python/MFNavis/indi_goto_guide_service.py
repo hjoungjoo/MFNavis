@@ -129,10 +129,12 @@ class IndiGotoGuideService:
         mountcontrol_queue: Optional[Queue],
         shared_state: Any,
         alert_queue: Optional[Queue] = None,
+        ui_queue: Optional[Queue] = None,
     ):
         self.service_queue = service_queue
         self.mountcontrol_queue = mountcontrol_queue
         self.shared_state = shared_state
+        self.ui_queue = ui_queue
         self.error_notifier = ErrorNotifier(alert_queue, "GoTo / Guide")
         self.started_at = time.time()
         self.updated_at = 0.0
@@ -170,6 +172,7 @@ class IndiGotoGuideService:
         self.user_arrival_after_wall = 0.0
         self.user_arrival_after_mono = 0.0
         self.user_arrival_align_target = False
+        self.user_arrival_skysafari_request_id = None
         self.pulse_align_sent = False
         self.pulse_align_started_at = 0.0
         self.pulse_align_progress: dict[str, Any] = {}
@@ -838,8 +841,8 @@ class IndiGotoGuideService:
     def _restore_alignment_handoff(self) -> None:
         """Consume an explicit, short-lived maintenance restart handoff.
 
-        SkySafari alignment remains session-only. Ordinary starts use the
-        saved LCD alignment; maintenance can preserve RAM without rewriting it.
+        Ordinary starts use the saved alignment. Maintenance can preserve a
+        temporary alignment across restart without rewriting that saved point.
         """
         path = utils.runtime_dir / "alignment_restart.json"
         try:
@@ -1398,6 +1401,7 @@ class IndiGotoGuideService:
         self.user_arrival_after_wall = time.time()
         self.user_arrival_after_mono = time.monotonic()
         self.user_arrival_align_target = bool(command.get("align_target"))
+        self.user_arrival_skysafari_request_id = command.get("skysafari_request_id")
         self.phase = "arrived_waiting_solve"
         self.service_state = "waiting"
         self.goto_timing.update(stage="user_arrived", user_arrived_wall=time.time())
@@ -1459,7 +1463,21 @@ class IndiGotoGuideService:
                 self.wait_reason = f"SkySafari alignment waiting: {exc}"
                 self.last_action = self.wait_reason
                 return
-            self.shared_state.set_target_pixel(pixel)
+            try:
+                if self.user_arrival_skysafari_request_id is None:
+                    self.shared_state.set_target_pixel(pixel)
+                else:
+                    self.apply_skysafari_alignment(
+                        self.user_arrival_skysafari_request_id, pixel
+                    )
+            except (OSError, ValueError, RuntimeError) as exc:
+                self.user_arrival_pending = False
+                self.phase = self.service_state = "error"
+                self.wait_reason = self.last_action = (
+                    f"SkySafari alignment failed: {exc}"
+                )
+                logger.warning("%s", self.wait_reason)
+                return
             if cfg.get_option("mount_control", False) and cfg.get_option(
                 "skysafari_indi_sync", True
             ):
@@ -1500,6 +1518,11 @@ class IndiGotoGuideService:
             if aligned
             else "tracking target fixed from recovered plate solve"
         )
+
+    def apply_skysafari_alignment(self, request_id, pixel):
+        saved = self.shared_state.apply_skysafari_alignment(request_id, pixel)
+        if saved and self.ui_queue is not None:
+            self.ui_queue.put("alignment_saved")
 
     def _begin_manual_retarget(self) -> None:
         """User movement replaces the GoTo destination after release/settle."""
@@ -3732,9 +3755,10 @@ def run(
     shared_state: Any,
     log_queue: Queue,
     alert_queue: Optional[Queue] = None,
+    ui_queue: Optional[Queue] = None,
 ) -> None:
     MultiprocLogging.configurer(log_queue)
     service = IndiGotoGuideService(
-        service_queue, mountcontrol_queue, shared_state, alert_queue
+        service_queue, mountcontrol_queue, shared_state, alert_queue, ui_queue
     )
     service.run()

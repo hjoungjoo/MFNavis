@@ -22,7 +22,13 @@ def waiting(monkeypatch, tmp_path):
         )
     )
     solution = SimpleNamespace(last_solve_success=990, last_solve_attempt=999)
-    return status, solution, SimpleNamespace(solution=lambda: solution)
+    return (
+        status,
+        solution,
+        SimpleNamespace(
+            solution=lambda: solution, begin_skysafari_alignment=lambda client: "sync"
+        ),
+    )
 
 
 def test_lcd_align_confirms_unsolved_arrival_without_waiting_for_solver(waiting):
@@ -91,6 +97,7 @@ def test_skysafari_unsolved_align_preserves_catalogue_alignment_intent(
         dec=30,
         requested_wall=1000,
         align_target=True,
+        skysafari_request_id="sync",
     )
 
 

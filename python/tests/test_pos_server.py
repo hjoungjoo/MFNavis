@@ -26,6 +26,9 @@ class DummyLocation:
 
 
 class DummyState:
+    def begin_skysafari_alignment(self, client):
+        return "sync"
+
     def __init__(self, imu_sample, solution=None, dt=None, location=None):
         self._imu_sample = imu_sample
         self._solution = solution
@@ -1232,8 +1235,10 @@ class _AlignState:
     def __init__(self):
         self.target_pixel = None
 
-    def set_target_pixel(self, value):
+    def apply_skysafari_alignment(self, request_id, value):
+        assert request_id == "sync"
         self.target_pixel = value
+        return False
 
     def solution(self):
         return SimpleNamespace(last_solve_success=time.time() - 1)
@@ -1269,7 +1274,7 @@ def test_skysafari_align_uses_cached_projection_without_solver_queue(monkeypatch
 
     monkeypatch.setattr(pos_server, "cached_target_pixel", cached)
 
-    assert pos_server._align_pifinder_if_enabled(state, 12.3, 45.6)
+    assert pos_server._align_pifinder_if_enabled(state, 12.3, 45.6, "sync")
     assert commands.empty() and responses.empty()
     assert calls == [(12.3, 45.6, ("optics",))]
     assert console.get_nowait() == "SkySafari Alignment Set"
@@ -1297,7 +1302,7 @@ def test_skysafari_align_refuses_bad_cache_without_delayed_command(monkeypatch, 
 
     monkeypatch.setattr(pos_server, "cached_target_pixel", unavailable)
     state = _AlignState()
-    assert not pos_server._align_pifinder_if_enabled(state, 12.3, 45.6)
+    assert not pos_server._align_pifinder_if_enabled(state, 12.3, 45.6, "sync")
     assert commands.empty() and responses.empty()
     assert state.target_pixel is None
     assert "target_pixel" not in cfg.options

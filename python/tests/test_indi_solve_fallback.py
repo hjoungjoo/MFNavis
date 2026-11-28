@@ -1051,7 +1051,13 @@ def test_deferred_skysafari_align_changes_eyepiece_axis_not_catalogue_target(
     service.sync_goto_request_id = None
     service.phase = "native_pending"
     service.handle_command(
-        dict(type="confirm_goto_arrival", ra=110, dec=30, align_target=True)
+        dict(
+            type="confirm_goto_arrival",
+            ra=110,
+            dec=30,
+            align_target=True,
+            skysafari_request_id="deferred-sync",
+        )
     )
     commands(service)
     plate = dict(
@@ -1073,7 +1079,7 @@ def test_deferred_skysafari_align_changes_eyepiece_axis_not_catalogue_target(
     shared = SimpleNamespace(
         solution=lambda: estimate,
         imu=lambda: None,
-        set_target_pixel=Mock(),
+        apply_skysafari_alignment=Mock(),
         tracking_control_owner=lambda: "legacy",
         datetime=lambda: datetime(2026, 10, 11, tzinfo=timezone.utc),
         location=lambda: None,
@@ -1093,7 +1099,7 @@ def test_deferred_skysafari_align_changes_eyepiece_axis_not_catalogue_target(
     service._tick_user_arrival()
     # A solve that started before Align cannot calibrate the centred pose.
     assert service.user_arrival_pending
-    shared.set_target_pixel.assert_not_called()
+    shared.apply_skysafari_alignment.assert_not_called()
     if cancel == "manual_movement":
         service._begin_manual_retarget()
     elif cancel:
@@ -1102,9 +1108,10 @@ def test_deferred_skysafari_align_changes_eyepiece_axis_not_catalogue_target(
     if service.user_arrival_pending:
         service._tick_user_arrival()
     if cancel:
-        shared.set_target_pixel.assert_not_called()
+        shared.apply_skysafari_alignment.assert_not_called()
         return
-    pixel = shared.set_target_pixel.call_args.args[0]
+    request_id, pixel = shared.apply_skysafari_alignment.call_args.args
+    assert request_id == "deferred-sync"
     assert target_pixel_pointing(plate, pixel) == pytest.approx((110, 30))
     assert (service.tracking_target_ra, service.tracking_target_dec) == (110, 30)
     assert service.alignment_target_pixel == list(pixel)

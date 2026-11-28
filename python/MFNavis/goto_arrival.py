@@ -7,7 +7,10 @@ import time
 from PiFinder import utils
 
 
-def queue_unsolved_arrival(guide_queue, shared_state, ra, dec, *, align_target=False):
+def queue_unsolved_arrival(
+    guide_queue, shared_state, ra, dec, *, align_target=False, skysafari_request_id=None
+):
+    align_target = align_target or skysafari_request_id is not None
     if guide_queue is None:
         return False
     try:
@@ -51,5 +54,7 @@ def queue_unsolved_arrival(guide_queue, shared_state, ra, dec, *, align_target=F
     }
     if align_target:
         command["align_target"] = True
+    if skysafari_request_id is not None:
+        command["skysafari_request_id"] = skysafari_request_id
     guide_queue.put(command)
     return True

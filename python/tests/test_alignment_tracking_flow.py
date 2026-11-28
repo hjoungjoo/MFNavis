@@ -86,6 +86,10 @@ def make_state():
         pixel=(256.0, 256.0),
     )
     state.set_target_pixel = lambda pixel: setattr(state, "pixel", pixel)
+    state.begin_skysafari_alignment = lambda client: "sync"
+    state.apply_skysafari_alignment = lambda request_id, pixel: state.set_target_pixel(
+        pixel
+    )
     state.target_pixel = lambda: state.pixel
     return state, objects
 
