@@ -12,6 +12,7 @@ import multiprocessing
 import threading
 import sh
 from datetime import datetime, timezone
+from functools import wraps
 
 import pydeepskylog as pds
 from PIL import Image
@@ -912,8 +913,21 @@ class Server:
                     )
             return redirect("/locations")
 
+        # Waitress can handle multiple edits at once. Keep each file update
+        # and its NetworkManager writes in the same order.
+        network_settings_lock = threading.Lock()
+
+        def network_edit(func):
+            @wraps(func)
+            def edit(*args, **kwargs):
+                with network_settings_lock:
+                    return func(*args, **kwargs)
+
+            return edit
+
         @app.route("/network/add", methods=["POST"])
         @auth_required
+        @network_edit
         def network_add():
             ssid = (request.form.get("ssid") or "").strip()
             scanned_ssid = (request.form.get("ssid_select") or "").strip()
@@ -937,28 +951,36 @@ class Server:
 
         @app.route("/network/delete/<int:network_id>")
         @auth_required
+        @network_edit
         def network_delete(network_id):
             self.network.delete_wifi_network(network_id)
             return redirect("/network")
 
         @app.route("/network/move/<int:network_id>/<direction>")
         @auth_required
+        @network_edit
         def network_move(network_id, direction):
             if direction in ("up", "down"):
-                self.network.move_wifi_network(network_id, direction)
+                try:
+                    self.network.move_wifi_network(network_id, direction)
+                except OSError:
+                    return _render_network_page(
+                        error_message=_("Could not save the Wi-Fi priority changes.")
+                    ), 503
             return redirect("/network")
 
         @app.route("/network/apply_sta", methods=["POST"])
         @auth_required
+        @network_edit
         def network_apply_sta():
-            # The one deliberately disruptive STA step: NM profile sync +
-            # supplicant reconfigure. May briefly drop/reconnect the STA link.
             try:
                 self.network.apply_sta_changes()
                 message = _("STA changes applied")
             except Exception as e:
-                logger.warning("Could not apply STA changes: %s", e)
-                message = str(e)
+                logger.warning("Could not apply STA changes: %s", type(e).__name__)
+                return _render_network_page(
+                    error_message=_("Could not apply the saved Wi-Fi settings.")
+                ), 503
             return _render_network_page(status_message=message)
 
         @app.route("/network/connect/<int:network_id>", methods=["POST"])
@@ -982,6 +1004,7 @@ class Server:
 
         @app.route("/network/update", methods=["POST"])
         @auth_required
+        @network_edit
         def network_update():
             wifi_mode = request.form.get("wifi_mode")
             ap_name = request.form.get("ap_name")
@@ -1003,6 +1026,7 @@ class Server:
                 self.network.set_sta_band_preference(sta_band_preference)
                 self.network.set_host_name(host_name)
                 if apply_now:
+                    self.network.save_wifi_priorities(create_missing=True)
                     self.network.set_wifi_mode(wifi_mode)
                     return app.jinja_env.get_template("restart.html").render(
                         title=_("Restart")

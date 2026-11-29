@@ -351,6 +351,9 @@ class Network:
     def move_wifi_network(self, network_id, direction):
         pass
 
+    def save_wifi_priorities(self, *, create_missing=False):
+        return True
+
     def apply_sta_changes(self):
         self.sta_dirty = False
 

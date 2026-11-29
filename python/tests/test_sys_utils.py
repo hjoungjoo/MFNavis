@@ -970,7 +970,10 @@ try:
         assert result[1]["priority"] == "5"
 
     @pytest.mark.unit
-    def test_move_wifi_network_reorders_and_marks_dirty(monkeypatch, tmp_path):
+    @pytest.mark.parametrize("second_has_profile", [True, False])
+    def test_reordered_priorities_reach_next_autoconnect(
+        monkeypatch, tmp_path, second_has_profile
+    ):
         wpa_path = tmp_path / "wpa_supplicant.conf"
         wpa_path.write_text(
             "update_config=1\n"
@@ -984,6 +987,29 @@ try:
         )
         network = sys_utils.Network.__new__(sys_utils.Network)
         network.sta_dirty = False
+        monkeypatch.setattr(network, "get_sta_band_preference", lambda: "auto")
+        monkeypatch.setattr(
+            sys_utils.Network, "_networkmanager_active", staticmethod(lambda: True)
+        )
+        profiles = [{"uuid": "id-old", "ssid": "first"}]
+        if second_has_profile:
+            profiles.append({"uuid": "id-preferred", "ssid": "second"})
+        profiles.append({"uuid": "id-old-copy", "ssid": "first"})
+        monkeypatch.setattr(
+            sys_utils.Network,
+            "_networkmanager_wifi_profiles",
+            staticmethod(lambda: profiles),
+        )
+        calls = []
+
+        def fake_nmcli(args):
+            calls.append(args)
+            return SimpleNamespace(returncode=0)
+
+        monkeypatch.setattr(sys_utils.Network, "_nmcli", staticmethod(fake_nmcli))
+        monkeypatch.setattr(
+            sys_utils.sh, "sudo", lambda *_: pytest.fail("live command")
+        )
         network.populate_wifi_networks()
         assert [n["ssid"] for n in network.get_wifi_networks()] == [
             "first",
@@ -991,7 +1017,18 @@ try:
         ]
 
         network.move_wifi_network(1, "up")  # "second" to the top
-        assert network.sta_dirty is True
+        assert network.sta_dirty is (not second_has_profile)
+        assert calls == [
+            [
+                "con",
+                "modify",
+                "uuid",
+                profile["uuid"],
+                "connection.autoconnect-priority",
+                "1" if profile["ssid"] == "first" else "2",
+            ]
+            for profile in profiles
+        ]
         assert [n["ssid"] for n in network.get_wifi_networks()] == [
             "second",
             "first",
@@ -1001,6 +1038,64 @@ try:
         assert "priority=2" in contents and "priority=1" in contents
         # non-network preamble survives the rewrite
         assert "update_config=1" in contents
+        # The saved rank, not the file position, survives a fresh load.
+        preamble, second, first = contents.split("network={")
+        wpa_path.write_text(preamble + "network={" + first + "network={" + second)
+        network.populate_wifi_networks()
+        assert [
+            (n["id"], n["ssid"], n["priority"]) for n in network.get_wifi_networks()
+        ] == [(0, "second", 2), (1, "first", 1)]
+        calls.clear()
+        network.apply_sta_changes()
+        assert network.sta_dirty is False
+        assert {
+            (
+                args[3] if args[1] == "modify" else args[args.index("con-name") + 1]
+            ): args[args.index("connection.autoconnect-priority") + 1]
+            for args in calls
+        } == {
+            "id-preferred" if second_has_profile else "MFNavis second": "2",
+            "id-old": "1",
+            "id-old-copy": "1",
+        }
+
+    @pytest.mark.unit
+    def test_wifi_priority_save_can_retry_a_failed_profile(monkeypatch):
+        network = sys_utils.Network.__new__(sys_utils.Network)
+        network._wifi_networks = [
+            {"ssid": "lab:5G", "priority": 2},
+            {"ssid": "home", "priority": 1},
+        ]
+        monkeypatch.setattr(network, "get_sta_band_preference", lambda: "auto")
+        monkeypatch.setattr(
+            sys_utils.Network, "_networkmanager_active", staticmethod(lambda: True)
+        )
+        ranks = {}
+
+        def nmcli(args, *, read_only=False):
+            if read_only:
+                output = {
+                    "show": "alpha:wifi\nbeta:wifi\nlan:ethernet\n",
+                    "alpha": "lab:5G\n",
+                    "beta": "home\n",
+                }[args[-1]]
+                return SimpleNamespace(returncode=0, stdout=output)
+            assert args[:3] == ["con", "modify", "uuid"]
+            uuid, prop, rank = args[3:]
+            assert prop == "connection.autoconnect-priority"
+            if uuid == "beta" and fail_write:
+                return SimpleNamespace(returncode=1)
+            ranks[uuid] = rank
+            return SimpleNamespace(returncode=0)
+
+        monkeypatch.setattr(sys_utils.Network, "_nmcli", staticmethod(nmcli))
+        fail_write = True
+        with pytest.raises(OSError, match="home"):
+            network.save_wifi_priorities()
+        assert ranks == {"alpha": "2"}
+        fail_write = False
+        assert network.save_wifi_priorities()
+        assert ranks == {"alpha": "2", "beta": "1"}
 
     @pytest.mark.unit
     def test_add_and_delete_are_saved_only(monkeypatch, tmp_path):
@@ -1070,15 +1165,33 @@ try:
     def test_dedupe_wifi_networks_reassigns_ids():
         networks = sys_utils.Network._dedupe_wifi_networks(
             [
-                {"id": 99, "ssid": "Home", "psk": "secretpass", "key_mgmt": "WPA-PSK"},
-                {"id": 1, "ssid": "Home", "psk": "otherpass", "key_mgmt": "WPA-PSK"},
+                {
+                    "id": 99,
+                    "ssid": "Home",
+                    "psk": "secretpass",
+                    "key_mgmt": "WPA-PSK",
+                    "priority": "-2 # fallback",
+                },
+                {
+                    "id": 1,
+                    "ssid": "Home",
+                    "psk": "otherpass",
+                    "key_mgmt": "WPA-PSK",
+                    "priority": "9",
+                },
                 {"id": 2, "ssid": "Open", "key_mgmt": "NONE"},
             ]
         )
 
         assert networks == [
-            {"id": 0, "ssid": "Home", "psk": "secretpass", "key_mgmt": "WPA-PSK"},
-            {"id": 1, "ssid": "Open", "psk": None, "key_mgmt": "NONE"},
+            {
+                "id": 0,
+                "ssid": "Home",
+                "psk": "secretpass",
+                "key_mgmt": "WPA-PSK",
+                "priority": -2,
+            },
+            {"id": 1, "ssid": "Open", "psk": None, "key_mgmt": "NONE", "priority": 0},
         ]
 
     @pytest.mark.unit
@@ -1094,7 +1207,7 @@ try:
         monkeypatch.setattr(
             sys_utils.Network,
             "_networkmanager_wifi_profiles",
-            staticmethod(lambda: [{"name": "MFNavis lab", "ssid": "lab"}]),
+            staticmethod(lambda: [{"uuid": "id-lab", "ssid": "lab"}]),
         )
         monkeypatch.setattr(network, "scan_wifi_networks", lambda: ["home", "other"])
 
@@ -1118,7 +1231,7 @@ try:
         monkeypatch.setattr(
             sys_utils.Network,
             "_networkmanager_wifi_profiles",
-            staticmethod(lambda: [{"name": "MFNavis lab", "ssid": "lab"}]),
+            staticmethod(lambda: [{"uuid": "id-lab", "ssid": "lab"}]),
         )
         monkeypatch.setattr(network, "scan_wifi_networks", lambda: ["lab", "home"])
         calls = []
@@ -1133,7 +1246,7 @@ try:
         ok, message = network.connect_wifi_network(0, async_switch=False)
 
         assert ok is True
-        assert calls == [["-w", "25", "con", "up", "MFNavis lab"]]
+        assert calls == [["-w", "25", "con", "up", "uuid", "id-lab"]]
         result = network.get_last_connect_result()
         assert result is not None and result["ok"] is True
         assert "lab" in message
@@ -1149,7 +1262,7 @@ try:
         monkeypatch.setattr(
             sys_utils.Network,
             "_networkmanager_wifi_profiles",
-            staticmethod(lambda: [{"name": "MFNavis lab", "ssid": "lab"}]),
+            staticmethod(lambda: [{"uuid": "id-lab", "ssid": "lab"}]),
         )
         monkeypatch.setattr(network, "scan_wifi_networks", lambda: [])
         monkeypatch.setattr(
@@ -1179,7 +1292,7 @@ try:
         monkeypatch.setattr(
             sys_utils.Network,
             "_networkmanager_wifi_profiles",
-            staticmethod(lambda: [{"name": "MFNavis lab", "ssid": "lab"}]),
+            staticmethod(lambda: [{"uuid": "id-lab", "ssid": "lab"}]),
         )
         monkeypatch.setattr(network, "scan_wifi_networks", lambda: ["lab"])
         monkeypatch.setattr(sys_utils.time, "sleep", lambda _s: None)

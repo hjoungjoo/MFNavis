@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 import sh
@@ -122,6 +122,37 @@ def test_web_reboot_permission_failure_is_reported(web, monkeypatch):
     result = client.get("/system/restart")
     assert result.status_code == 503
     assert b"secret-value" not in result.data
+
+
+@pytest.mark.parametrize("apply", ["0", "1"])
+def test_network_form_stages_wifi_priorities_only_for_restart(web, apply):
+    instance, client = web
+    instance.network = MagicMock()
+    result = client.post(
+        "/network/update", data={"wifi_mode": "AP+STA", "apply": apply}
+    )
+    assert result.status_code == 200
+    if apply == "1":
+        instance.network.save_wifi_priorities.assert_called_once_with(
+            create_missing=True
+        )
+        assert b"/system/restart?" in result.data
+    else:
+        instance.network.save_wifi_priorities.assert_not_called()
+        assert b"/system/restart?" not in result.data
+
+
+def test_wifi_priority_failure_stops_network_restart(web):
+    instance, client = web
+    instance.network = Mock()
+    instance.network.save_wifi_priorities.side_effect = OSError("secret-value")
+    instance.app.jinja_env.get_template = Mock(
+        return_value=SimpleNamespace(render=lambda **kw: kw.get("error_message", ""))
+    )
+    result = client.post("/network/update", data={"wifi_mode": "AP+STA", "apply": "1"})
+    assert result.status_code == 503
+    assert b"secret-value" not in result.data
+    instance.network.set_wifi_mode.assert_not_called()
 
 
 @pytest.mark.parametrize(

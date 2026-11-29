@@ -2245,10 +2245,8 @@ class Network:
     def __init__(self):
         self._wifi_mode = utils.read_wifi_mode()
 
-        # Saved-but-not-applied STA edits (add/delete/reorder/band). Edits only
-        # rewrite config files; the disruptive part (NetworkManager profile
-        # sync + wpa reconfigure) waits for apply_sta_changes() so editing the
-        # list cannot drop the connection the editor is using.
+        # Full profile changes wait for Apply. Reordering existing profiles
+        # only writes their priority for the next automatic connection.
         self.sta_dirty = False
 
         # Outcome of the most recent background STA switch (see
@@ -2293,9 +2291,7 @@ class Network:
         deduped = Network._dedupe_wifi_networks(parsed_networks)
         # Highest priority first; file order breaks ties. ids track list
         # position so the web routes' delete/move/connect stay aligned.
-        deduped.sort(
-            key=lambda network: -int(network.get("priority") or 0),
-        )
+        deduped.sort(key=lambda network: -network["priority"])
         for index, network in enumerate(deduped):
             network["id"] = index
         self._wifi_networks = deduped
@@ -2309,12 +2305,19 @@ class Network:
             if not ssid or ssid in seen_ssids:
                 continue
             key_mgmt = network.get("key_mgmt") or "NONE"
+            # Older profiles omit priority. WPA files can also have an
+            # inline comment after the numeric value.
+            try:
+                priority = int(str(network.get("priority") or 0).partition("#")[0])
+            except ValueError:
+                priority = 0
             wifi_networks.append(
                 {
                     "id": len(wifi_networks),
                     "ssid": ssid,
                     "psk": network.get("psk"),
                     "key_mgmt": key_mgmt,
+                    "priority": priority,
                 }
             )
             seen_ssids.add(ssid)
@@ -2377,7 +2380,13 @@ class Network:
             elif nm_key_mgmt:
                 key_mgmt = nm_key_mgmt.upper()
 
-        return {"id": 0, "ssid": ssid, "psk": psk, "key_mgmt": key_mgmt}
+        return {
+            "id": 0,
+            "ssid": ssid,
+            "psk": psk,
+            "key_mgmt": key_mgmt,
+            "priority": parser.get("connection", "autoconnect-priority", fallback=None),
+        }
 
     @staticmethod
     def _parse_wpa_supplicant(contents: Iterable[str]) -> list:
@@ -2419,9 +2428,12 @@ class Network:
         return self._wifi_networks
 
     @staticmethod
-    def _nmcli(args: list[str]) -> subprocess.CompletedProcess:
+    def _nmcli(
+        args: list[str], *, read_only: bool = False
+    ) -> subprocess.CompletedProcess:
+        command = [NMCLI_COMMAND, *args]
         return subprocess.run(
-            ["sudo", "-n", NMCLI_COMMAND, *args],
+            command if read_only else ["sudo", "-n", *command],
             capture_output=True,
             text=True,
             check=False,
@@ -2451,110 +2463,130 @@ class Network:
 
     @staticmethod
     def _networkmanager_wifi_profiles() -> list[dict[str, str]]:
-        if not Network._networkmanager_active():
-            return []
-        result = Network._nmcli(["-t", "-f", "NAME,TYPE", "con", "show"])
+        # Profile names can repeat and need escaping. UUIDs unambiguously
+        # identify profiles even when two of them save the same SSID.
+        result = Network._nmcli(
+            ["-t", "-f", "UUID,TYPE", "con", "show"], read_only=True
+        )
         if result.returncode != 0:
-            logger.info("Unable to list NetworkManager profiles: %s", result.stderr)
-            return []
+            raise OSError("Could not list NetworkManager profiles")
 
         profiles = []
         for line in result.stdout.splitlines():
             if not line:
                 continue
-            name, _, connection_type = line.partition(":")
+            uuid, _, connection_type = line.partition(":")
             if connection_type not in ("802-11-wireless", "wifi"):
                 continue
             ssid_result = Network._nmcli(
-                ["-g", "802-11-wireless.ssid", "con", "show", name]
+                [
+                    "--escape",
+                    "no",
+                    "-g",
+                    "802-11-wireless.ssid",
+                    "con",
+                    "show",
+                    "uuid",
+                    uuid,
+                ],
+                read_only=True,
             )
             if ssid_result.returncode != 0:
-                continue
-            profiles.append({"name": name, "ssid": ssid_result.stdout.strip()})
+                raise OSError(f"Could not read NetworkManager profile {uuid}")
+            profiles.append({"uuid": uuid, "ssid": ssid_result.stdout.rstrip("\n")})
         return profiles
 
-    def _sync_networkmanager_profiles(self) -> None:
-        """
-        Mirror PiFinder's saved STA list into NetworkManager when Bookworm keeps
-        wlan0 under NetworkManager control.
-        """
-        profiles = Network._networkmanager_wifi_profiles()
-        if not profiles:
-            return
-
-        saved_by_ssid = {
-            network["ssid"]: network
-            for network in self._wifi_networks
-            if network.get("ssid")
-        }
-        profile_by_ssid = {
-            profile["ssid"]: profile for profile in profiles if profile.get("ssid")
-        }
-
-        for profile in profiles:
-            if profile.get("ssid") not in saved_by_ssid:
-                result = Network._nmcli(["con", "delete", profile["name"]])
-                if result.returncode != 0:
-                    logger.info(
-                        "Unable to delete stale NetworkManager profile %s: %s",
-                        profile["name"],
-                        result.stderr,
-                    )
-
-        nm_band = Network._nm_band_for_preference(self.get_sta_band_preference())
-        for ssid, network in saved_by_ssid.items():
-            existing = profile_by_ssid.get(ssid)
-            profile_name = existing["name"] if existing else f"MFNavis {ssid}"
-            if not existing:
-                result = Network._nmcli(
-                    [
-                        "con",
-                        "add",
-                        "type",
-                        "wifi",
-                        "ifname",
-                        "wlan0",
-                        "con-name",
-                        profile_name,
-                        "ssid",
-                        ssid,
-                    ]
-                )
-                if result.returncode != 0:
-                    logger.info(
-                        "Unable to create NetworkManager profile for %s: %s",
-                        ssid,
-                        result.stderr,
-                    )
-                    continue
-
-            modify_args = [
+    @staticmethod
+    def _store_nm_wifi_profile(
+        network: dict[str, Any], nm_band: str, *, uuid: str | None = None
+    ) -> None:
+        ssid = network["ssid"]
+        if uuid is None:
+            args = [
                 "con",
-                "modify",
-                profile_name,
+                "add",
+                "type",
+                "wifi",
+                "ifname",
+                "wlan0",
+                "con-name",
+                f"MFNavis {ssid}",
+                "ssid",
+                ssid,
+            ]
+        else:
+            args = ["con", "modify", "uuid", uuid]
+        args.extend(
+            [
                 "connection.autoconnect",
                 "yes",
                 "connection.autoconnect-priority",
-                str(int(network.get("priority") or 0)),
+                str(network["priority"]),
                 "802-11-wireless.band",
                 nm_band,
             ]
-            if network.get("key_mgmt") == "WPA-PSK" and network.get("psk"):
-                modify_args.extend(
+        )
+        if network.get("key_mgmt") == "WPA-PSK" and network.get("psk"):
+            args.extend(
+                ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", network["psk"]]
+            )
+        if Network._nmcli(args).returncode:
+            raise OSError(f"Could not save NetworkManager profile for {ssid}")
+
+    def _sync_networkmanager_profiles(
+        self, *, priorities_only: bool, create_missing: bool
+    ) -> bool:
+        """Return whether all saved networks have a NetworkManager profile."""
+        profiles = Network._networkmanager_wifi_profiles()
+        saved_by_ssid = {network["ssid"]: network for network in self._wifi_networks}
+        provisioned = set()
+        nm_band = Network._nm_band_for_preference(self.get_sta_band_preference())
+        for profile in profiles:
+            ssid = profile["ssid"]
+            network = saved_by_ssid.get(ssid)
+            if network is None:
+                continue
+            if priorities_only or ssid in provisioned:
+                result = Network._nmcli(
                     [
-                        "wifi-sec.key-mgmt",
-                        "wpa-psk",
-                        "wifi-sec.psk",
-                        network["psk"],
+                        "con",
+                        "modify",
+                        "uuid",
+                        profile["uuid"],
+                        "connection.autoconnect-priority",
+                        str(network["priority"]),
                     ]
                 )
-            result = Network._nmcli(modify_args)
-            if result.returncode != 0:
-                logger.info(
-                    "Unable to update NetworkManager profile %s: %s",
-                    profile_name,
-                    result.stderr,
-                )
+                if result.returncode:
+                    raise OSError(f"Could not save Wi-Fi priority for {ssid}")
+            else:
+                self._store_nm_wifi_profile(network, nm_band, uuid=profile["uuid"])
+            provisioned.add(ssid)
+
+        for ssid, network in saved_by_ssid.items():
+            if ssid not in provisioned:
+                if not create_missing:
+                    return False
+                self._store_nm_wifi_profile(network, nm_band)
+
+        if not priorities_only:
+            for profile in profiles:
+                if profile["ssid"] not in saved_by_ssid:
+                    if Network._nmcli(
+                        ["con", "delete", "uuid", profile["uuid"]]
+                    ).returncode:
+                        raise OSError(
+                            f"Could not remove NetworkManager profile {profile['uuid']}"
+                        )
+        return True
+
+    def save_wifi_priorities(self, *, create_missing: bool = False) -> bool:
+        """Stage ranks for the next connection. Only explicit Apply provisions Wi-Fi."""
+        if not Network._networkmanager_active():
+            return False
+        return self._sync_networkmanager_profiles(
+            priorities_only=True, create_missing=create_missing
+        )
 
     @staticmethod
     def _sta_scan_freq_for_preference(preference: str) -> str | None:
@@ -2691,9 +2723,7 @@ class Network:
 
     def move_wifi_network(self, network_id: int, direction: str) -> None:
         """
-        Move a saved network up/down in connection priority. Priorities are
-        rewritten so the top of the list is preferred. Saved-only (see
-        delete_wifi_network).
+        Move a saved network up/down for the next automatic connection.
         """
         offset = -1 if direction == "up" else 1
         target = network_id + offset
@@ -2712,7 +2742,13 @@ class Network:
             network["priority"] = total - index
         self._write_wpa_networks()
         self.populate_wifi_networks()
-        self.sta_dirty = True
+        try:
+            ranks_saved = self.save_wifi_priorities()
+        except OSError:
+            self.sta_dirty = True
+            raise
+        if not ranks_saved:
+            self.sta_dirty = True
 
     def apply_sta_changes(self) -> None:
         """
@@ -2720,8 +2756,11 @@ class Network:
         the supplicant. This is the disruptive step (it may drop/reconnect the
         STA link), so the web UI runs it only from an explicit apply button.
         """
-        self._sync_networkmanager_profiles()
-        if self._wifi_mode in (WIFI_MODE_CLIENT, WIFI_MODE_APSTA):
+        if Network._networkmanager_active():
+            self._sync_networkmanager_profiles(
+                priorities_only=False, create_missing=True
+            )
+        elif self._wifi_mode in (WIFI_MODE_CLIENT, WIFI_MODE_APSTA):
             sh.sudo("-n", "wpa_cli", "-i", "wlan0", "reconfigure")
         self.sta_dirty = False
 
@@ -2747,14 +2786,11 @@ class Network:
         ssid = network.get("ssid") or ""
         if not Network._networkmanager_active():
             return False, "NetworkManager is not active"
-        profile = next(
-            (
-                p
-                for p in Network._networkmanager_wifi_profiles()
-                if p.get("ssid") == ssid
-            ),
-            None,
-        )
+        try:
+            profiles = Network._networkmanager_wifi_profiles()
+        except OSError as e:
+            return False, str(e)
+        profile = next((p for p in profiles if p.get("ssid") == ssid), None)
         if profile is None:
             return False, f"No NetworkManager profile for {ssid} (apply first)"
         # A `con up` on an out-of-range SSID is destructive: NetworkManager
@@ -2771,13 +2807,13 @@ class Network:
                 "keeping the current connection"
             )
 
-        profile_name = profile["name"]
+        profile_uuid = profile["uuid"]
 
         def _switch() -> None:
             if async_switch:
                 # Let the HTTP response flush before the link may drop.
                 time.sleep(1.0)
-            result = Network._nmcli(["-w", "25", "con", "up", profile_name])
+            result = Network._nmcli(["-w", "25", "con", "up", "uuid", profile_uuid])
             ok = result.returncode == 0
             message = (
                 f"Connected to {ssid}"
