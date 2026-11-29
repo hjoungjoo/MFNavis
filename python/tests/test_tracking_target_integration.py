@@ -579,9 +579,9 @@ def test_single_alignment_persists_only_for_lcd(monkeypatch, origin):
 def test_skysafari_sync_reaches_optical_result_through_dispatcher(monkeypatch):
     from PiFinder import pos_server
 
-    _, shared, service, cfg, dispatcher = dispatcher_scene(monkeypatch)
+    _, shared, _, cfg, dispatcher = dispatcher_scene(monkeypatch)
     shared.begin_skysafari_alignment = Mock(return_value="external-sync")
-    service.apply_skysafari_alignment = Mock()
+    shared.apply_skysafari_alignment = Mock()
     guide = queue.Queue()
     monkeypatch.setattr(pos_server, "goto_guide_queue", guide)
     monkeypatch.setattr(pos_server, "_get_config_option", cfg.get_option)
@@ -589,9 +589,10 @@ def test_skysafari_sync_reaches_optical_result_through_dispatcher(monkeypatch):
     monkeypatch.setattr(pos_server, "_target_from_parsed_coordinates", lambda: (40, 20))
     assert pos_server.handle_frame(":CM#", shared) == "Alignment requested.#"
     dispatcher.submit(guide.get_nowait(), cfg)
-    service.apply_skysafari_alignment.assert_called_once_with(
+    shared.apply_skysafari_alignment.assert_called_once_with(
         "external-sync", (260, 250)
     )
+    cfg.save_target_pixel.assert_not_called()
 
 
 @pytest.mark.parametrize("sync_result", [True, False, "timeout"])

@@ -23,17 +23,11 @@ from timezonefinder import TimezoneFinder
 
 logger = logging.getLogger("SharedState")
 
-_SKYSAFARI_CONFIRM_SECONDS = 20.0
-
 
 @dataclass
 class _SkySafariAlignment:
     request_id: str
-    received_at: float
-    client: Optional[str]
     scope: tuple
-    save: bool
-    applied: bool = False
 
 
 class RecentCompositeObjectList(list):
@@ -452,41 +446,25 @@ class SharedStateObj:
             self.__skysafari_alignment = None
             self.__target_pixel = coords
 
-    def begin_skysafari_alignment(self, client):
-        """Time consecutive LX200 Sync requests at receipt, even for queued solves."""
-        now = time.monotonic()
+    def begin_skysafari_alignment(self):
+        """Tie a pending optical result to the current alignment and telescope."""
         with self._alignment_lock:
-            scope = config.Config().alignment_scope()
-            previous = self.__skysafari_alignment
-            save = (
-                previous is not None
-                and previous.applied
-                and previous.client == client
-                and previous.scope == scope
-                and now - previous.received_at <= _SKYSAFARI_CONFIRM_SECONDS
+            request = _SkySafariAlignment(
+                uuid.uuid4().hex, config.Config().alignment_scope()
             )
-            request_id = uuid.uuid4().hex
-            self.__skysafari_alignment = _SkySafariAlignment(
-                request_id, now, client, scope, save
-            )
-            return request_id
+            self.__skysafari_alignment = request
+            return request.request_id
 
     def apply_skysafari_alignment(self, request_id, coords):
-        """Apply one optical result and consume the pair after a successful save."""
+        """Apply the latest optical result to the session once."""
         with self._alignment_lock:
             request = self.__skysafari_alignment
-            if request is None or request.request_id != request_id or request.applied:
+            if request is None or request.request_id != request_id:
                 raise ValueError("SkySafari alignment superseded")
-            cfg = config.Config()
-            if request.scope != cfg.alignment_scope():
+            self.__skysafari_alignment = None
+            if request.scope != config.Config().alignment_scope():
                 raise ValueError("Active telescope changed during alignment")
-            if request.save:
-                cfg.save_target_pixel(coords)
-                self.__skysafari_alignment = None
-            else:
-                request.applied = True
             self.__target_pixel = coords
-            return request.save
 
     def power_state(self):
         return self.__power_state

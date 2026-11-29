@@ -1195,15 +1195,11 @@ def _align_pifinder_if_enabled(
         logger.warning("SkySafari cached align unavailable: %s", exc)
         return False
 
-    saved = shared_state.apply_skysafari_alignment(request_id, target_pixel)
-    if saved:
-        ui_queue.put("alignment_saved")
+    shared_state.apply_skysafari_alignment(request_id, target_pixel)
     if mountcontrol_queue is not None and _mount_control_enabled():
         mountcontrol_queue.put({"type": "toggle_guide_correction", "enabled": False})
     if console_queue is not None:
-        console_queue.put(
-            "SkySafari Alignment Saved" if saved else "SkySafari Alignment Set"
-        )
+        console_queue.put("SkySafari Alignment Set")
     logger.info(
         "SkySafari MFNavis align set target pixel: %s "
         "(solve age %.3fs, pose source %s, %.1fms)",
@@ -1451,7 +1447,7 @@ def handle_slew_command(shared_state, _input_str: str):
 
 
 def handle_sync_command(shared_state, _input_str: str):
-    request_id = shared_state.begin_skysafari_alignment(_lx200_target_host)
+    request_id = shared_state.begin_skysafari_alignment()
     parsed_target = _target_from_parsed_coordinates()
     target_source = "parsed_coordinates" if parsed_target is not None else "last_goto"
     target = parsed_target or last_target_coordinates

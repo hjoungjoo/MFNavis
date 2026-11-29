@@ -132,7 +132,7 @@ def test_lcd_alignment_is_saved_but_runtime_alignment_and_reset_are_not(
         pos_server, "cached_target_pixel", lambda *a, **kw: (321.0, 432.0)
     )
     monkeypatch.setattr(pos_server, "projection_context", lambda *_: ("optics",))
-    request_id = state.begin_skysafari_alignment("client")
+    request_id = state.begin_skysafari_alignment()
     assert pos_server._align_pifinder_if_enabled(state, 45.6, 12.3, request_id)
     assert state.target_pixel() == (321.0, 432.0)
     assert cfg.config_file_path.read_bytes() == saved

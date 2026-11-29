@@ -26,7 +26,7 @@ def waiting(monkeypatch, tmp_path):
         status,
         solution,
         SimpleNamespace(
-            solution=lambda: solution, begin_skysafari_alignment=lambda client: "sync"
+            solution=lambda: solution, begin_skysafari_alignment=lambda: "sync"
         ),
     )
 

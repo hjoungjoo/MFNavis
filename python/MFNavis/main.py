@@ -871,7 +871,6 @@ def main(
                         shared_state,
                         goto_guide_logqueue,
                         console_queue,
-                        ui_queue,
                     ),
                 )
                 process.start()
@@ -1110,16 +1109,14 @@ def main(
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     menu_manager.jump_to_label("recent")
-                elif ui_command in ("reload_config", "alignment_saved"):
+                elif ui_command == "reload_config":
                     previous_scope = cfg.alignment_scope()
                     previous_pixel = cfg.active_target_pixel()
                     cfg.load_config()
                     gps_time_monitor.update_config(cfg)
-                    # An external save already applied its pixel. A subsequent
-                    # temporary sync may have updated RAM before this reload.
-                    if previous_scope != cfg.alignment_scope() or (
-                        ui_command == "reload_config"
-                        and previous_pixel != cfg.active_target_pixel()
+                    if (
+                        previous_scope != cfg.alignment_scope()
+                        or previous_pixel != cfg.active_target_pixel()
                     ):
                         shared_state.set_target_pixel(cfg.active_target_pixel())
                 elif ui_command == "clear_goto_method_override":

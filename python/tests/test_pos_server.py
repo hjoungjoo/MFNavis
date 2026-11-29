@@ -26,7 +26,7 @@ class DummyLocation:
 
 
 class DummyState:
-    def begin_skysafari_alignment(self, client):
+    def begin_skysafari_alignment(self):
         return "sync"
 
     def __init__(self, imu_sample, solution=None, dt=None, location=None):
@@ -1238,7 +1238,6 @@ class _AlignState:
     def apply_skysafari_alignment(self, request_id, value):
         assert request_id == "sync"
         self.target_pixel = value
-        return False
 
     def solution(self):
         return SimpleNamespace(last_solve_success=time.time() - 1)

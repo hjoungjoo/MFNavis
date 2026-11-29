@@ -375,7 +375,7 @@ class AlignmentDispatcher:
                 if p.get("skysafari_request_id") is None:
                     shared.set_target_pixel(pixel)
                 else:
-                    service.apply_skysafari_alignment(p["skysafari_request_id"], pixel)
+                    shared.apply_skysafari_alignment(p["skysafari_request_id"], pixel)
             except (OSError, ValueError, RuntimeError) as exc:
                 self._status("error", reason=str(exc))
                 self.pending = None

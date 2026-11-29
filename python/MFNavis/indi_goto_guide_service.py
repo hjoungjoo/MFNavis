@@ -129,12 +129,10 @@ class IndiGotoGuideService:
         mountcontrol_queue: Optional[Queue],
         shared_state: Any,
         alert_queue: Optional[Queue] = None,
-        ui_queue: Optional[Queue] = None,
     ):
         self.service_queue = service_queue
         self.mountcontrol_queue = mountcontrol_queue
         self.shared_state = shared_state
-        self.ui_queue = ui_queue
         self.error_notifier = ErrorNotifier(alert_queue, "GoTo / Guide")
         self.started_at = time.time()
         self.updated_at = 0.0
@@ -1467,7 +1465,7 @@ class IndiGotoGuideService:
                 if self.user_arrival_skysafari_request_id is None:
                     self.shared_state.set_target_pixel(pixel)
                 else:
-                    self.apply_skysafari_alignment(
+                    self.shared_state.apply_skysafari_alignment(
                         self.user_arrival_skysafari_request_id, pixel
                     )
             except (OSError, ValueError, RuntimeError) as exc:
@@ -1518,11 +1516,6 @@ class IndiGotoGuideService:
             if aligned
             else "tracking target fixed from recovered plate solve"
         )
-
-    def apply_skysafari_alignment(self, request_id, pixel):
-        saved = self.shared_state.apply_skysafari_alignment(request_id, pixel)
-        if saved and self.ui_queue is not None:
-            self.ui_queue.put("alignment_saved")
 
     def _begin_manual_retarget(self) -> None:
         """User movement replaces the GoTo destination after release/settle."""
@@ -3755,10 +3748,9 @@ def run(
     shared_state: Any,
     log_queue: Queue,
     alert_queue: Optional[Queue] = None,
-    ui_queue: Optional[Queue] = None,
 ) -> None:
     MultiprocLogging.configurer(log_queue)
     service = IndiGotoGuideService(
-        service_queue, mountcontrol_queue, shared_state, alert_queue, ui_queue
+        service_queue, mountcontrol_queue, shared_state, alert_queue
     )
     service.run()
