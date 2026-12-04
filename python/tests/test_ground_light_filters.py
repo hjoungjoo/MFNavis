@@ -20,6 +20,7 @@ import quaternion
 
 from PiFinder import horizon_mask, sep_detect
 from PiFinder import solver_frame_map as sfm
+from PiFinder.board_config import A0_MODE
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
 from PiFinder.types.positioning import ImuSample
 
@@ -115,6 +116,22 @@ def test_horizon_mask_at_horizon_splits_frame():
         kept, (FULL_H, FULL_W), 90.0, sample.quat, "flat3", CROP_W
     )
     assert kept_alts is not None and (kept_alts >= horizon_mask.MIN_ALT_DEG).all()
+
+
+@pytest.mark.unit
+def test_a0_horizon_mask_puts_lower_altitude_on_lowered_image_side():
+    # Level A0 with lens forward on IMU +Y, then the right edge lowered.
+    q = _axis_angle([1, 0, 0], np.pi) * _axis_angle([0, 1, 0], np.pi / 6)
+    # The clockwise camera rotation maps smaller raw rows to image right.
+    alts = horizon_mask.centroid_altitudes(
+        [(511.0, 255.5), (0.0, 255.5)],
+        (512, 512),
+        270.0,
+        q,
+        A0_MODE,
+        512,
+    )
+    assert alts[0] > 0 > alts[1]
 
 
 @pytest.mark.unit

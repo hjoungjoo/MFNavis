@@ -10,6 +10,7 @@ import time
 
 import quaternion
 
+from PiFinder.board_config import get_imu_mount
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
 from PiFinder.ui.base import GuideKeyMixin, UIModule
 from PiFinder import calc_utils
@@ -254,7 +255,7 @@ class UIStatus(GuideKeyMixin, UIModule):
     def _tube_attitude_degrees(self, imu_quat):
         """Gravity-referenced telescope-tube attitude from the IMU quaternion.
 
-        Applies the screen_direction mounting rotation, then reports the tube
+        Applies the IMU mounting rotation, then reports the tube
         boresight altitude/heading and the lateral tilt — the roll a spirit
         level laid across the tube would show. Unlike body-frame Euler angles
         these do not mix under pitch and stay finite near the zenith, so they
@@ -263,12 +264,10 @@ class UIStatus(GuideKeyMixin, UIModule):
         magnetometer), so only heading *changes* are meaningful.
         """
         try:
-            screen_direction = self.config_object.get_option(
-                "screen_direction", "right"
-            )
-            if self._q_imu2cam is None or self._q_imu2cam_direction != screen_direction:
-                self._q_imu2cam = ImuDeadReckoning._q_imu2cam(screen_direction)
-                self._q_imu2cam_direction = screen_direction
+            imu_mount = get_imu_mount(self.config_object.get_option)
+            if self._q_imu2cam is None or self._q_imu2cam_direction != imu_mount:
+                self._q_imu2cam = ImuDeadReckoning._q_imu2cam(imu_mount)
+                self._q_imu2cam_direction = imu_mount
             q = (imu_quat * self._q_imu2cam).normalized()
             bore = q * quaternion.quaternion(0, 0, 0, 1) * q.conj()
             lateral = q * quaternion.quaternion(0, 1, 0, 0) * q.conj()

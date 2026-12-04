@@ -17,6 +17,7 @@ import pytest
 import quaternion
 
 import PiFinder.pointing_model.quaternion_transforms as qt
+from PiFinder.board_config import A0_MODE, LEGACY_MODE, get_imu_mount
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning, _quat_has_nan
 from PiFinder.types.coordinates import RaDecRoll
 
@@ -44,6 +45,19 @@ def make_imu(axis=(0.0, 0.0, 1.0), theta=0.3):
 @pytest.fixture
 def dr():
     return ImuDeadReckoning("flat")
+
+
+@pytest.mark.unit
+def test_mfnavis_mount_uses_measured_camera_axes():
+    settings = {"board_mode": A0_MODE, "screen_direction": "right"}
+    mount = ImuDeadReckoning(get_imu_mount(settings.get))
+    np.testing.assert_allclose(
+        quaternion.as_rotation_matrix(mount.q_imu2cam),
+        [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
+        atol=1e-9,
+    )
+    settings["board_mode"] = LEGACY_MODE
+    assert get_imu_mount(settings.get) == "right"
 
 
 # ============================================== 1. solve ===================

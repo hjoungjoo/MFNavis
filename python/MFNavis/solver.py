@@ -29,6 +29,7 @@ from PiFinder import horizon_mask
 from PiFinder import solver_frame_map as sfm
 from PiFinder.auto_exposure_framewise import matched_star_exposure_quality
 from PiFinder.alignment_projection import make_projection, projection_context
+from PiFinder.board_config import get_imu_mount
 from PiFinder.mf_distortion_calibration import (
     DistortionCalibrationSession,
     MIN_CANDIDATES as DISTORTION_MIN_CANDIDATES,
@@ -1233,7 +1234,7 @@ def _fullframe_geometry(
             "crop_width_px": crop_width,
             "saturation_level": float(2**profile.bit_depth - 1),
             "warm_map": warm_map,
-            "screen_direction": cfg.get_option("screen_direction"),
+            "imu_mount": get_imu_mount(cfg.get_option),
             "base_fov_degrees": base_fov_degrees,
             "distortion_coefficients": active_coefficients(calibration),
         }
@@ -2273,7 +2274,7 @@ def solver(
                                             preprocessed_run.frame_hw,
                                             fullframe_geometry["rotation_deg"],
                                             preprocess_imu_sample,
-                                            fullframe_geometry["screen_direction"],
+                                            fullframe_geometry["imu_mount"],
                                             fullframe_geometry["crop_width_px"],
                                         )
                                     )
@@ -2548,7 +2549,7 @@ def solver(
                                 frame_hw,
                                 fullframe_geometry["rotation_deg"],
                                 imu_sample,
-                                fullframe_geometry["screen_direction"],
+                                fullframe_geometry["imu_mount"],
                                 fullframe_geometry["crop_width_px"],
                             )[0]
 

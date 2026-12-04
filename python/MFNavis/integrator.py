@@ -49,6 +49,7 @@ import PiFinder.calc_utils as calc_utils
 from PiFinder import config
 from PiFinder import state_utils
 from PiFinder.alignment_projection import target_pixel_pointing
+from PiFinder.board_config import get_imu_mount
 from PiFinder.types.coordinates import RaDecRoll
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
@@ -89,11 +90,9 @@ def integrator(
     field_capture = CaptureRecorder("integrator", shared_state=shared_state)
     try:
         cfg = config.Config()
-        screen_direction = cfg.get_option("screen_direction")
-
         # Single IMU dead-reckoner handling both axes. Seeded with the
         # (camera, aligned) pair at each successful plate-solve.
-        idr = ImuDeadReckoning(screen_direction)
+        idr = ImuDeadReckoning(get_imu_mount(cfg.get_option))
 
         # Long-lived estimate. `solve` cells == anchor; `estimate` cells
         # are what consumers read. Empty until the first successful solve.

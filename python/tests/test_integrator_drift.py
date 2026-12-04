@@ -66,8 +66,9 @@ def test_stationary_imu_observations_are_published_and_enable_fallback(monkeypat
     monkeypatch.setattr(mod, "TelemetryManager", Mock(return_value=telemetry))
     monkeypatch.setattr(mod, "CaptureRecorder", Mock())
     monkeypatch.setattr(mod.MultiprocLogging, "configurer", Mock())
+    options = {"screen_direction": "flat"}
     monkeypatch.setattr(
-        mod.config, "Config", lambda: SimpleNamespace(get_option=lambda _: "flat")
+        mod.config, "Config", lambda: SimpleNamespace(get_option=options.get)
     )
     monkeypatch.setattr(mod.state_utils, "sleep_for_framerate", Mock())
     monkeypatch.setattr(mod, "_get_constellation", lambda *args: "")

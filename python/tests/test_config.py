@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 
 from PiFinder import config
+from PiFinder.livecam_config import display_rotation_degrees
 from PiFinder.mf_wide_calibration import CalibrationProfileStore
+from PiFinder.solver_frame_map import stage5_rotation_deg
 from PiFinder.sqm.camera_profiles import get_camera_profile
 
 
@@ -53,6 +55,33 @@ def test_gps_defaults_follow_carrier_and_allow_saved_overrides(
     (config_dir / "config.json").write_text(json.dumps(stored))
     cfg = config.Config()
     assert (cfg.get_option("gps_type"), cfg.get_option("gps_baud_rate")) == expected
+    assert _on_disk(config_dir) == stored
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "stored,expected_clockwise,expected_ccw",
+    [
+        ({}, None, 90),
+        ({"board_mode": "legacy"}, None, 90),
+        ({"board_mode": "MFNavis_A0"}, 90, 270),
+        ({"board_mode": "MFNavis_A0", "camera_rotation": 0}, 0, 0),
+        ({"board_mode": "MFNavis_A0", "camera_rotation": None}, None, 90),
+    ],
+)
+def test_camera_rotation_defaults_follow_carrier_and_allow_saved_overrides(
+    config_dir, stored, expected_clockwise, expected_ccw
+):
+    stored = {"screen_direction": "right", **stored}
+    (config_dir / "config.json").write_text(json.dumps(stored))
+    cfg = config.Config()
+    camera_rotation = cfg.get_option("camera_rotation")
+    assert camera_rotation == expected_clockwise
+    assert (
+        stage5_rotation_deg(cfg.get_option("screen_direction"), camera_rotation)
+        == expected_ccw
+    )
+    assert display_rotation_degrees(cfg) == expected_ccw
     assert _on_disk(config_dir) == stored
 
 

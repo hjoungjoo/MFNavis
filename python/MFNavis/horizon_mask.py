@@ -17,10 +17,10 @@ camera ray into the world frame with the same imu->camera quaternion the
 dead-reckoning chain uses, and read the elevation. Detections below
 ``MIN_ALT_DEG`` are dropped before the solve.
 
-Camera-frame convention (validated against a real frame with a known
-building position, 2026-08-04): for a pixel at (row v, col u) of the
-ROTATED solver canvas, the camera-frame ray is ``(+u_ang, -v_ang, 1)``
-with the boresight on +z -- i.e. x right, y up in canvas orientation.
+For a pixel at (row v, col u) of the rotated solver canvas, the camera
+ray has its boresight on +z and image up on +y. The MFNavis A0 pointing
+frame puts +x on the image left. Legacy mount profiles use +x on the
+image right, as validated against a known building position.
 The small-angle pinhole model is used; at the frame corners (~12 deg
 off-axis) the altitude error stays well under the threshold margin.
 
@@ -38,6 +38,7 @@ import numpy as np
 import quaternion
 
 from PiFinder import solver_frame_map as sfm
+from PiFinder.board_config import A0_MODE
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
 
 logger = logging.getLogger("Solver.HorizonMask")
@@ -76,6 +77,8 @@ def centroid_altitudes(
         scale = math.radians(sfm.SOLVER_FOV_DEG) / float(crop_width_px)
         u_ang = (cents[:, 1] - (cw - 1) / 2.0) * scale
         v_ang = (cents[:, 0] - (ch - 1) / 2.0) * scale
+        if screen_direction == A0_MODE:
+            u_ang = -u_ang
 
         rays = np.stack([u_ang, -v_ang, np.ones_like(u_ang)], axis=1)
         rays /= np.linalg.norm(rays, axis=1, keepdims=True)

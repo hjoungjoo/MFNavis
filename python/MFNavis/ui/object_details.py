@@ -21,6 +21,7 @@ from PiFinder.optics import OpticalTrainResolver
 from PiFinder.mf_manual_lens import manual_focal_from_state
 
 from PiFinder import cat_images
+from PiFinder.board_config import get_imu_mount
 from PiFinder.display_pointing import DisplayPointing
 from PiFinder.state import Location
 from PiFinder.composite_object import MagnitudeObject
@@ -1333,7 +1334,7 @@ class UIObjectDetails(UIModule):
         return self._display_pointing.solution(
             self.shared_state.solution(),
             self.shared_state.imu(),
-            self.screen_direction,
+            get_imu_mount(self.config_object.get_option),
             self._push_mount_status
             if self.config_object.get_option("mount_control", False)
             else {},

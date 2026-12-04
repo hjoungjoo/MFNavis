@@ -24,6 +24,7 @@ from typing import Optional, Tuple
 import numpy as np
 import quaternion
 
+from PiFinder.board_config import A0_MODE
 from PiFinder.types.coordinates import RaDecRoll
 import PiFinder.pointing_model.quaternion_transforms as qt
 
@@ -45,8 +46,7 @@ class ImuDeadReckoning:
 
     Stored state:
         q_imu2cam: fixed body rotation from IMU frame to the camera
-            frame (hardware geometry), set at construction from
-            `screen_direction`.
+            frame (hardware geometry), set at construction from the IMU mount.
         q_eq2x: rotation from EQ to the IMU's internal reference frame X.
             Initialised to NaN; set by solve() and cleared by reset().
         q_cam2aligned: static rotation from the camera axis to the
@@ -126,10 +126,14 @@ class ImuDeadReckoning:
 
     @staticmethod
     def _q_imu2cam(screen_direction: str) -> quaternion.quaternion:
-        """Fixed IMU-to-camera rotation for the given PiFinder geometry.
+        """Fixed IMU-to-camera rotation for the selected hardware geometry.
 
         Hardware geometry only; no per-unit calibration is applied.
         """
+        if screen_direction == A0_MODE:
+            # The level, pitch and roll checks place camera forward on IMU +Y
+            # and camera up on IMU -Z with the A0 camera orientation.
+            return qt.axis_angle2quat([1, 0, 0], -np.pi / 2)
         if screen_direction == "left":
             q1 = qt.axis_angle2quat([1, 0, 0], np.pi / 2)
             q2 = qt.axis_angle2quat([0, 0, 1], np.pi / 2)

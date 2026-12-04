@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional, Tuple, cast
 import numpy as np
 import quaternion
 
+from PiFinder.board_config import get_imu_mount
 from PiFinder.calc_utils import sf_utils
 from PiFinder.display_pointing import DisplayPointing
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
@@ -801,9 +802,9 @@ class PointingCoordinateService:
         if not dt:
             return CoordinateSample.invalid(SOURCE_IMU, "no datetime")
 
-        screen_direction = str(config_get("screen_direction", "right"))
+        imu_mount = get_imu_mount(config_get)
         imu_sample = shared_state.imu()
-        altaz = self.imu_altaz_degrees(imu_sample, screen_direction)
+        altaz = self.imu_altaz_degrees(imu_sample, imu_mount)
         if altaz is None:
             return CoordinateSample.invalid(SOURCE_IMU, "no calibrated IMU orientation")
 
@@ -873,7 +874,8 @@ class PointingCoordinateService:
             valid=True,
             metadata={
                 "location_source": getattr(location, "source", ""),
-                "screen_direction": screen_direction,
+                "screen_direction": config_get("screen_direction", "right"),
+                "imu_mount": imu_mount,
                 "moving": bool(getattr(imu_sample, "moving", False)),
                 "status": getattr(imu_sample, "status", None),
                 "calibration_status": getattr(imu_sample, "calibration_status", None),
@@ -1030,7 +1032,7 @@ class PointingCoordinateService:
             displayed = self._display_pointing.solution(
                 solution,
                 shared_state.imu(),
-                str(config_get("screen_direction", "right")),
+                get_imu_mount(config_get),
                 mount_status,
             )
             if displayed is solution:

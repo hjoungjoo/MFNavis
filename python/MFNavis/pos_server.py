@@ -22,6 +22,7 @@ import threading
 from multiprocessing import Queue
 from typing import Any, Optional, Tuple, Union
 from PiFinder import config, gps_time_sync, sys_utils, utils
+from PiFinder.board_config import get_imu_mount
 from PiFinder.alignment_projection import cached_target_pixel, projection_context
 from PiFinder.calc_utils import (
     FastAltAz,
@@ -1113,8 +1114,9 @@ def _set_imu_alignment_from_target_if_no_solve(
         logger.warning("SkySafari IMU align skipped; no MFNavis time")
         return False
 
-    screen_direction = _get_config_option("screen_direction", "right")
-    imu_altaz = _imu_altaz_degrees(shared_state.imu(), screen_direction)
+    imu_altaz = _imu_altaz_degrees(
+        shared_state.imu(), get_imu_mount(_get_config_option)
+    )
     if imu_altaz is None:
         logger.warning("SkySafari IMU align skipped; no calibrated IMU orientation")
         return False
