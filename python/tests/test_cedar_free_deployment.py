@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -181,6 +183,84 @@ def test_update_preserves_branch_and_fast_forwards(repository, update_clone):
     assert git(update_clone, "branch", "--show-current") == "test/binary-release"
     assert (update_clone / "new-version").read_text() == "reviewed"
     assert (update_clone / "post-called").read_text() == f"1:{update_clone}"
+
+
+def updater_module():
+    spec = importlib.util.spec_from_file_location(
+        "updater", ROOT / "scripts/transactional_update.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_runtime_selection_keeps_venv_symlink(update_clone, monkeypatch):
+    updater = updater_module()
+    monkeypatch.delenv("MFNAVIS_PYTHON", raising=False)
+    python = update_clone / ".venv-trixie/bin/python"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    assert updater.runtime_python(update_clone) == str(python)
+    monkeypatch.setenv("MFNAVIS_PYTHON", str(python.parent / "missing"))
+    with pytest.raises(RuntimeError, match="not executable"):
+        updater.runtime_python(update_clone)
+
+
+def test_selected_runtime_reaches_candidate_and_activation(
+    repository, update_clone, monkeypatch
+):
+    monkeypatch.delenv("MFNAVIS_PYTHON", raising=False)
+    python = update_clone / ".venv-trixie/bin/python"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    with (repository / "scripts/prepare_code_update.sh").open("a") as stream:
+        stream.write('test -x "$MFNAVIS_PYTHON"\n')
+        stream.write(f'test "$MFNAVIS_PYTHON" = "{python}"\n')
+    (repository / "mfnavis_post_update.sh").write_text(
+        'printf "%s" "$MFNAVIS_PYTHON" > selected-python\n'
+    )
+    commit(repository)
+    result = run_update(update_clone)
+    assert result.returncode == 0, result.stderr
+    assert (update_clone / "selected-python").read_text() == str(python)
+
+
+def test_insufficient_space_fails_before_candidate_or_activation(
+    repository, update_clone, monkeypatch
+):
+    updater = updater_module()
+    before = git(update_clone, "rev-parse", "HEAD")
+    (repository / "seed").write_text("candidate")
+    commit(repository)
+    monkeypatch.setattr(updater.shutil, "disk_usage", lambda _: SimpleNamespace(free=1))
+    with pytest.raises(RuntimeError, match="Insufficient update space"):
+        updater.update(update_clone)
+    assert git(update_clone, "rev-parse", "HEAD") == before
+    assert not (update_clone / ".git/update-transaction").exists()
+
+
+def test_candidate_preparation_supports_previous_updater_environment(tmp_path):
+    installed = tmp_path / "installed with spaces"
+    candidate = tmp_path / "candidate"
+    (candidate / "scripts").mkdir(parents=True)
+    python = installed / ".venv-trixie/bin/python"
+    python.parent.mkdir(parents=True)
+    # Record every command routed through the selected runtime without network.
+    python.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$MF_TEST_LOG"\n')
+    python.chmod(0o755)
+    for name in ("prepare_code_update.sh", "setup_mfds.sh"):
+        shutil.copy(ROOT / "scripts" / name, candidate / "scripts")
+    (candidate / "scripts/ensure_tetra3_link.sh").write_text(":\n")
+    log = tmp_path / "commands"
+    env = {**os.environ, "MFNAVIS_REPO_DIR": str(installed), "MF_TEST_LOG": str(log)}
+    env.pop("MFNAVIS_PYTHON", None)
+    subprocess.run(
+        ["bash", "scripts/prepare_code_update.sh"], cwd=candidate, env=env, check=True
+    )
+    commands = log.read_text()
+    assert "check_runtime_dependencies.py" in commands
+    assert "check_cedar_free.py" in commands
+    assert "install_mfds.py" in commands
 
 
 def test_update_rejects_cedar_before_checkout_or_post_update(repository, update_clone):

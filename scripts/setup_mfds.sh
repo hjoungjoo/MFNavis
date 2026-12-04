@@ -7,4 +7,4 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --runtime && "$1" != --with-tools ) ]]; 
     echo "Usage: $0 [--runtime|--with-tools]" >&2
     exit 2
 fi
-exec python3 "$repo_dir/scripts/install_mfds.py" --repo "$repo_dir"
+exec "${MFNAVIS_PYTHON:-python3}" "$repo_dir/scripts/install_mfds.py" --repo "$repo_dir"

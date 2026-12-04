@@ -3327,6 +3327,7 @@ class Server:
         self.app = app
 
     def run(self):
+        self.network.restore_saved_wifi_profiles()
         # If the PiFinder software is running as a service
         # it can grab port 80.  If not, it needs to use 8080
         try:

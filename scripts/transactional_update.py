@@ -22,6 +22,35 @@ def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
 
 
+def runtime_python(repo):
+    """Match the installer runtime even when the updater starts via /usr/bin/python3."""
+    configured = os.environ.get("MFNAVIS_PYTHON")
+    venv = repo / ".venv-trixie/bin/python"
+    selected = configured or (str(venv) if venv.exists() else sys.executable)
+    executable = shutil.which(selected)
+    if executable is None:
+        raise RuntimeError(f"MFNavis runtime Python is not executable: {selected}")
+    # Do not resolve symlinks: that would turn a venv Python into system Python.
+    return os.path.abspath(executable)
+
+
+def check_update_space(repo, target, git_dir):
+    entries = git(repo, "ls-tree", "-r", "-l", target).splitlines()
+    checkout_bytes = sum(
+        int(fields[3])
+        for line in entries
+        if (fields := line.split(None, 4))[1] == "blob"
+    )
+    # Candidate + activation space, plus archive/unpack/cache and Git overhead.
+    required = 2 * checkout_bytes + 512 * 1024**2
+    free = shutil.disk_usage(git_dir).free
+    if free < required:
+        raise RuntimeError(
+            f"Insufficient update space on {git_dir}: "
+            f"need {required // 1024**2} MiB, have {free // 1024**2} MiB"
+        )
+
+
 def restore(repo, state, journal):
     run(repo, "git", "reset", "--hard", journal["before"])
     detector = repo / "python/MFDS"
@@ -107,6 +136,9 @@ def update(repo):
                 "Install the pinned MFDS binary package before code updates"
             )
         detector_before_link = os.readlink(detector)
+        python = runtime_python(repo)
+        runtime_env = {**os.environ, "MFNAVIS_PYTHON": python}
+        check_update_space(repo, target, git_dir)
         state.mkdir()
         activated = False
         try:
@@ -121,7 +153,7 @@ def update(repo):
                 str(candidate),
             )
             run(candidate, "git", "checkout", "--detach", target)
-            run(candidate, "bash", "scripts/prepare_code_update.sh")
+            run(candidate, "bash", "scripts/prepare_code_update.sh", env=runtime_env)
             # Preserve the existing package link before changing application source or runtime artifacts.
             journal = {
                 "before": before,
@@ -147,7 +179,7 @@ def update(repo):
             installed = repo / "python/.mfds" / staged_package.name
             if not installed.exists():
                 shutil.copytree(staged_package, installed)
-            run(repo, sys.executable, "scripts/install_mfds.py", "--repo", str(repo))
+            run(repo, python, "scripts/install_mfds.py", "--repo", str(repo))
             run(repo, "bash", "scripts/ensure_tetra3_link.sh", str(repo))
             run(
                 repo,
@@ -155,7 +187,7 @@ def update(repo):
                 "-e",
                 "mfnavis_post_update.sh",
                 env={
-                    **os.environ,
+                    **runtime_env,
                     "MFNAVIS_CODE_UPDATE": "1",
                     "MFNAVIS_REPO_DIR": str(repo),
                 },

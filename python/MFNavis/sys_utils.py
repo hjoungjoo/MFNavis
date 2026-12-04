@@ -2258,6 +2258,38 @@ class Network:
     def get_last_connect_result(self) -> dict[str, Any] | None:
         return self._last_connect_result
 
+    def restore_saved_wifi_profiles(self) -> int:
+        """Bootstrap an empty NetworkManager Wi-Fi list at service startup.
+
+        Older installations imported credentials into the editable WPA file
+        without provisioning NetworkManager. Do not sync existing profiles or
+        apply pending edits on ordinary page loads or service restarts.
+        """
+        restored = 0
+        if self._wifi_mode not in (WIFI_MODE_CLIENT, WIFI_MODE_APSTA):
+            return restored
+        if not self._wifi_networks or not Network._networkmanager_active():
+            return restored
+        try:
+            if Network._networkmanager_wifi_profiles():
+                return restored
+            nm_band = Network._nm_band_for_preference(self.get_sta_band_preference())
+            for network in self._wifi_networks:
+                security = network.get("key_mgmt")
+                if security not in ("NONE", "WPA-PSK") or (
+                    security == "WPA-PSK" and not network.get("psk")
+                ):
+                    raise ValueError("Saved Wi-Fi security cannot be provisioned")
+            for network in self._wifi_networks:
+                self._store_nm_wifi_profile(network, nm_band)
+                restored += 1
+            logger.info("Restored %d saved Wi-Fi profiles", restored)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            self.sta_dirty = True
+            # Command exceptions can contain credentials. Keep those out of logs.
+            logger.warning("Saved Wi-Fi restoration failed: %s", type(error).__name__)
+        return restored
+
     def populate_wifi_networks(self) -> None:
         self._wifi_networks = []
 

@@ -345,6 +345,9 @@ class Network:
         """
         pass
 
+    def restore_saved_wifi_profiles(self):
+        return 0
+
     def get_wifi_networks(self):
         return ""
 
