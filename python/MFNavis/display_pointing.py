@@ -33,7 +33,9 @@ class DisplayPointing:
         self._prediction = None
         self._timestamp = 0.0
 
-    def solution(self, solution, imu, screen_direction, mount_status):
+    def solution(
+        self, solution, imu, screen_direction, mount_status, *, solve_rotation_deg=None
+    ):
         if not isinstance(solution, PointingEstimate):
             self.reset()
             return solution
@@ -60,6 +62,7 @@ class DisplayPointing:
             aligned.Roll,
             tuple(quaternion.as_float_array(anchor)),
             screen_direction,
+            solve_rotation_deg,
         )
         if key != self._key:
             self.reset()
@@ -85,7 +88,9 @@ class DisplayPointing:
             and imu.is_usable()
             and imu.timestamp > max(estimate_time, self._timestamp)
         ):
-            idr = ImuDeadReckoning(screen_direction)
+            idr = ImuDeadReckoning(
+                screen_direction, solve_rotation_deg=solve_rotation_deg
+            )
             idr.solve(camera.as_radecroll(), aligned.as_radecroll(), anchor)
             prediction = idr.predict(imu.quat)
             if prediction is not None:

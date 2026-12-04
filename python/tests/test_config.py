@@ -64,12 +64,14 @@ def test_gps_defaults_follow_carrier_and_allow_saved_overrides(
     [
         ({}, None, 90),
         ({"board_mode": "legacy"}, None, 90),
-        ({"board_mode": "MFNavis_A0"}, 90, 270),
+        ({"board_mode": "MFNavis_A0"}, None, 90),
+        ({"board_mode": "MFNavis_A0", "screen_direction": "left"}, None, 270),
+        ({"board_mode": "MFNavis_A0", "camera_rotation": 90}, 90, 270),
         ({"board_mode": "MFNavis_A0", "camera_rotation": 0}, 0, 0),
         ({"board_mode": "MFNavis_A0", "camera_rotation": None}, None, 90),
     ],
 )
-def test_camera_rotation_defaults_follow_carrier_and_allow_saved_overrides(
+def test_camera_rotation_follows_screen_direction_and_allows_saved_overrides(
     config_dir, stored, expected_clockwise, expected_ccw
 ):
     stored = {"screen_direction": "right", **stored}

@@ -1338,6 +1338,9 @@ class UIObjectDetails(UIModule):
             self._push_mount_status
             if self.config_object.get_option("mount_control", False)
             else {},
+            solve_rotation_deg=getattr(
+                self.shared_state, "solve_image_rotation", lambda: None
+            )(),
         )
 
     def key_number(self, number):

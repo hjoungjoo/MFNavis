@@ -22,6 +22,8 @@ from PiFinder.livecam_config import processing_enabled
 from PiFinder.livecam_config import (
     CONFIG_PREFIX,
     DEFAULT_SETTINGS,
+    SOURCE_RESIZED_512,
+    SOURCE_SOLVER_INPUT,
     default_settings_for_config,
     save_settings_to_config,
     settings_from_config,
@@ -480,6 +482,43 @@ def test_publish_applies_display_rotation_after_source_selection():
     entry = shared.raw_live_frame()
     np.testing.assert_array_equal(entry["frame"], np.rot90(cropped, 1))
     assert entry["info"]["display_rotation_degrees"] == 90
+
+
+@pytest.mark.parametrize("source", [SOURCE_RESIZED_512, SOURCE_SOLVER_INPUT])
+@pytest.mark.parametrize("camera_rotation,turns", [(None, 1), (90, -1)])
+def test_preview_matches_solver_orientation(source, camera_rotation, turns):
+    shared = DummySharedState()
+    unrotated = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    solver_input = np.rot90(unrotated, turns)
+    settings = {
+        **default_settings_for_config(
+            DummyConfig(
+                {"screen_direction": "right", "camera_rotation": camera_rotation}
+            )
+        ),
+        "processing_enabled": True,
+        "input_frame_source": source,
+        "color_mode": "mono",
+    }
+    publish_selected_frame(
+        shared,
+        settings,
+        _profile(),
+        "test",
+        None,
+        None,
+        stage_frames={SOURCE_RESIZED_512: unrotated, SOURCE_SOLVER_INPUT: solver_input},
+    )
+
+    info = shared.raw_live_frame()["info"]
+    assert info["display_rotation_degrees"] == (
+        0 if source == SOURCE_SOLVER_INPUT else (turns * 90) % 360
+    )
+    payload, _ = RawLiveStackProcessor().render_image(
+        shared, settings, image_format="png"
+    )
+    with Image.open(io.BytesIO(payload)) as image:
+        np.testing.assert_array_equal(np.asarray(image), solver_input)
 
 
 def test_processor_renders_selected_raw_image():

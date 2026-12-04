@@ -60,6 +60,24 @@ def test_mfnavis_mount_uses_measured_camera_axes():
     assert get_imu_mount(settings.get) == "right"
 
 
+@pytest.mark.unit
+def test_mfnavis_camera_roll_change_preserves_predicted_pointing():
+    anchor = make_imu((0, 0, 1), 0.3)
+    moved = anchor * make_imu((1, 0, 0), 0.1)
+    predictions = []
+    for rotation, roll in ((270, 0.0), (90, np.pi)):
+        dr = ImuDeadReckoning(A0_MODE, solve_rotation_deg=rotation)
+        point = RaDecRoll(1.0, 0.2, roll)
+        dr.solve(point, point, anchor)
+        camera, _ = dr.predict(moved)
+        predictions.append(camera)
+
+    original, restored = predictions
+    assert original.ra == pytest.approx(restored.ra)
+    assert original.dec == pytest.approx(restored.dec)
+    assert np.cos(original.roll - restored.roll) == pytest.approx(-1.0)
+
+
 # ============================================== 1. solve ===================
 
 

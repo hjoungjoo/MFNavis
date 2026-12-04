@@ -119,14 +119,15 @@ def test_horizon_mask_at_horizon_splits_frame():
 
 
 @pytest.mark.unit
-def test_a0_horizon_mask_puts_lower_altitude_on_lowered_image_side():
+@pytest.mark.parametrize("rotation", [90.0, 270.0])
+def test_a0_horizon_mask_puts_lower_altitude_on_lowered_image_side(rotation):
     # Level A0 with lens forward on IMU +Y, then the right edge lowered.
     q = _axis_angle([1, 0, 0], np.pi) * _axis_angle([0, 1, 0], np.pi / 6)
-    # The clockwise camera rotation maps smaller raw rows to image right.
+    # The same raw rays point up and down through either solver rotation.
     alts = horizon_mask.centroid_altitudes(
         [(511.0, 255.5), (0.0, 255.5)],
         (512, 512),
-        270.0,
+        rotation,
         q,
         A0_MODE,
         512,

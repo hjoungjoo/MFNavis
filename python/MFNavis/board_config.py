@@ -7,9 +7,6 @@ from pathlib import Path
 A0_MODE = "MFNavis_A0"
 LEGACY_MODE = "legacy"
 A0_GPS_DEFAULTS = {"gps_type": "ublox", "gps_baud_rate": 115200}
-# Camera rotation is a carrier fallback in clockwise degrees. Keep it out of
-# the persisted defaults so a config without an override can follow the board.
-A0_OPTION_DEFAULTS = {**A0_GPS_DEFAULTS, "camera_rotation": 90}
 
 
 MODEL_PATH = Path("/proc/device-tree/model")

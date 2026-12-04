@@ -69,8 +69,12 @@ class ImuDeadReckoning:
     q_eq2x: quaternion.quaternion
     q_cam2aligned: quaternion.quaternion
 
-    def __init__(self, screen_direction: str):
-        self.q_imu2cam = self._q_imu2cam(screen_direction)
+    def __init__(
+        self, screen_direction: str, *, solve_rotation_deg: float | None = None
+    ):
+        self.q_imu2cam = self._q_imu2cam(
+            screen_direction, solve_rotation_deg=solve_rotation_deg
+        )
         self.q_eq2x = quaternion.quaternion(np.nan)
         self.q_cam2aligned = quaternion.quaternion(np.nan)
 
@@ -125,15 +129,22 @@ class ImuDeadReckoning:
         self.q_cam2aligned = quaternion.quaternion(np.nan)
 
     @staticmethod
-    def _q_imu2cam(screen_direction: str) -> quaternion.quaternion:
+    def _q_imu2cam(
+        screen_direction: str, *, solve_rotation_deg: float | None = None
+    ) -> quaternion.quaternion:
         """Fixed IMU-to-camera rotation for the selected hardware geometry.
 
         Hardware geometry only; no per-unit calibration is applied.
         """
         if screen_direction == A0_MODE:
-            # The level, pitch and roll checks place camera forward on IMU +Y
-            # and camera up on IMU -Z with the A0 camera orientation.
-            return qt.axis_angle2quat([1, 0, 0], -np.pi / 2)
+            # The level, pitch and roll checks used a 270° CCW solve image.
+            # Keep that physical reference for attitude readings and apply
+            # any image roll change when working in the solver frame.
+            mount = qt.axis_angle2quat([1, 0, 0], -np.pi / 2)
+            if solve_rotation_deg is None:
+                return mount
+            roll = np.deg2rad((solve_rotation_deg - 270) % 360)
+            return (mount * qt.axis_angle2quat([0, 0, 1], roll)).normalized()
         if screen_direction == "left":
             q1 = qt.axis_angle2quat([1, 0, 0], np.pi / 2)
             q2 = qt.axis_angle2quat([0, 0, 1], np.pi / 2)

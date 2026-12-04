@@ -50,6 +50,7 @@ from PiFinder import config
 from PiFinder import state_utils
 from PiFinder.alignment_projection import target_pixel_pointing
 from PiFinder.board_config import get_imu_mount
+from PiFinder.solver_frame_map import stage5_rotation_deg
 from PiFinder.types.coordinates import RaDecRoll
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
@@ -92,7 +93,12 @@ def integrator(
         cfg = config.Config()
         # Single IMU dead-reckoner handling both axes. Seeded with the
         # (camera, aligned) pair at each successful plate-solve.
-        idr = ImuDeadReckoning(get_imu_mount(cfg.get_option))
+        idr = ImuDeadReckoning(
+            get_imu_mount(cfg.get_option),
+            solve_rotation_deg=stage5_rotation_deg(
+                cfg.get_option("screen_direction"), cfg.get_option("camera_rotation")
+            ),
+        )
 
         # Long-lived estimate. `solve` cells == anchor; `estimate` cells
         # are what consumers read. Empty until the first successful solve.

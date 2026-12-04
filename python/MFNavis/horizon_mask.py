@@ -67,7 +67,10 @@ def centroid_altitudes(
         pts = np.asarray(centroids_yx, dtype=np.float64)
         if pts.ndim != 2 or len(pts) == 0:
             return None
-        q_cam = (imu_quat * ImuDeadReckoning._q_imu2cam(screen_direction)).normalized()
+        imu_to_camera = ImuDeadReckoning._q_imu2cam(
+            screen_direction, solve_rotation_deg=rotation_deg
+        )
+        q_cam = (imu_quat * imu_to_camera).normalized()
         if not np.isfinite(quaternion.as_float_array(q_cam)).all():
             return None
         rot = quaternion.as_rotation_matrix(q_cam)

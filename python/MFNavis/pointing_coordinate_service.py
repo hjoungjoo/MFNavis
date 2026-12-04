@@ -1034,6 +1034,9 @@ class PointingCoordinateService:
                 shared_state.imu(),
                 get_imu_mount(config_get),
                 mount_status,
+                solve_rotation_deg=getattr(
+                    shared_state, "solve_image_rotation", lambda: None
+                )(),
             )
             if displayed is solution:
                 return None

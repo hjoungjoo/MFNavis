@@ -30,6 +30,7 @@ from PiFinder.livecam_config import (
     PREVIEW_MODE_RAW,
     SOURCE_CROPPED,
     SOURCE_ORIGINAL,
+    SOURCE_SOLVER_INPUT,
     SOURCE_STAR_ONLY,
     STAGE_SOURCES,
     VALID_IMAGE_FORMATS,
@@ -155,7 +156,12 @@ def publish_selected_frame(
     metadata = metadata or {}
     source = normalized["input_frame_source"]
     rotation_90 = int(getattr(profile, "rotation_90", 0) or 0)
-    display_rotation = int(normalized.get("display_rotation_degrees", 0) or 0) % 360
+    # The camera loop publishes Solver Input in the final solver orientation.
+    display_rotation = (
+        0
+        if source == SOURCE_SOLVER_INPUT
+        else int(normalized.get("display_rotation_degrees", 0) or 0) % 360
+    )
     raw_format = getattr(profile, "format", None)
     mono = bool(getattr(profile, "mono", False))
 
