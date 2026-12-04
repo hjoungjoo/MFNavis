@@ -51,6 +51,19 @@ BOOT_WPA_SUPPLICANT_PATHS = [
     "/boot/wpa_supplicant.conf",
 ]
 NETWORKMANAGER_CONNECTION_GLOB = "/etc/NetworkManager/system-connections/*.nmconnection"
+NM_WIFI_PROFILE_FIELDS = (
+    "connection.id",
+    "connection.interface-name",
+    "802-11-wireless.mode",
+    "802-11-wireless.ssid",
+    "connection.autoconnect",
+    "connection.autoconnect-priority",
+    "802-11-wireless.band",
+    "802-11-wireless.channel",
+    "802-11-wireless-security.key-mgmt",
+    "802-11-wireless-security.psk-flags",
+    "802-11-wireless-security.psk",
+)
 HOSTAPD_CONF_PATH = "/etc/hostapd/hostapd.conf"
 HOSTAPD_TMP_PATH = "/tmp/hostapd.conf"
 DHCPD_AP_CONF_PATH = "/etc/dhcpcd.conf.ap"
@@ -2245,7 +2258,7 @@ class Network:
     def __init__(self):
         self._wifi_mode = utils.read_wifi_mode()
 
-        # Full profile changes wait for Apply. Reordering existing profiles
+        # Full profile changes wait for Apply or restart. Reordering existing profiles
         # only writes their priority for the next automatic connection.
         self.sta_dirty = False
 
@@ -2259,36 +2272,92 @@ class Network:
         return self._last_connect_result
 
     def restore_saved_wifi_profiles(self) -> int:
-        """Bootstrap an empty NetworkManager Wi-Fi list at service startup.
-
-        Older installations imported credentials into the editable WPA file
-        without provisioning NetworkManager. Do not sync existing profiles or
-        apply pending edits on ordinary page loads or service restarts.
-        """
-        restored = 0
+        """Reconcile saved STA settings before the web service starts."""
+        changed = 0
         if self._wifi_mode not in (WIFI_MODE_CLIENT, WIFI_MODE_APSTA):
-            return restored
-        if not self._wifi_networks or not Network._networkmanager_active():
-            return restored
+            return changed
         try:
-            if Network._networkmanager_wifi_profiles():
-                return restored
+            if not Network._networkmanager_active():
+                return changed
+            # The UI also reads profiles for display. Treating those profiles
+            # as saved entries here would resurrect networks removed by the user.
+            for path in (WPA_SUPPLICANT_PATH, *BOOT_WPA_SUPPLICANT_PATHS):
+                try:
+                    contents = Path(path).read_text()
+                except FileNotFoundError:
+                    continue
+                saved = Network._dedupe_wifi_networks(
+                    Network._parse_wpa_supplicant(contents.splitlines(), strict=True)
+                )
+                break
+            else:
+                return changed
+            for network in saved:
+                Network._validate_saved_wifi(network)
             nm_band = Network._nm_band_for_preference(self.get_sta_band_preference())
-            for network in self._wifi_networks:
-                security = network.get("key_mgmt")
-                if security not in ("NONE", "WPA-PSK") or (
-                    security == "WPA-PSK" and not network.get("psk")
-                ):
-                    raise ValueError("Saved Wi-Fi security cannot be provisioned")
-            for network in self._wifi_networks:
-                self._store_nm_wifi_profile(network, nm_band)
-                restored += 1
-            logger.info("Restored %d saved Wi-Fi profiles", restored)
+            profiles = Network._networkmanager_wifi_profiles(include_settings=True)
+            sta_profiles = [
+                profile
+                for profile in profiles
+                if profile["connection.interface-name"] in ("", "wlan0")
+                and profile["802-11-wireless.mode"] in ("", "infrastructure")
+            ]
+            managed = {
+                profile["uuid"]
+                for profile in sta_profiles
+                if profile["connection.interface-name"] == "wlan0"
+                and profile["connection.id"] == f"MFNavis {profile['ssid']}"
+            }
+            retained = set()
+            for network in saved:
+                candidates = [p for p in sta_profiles if p["ssid"] == network["ssid"]]
+                profile = next((p for p in candidates if p["uuid"] in managed), None)
+                if profile is None:
+                    # Reuse regular OS-provisioned STA profiles such as Netplan.
+                    profile = next(
+                        (
+                            p
+                            for p in candidates
+                            if p["802-11-wireless-security.key-mgmt"] in ("", "wpa-psk")
+                        ),
+                        None,
+                    )
+                if profile is None:
+                    self._store_nm_wifi_profile(network, nm_band)
+                    changed += 1
+                else:
+                    retained.add(profile["uuid"])
+                    changed += self._update_nm_wifi_profile(network, nm_band, profile)
+
+            # Only the editable MFNavis file can authorize deleting old profiles.
+            # Finish all adds/updates first so a partial failure is safe to retry.
+            if path == WPA_SUPPLICANT_PATH:
+                for uuid in sorted(managed - retained):
+                    if Network._nmcli(["con", "delete", "uuid", uuid]).returncode:
+                        raise OSError("Could not remove obsolete MFNavis Wi-Fi profile")
+                    changed += 1
+            self.sta_dirty = False
+            if changed:
+                logger.info("Synchronized %d saved Wi-Fi profile changes", changed)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             self.sta_dirty = True
             # Command exceptions can contain credentials. Keep those out of logs.
-            logger.warning("Saved Wi-Fi restoration failed: %s", type(error).__name__)
-        return restored
+            logger.warning(
+                "Saved Wi-Fi synchronization failed: %s", type(error).__name__
+            )
+        return changed
+
+    @staticmethod
+    def _validate_saved_wifi(network: dict[str, Any]) -> None:
+        ssid, security, psk = network["ssid"], network["key_mgmt"], network["psk"]
+        if not 1 <= len(ssid.encode()) <= 32 or any(c in ssid for c in "\0\n\r"):
+            raise ValueError("Invalid saved Wi-Fi SSID")
+        if security == "NONE" and not psk:
+            return
+        if security == "WPA-PSK" and psk and "\0" not in psk:
+            if 8 <= len(psk.encode()) <= 63 or re.fullmatch(r"[0-9a-fA-F]{64}", psk):
+                return
+        raise ValueError("Saved Wi-Fi security cannot be provisioned")
 
     def populate_wifi_networks(self) -> None:
         self._wifi_networks = []
@@ -2421,7 +2490,7 @@ class Network:
         }
 
     @staticmethod
-    def _parse_wpa_supplicant(contents: Iterable[str]) -> list:
+    def _parse_wpa_supplicant(contents: Iterable[str], *, strict: bool = False) -> list:
         """
         Parses wpa_supplicant.conf to get current config
         """
@@ -2431,7 +2500,9 @@ class Network:
         in_network_block = False
         for line in contents:
             line = line.strip()
-            if line.startswith("network={"):
+            if re.fullmatch(r"network\s*=\s*\{\s*(?:#.*)?", line):
+                if strict and in_network_block:
+                    raise ValueError("Unclosed saved Wi-Fi network")
                 in_network_block = True
                 network_dict = {
                     "id": network_id,
@@ -2442,18 +2513,44 @@ class Network:
                     "priority": None,
                 }
 
-            elif line == "}" and in_network_block:
+            elif re.fullmatch(r"}\s*(?:#.*)?", line) and in_network_block:
+                if strict and not network_dict["ssid"]:
+                    raise ValueError("Missing saved Wi-Fi SSID")
+                if network_dict["key_mgmt"] is None and network_dict["psk"]:
+                    network_dict["key_mgmt"] = "WPA-PSK"
+                if strict and not network_dict["key_mgmt"]:
+                    raise ValueError("Missing saved Wi-Fi security setting")
                 in_network_block = False
                 wifi_networks.append(network_dict)
                 network_id += 1
 
             elif in_network_block:
-                match = re.match(r"(\w+)=(.+)", line)
+                match = re.fullmatch(r"(\w+)\s*=\s*(.*)", line)
                 if match:
                     key, value = match.groups()
                     if key in network_dict:
-                        network_dict[key] = value.strip('"')
+                        quoted = re.fullmatch(r'"((?:[^"\\]|\\.)*)"\s*(?:#.*)?', value)
+                        if quoted:
+                            value = re.sub(r'\\(["\\])', r"\1", quoted[1])
+                        else:
+                            if strict and value.startswith('"'):
+                                raise ValueError("Invalid quoted Wi-Fi setting")
+                            value = value.partition("#")[0].strip()
+                            if key == "ssid" and re.fullmatch(
+                                r"(?:[a-fA-F0-9]{2})+", value
+                            ):
+                                value = bytes.fromhex(value).decode("utf-8")
+                        network_dict[key] = value
+                elif strict and line and not line.startswith("#"):
+                    raise ValueError("Invalid saved Wi-Fi setting")
+            elif strict and line and not line.startswith("#"):
+                if not re.fullmatch(r"\w+\s*=\s*[^{}]*", line) or re.match(
+                    r"network\b", line
+                ):
+                    raise ValueError("Invalid saved Wi-Fi network block")
 
+        if strict and in_network_block:
+            raise ValueError("Unclosed saved Wi-Fi network")
         return wifi_networks
 
     def get_wifi_networks(self):
@@ -2469,6 +2566,7 @@ class Network:
             capture_output=True,
             text=True,
             check=False,
+            env={**os.environ, "LC_ALL": "C"},
         )
 
     @staticmethod
@@ -2494,7 +2592,9 @@ class Network:
         return ""
 
     @staticmethod
-    def _networkmanager_wifi_profiles() -> list[dict[str, str]]:
+    def _networkmanager_wifi_profiles(
+        *, include_settings: bool = False
+    ) -> list[dict[str, str]]:
         # Profile names can repeat and need escaping. UUIDs unambiguously
         # identify profiles even when two of them save the same SSID.
         result = Network._nmcli(
@@ -2510,12 +2610,18 @@ class Network:
             uuid, _, connection_type = line.partition(":")
             if connection_type not in ("802-11-wireless", "wifi"):
                 continue
-            ssid_result = Network._nmcli(
+            fields = (
+                NM_WIFI_PROFILE_FIELDS
+                if include_settings
+                else ("802-11-wireless.ssid",)
+            )
+            details = Network._nmcli(
                 [
+                    *(["--show-secrets", "-t"] if include_settings else []),
                     "--escape",
                     "no",
-                    "-g",
-                    "802-11-wireless.ssid",
+                    "-f" if include_settings else "-g",
+                    ",".join(fields),
                     "con",
                     "show",
                     "uuid",
@@ -2523,10 +2629,77 @@ class Network:
                 ],
                 read_only=True,
             )
-            if ssid_result.returncode != 0:
+            if details.returncode != 0:
                 raise OSError(f"Could not read NetworkManager profile {uuid}")
-            profiles.append({"uuid": uuid, "ssid": ssid_result.stdout.rstrip("\n")})
+            if not include_settings:
+                profiles.append({"uuid": uuid, "ssid": details.stdout.rstrip("\n")})
+                continue
+            settings = {}
+            for row in details.stdout.split("\n"):
+                if not row:
+                    continue
+                key, separator, value = row.partition(":")
+                if not separator or key not in fields or key in settings:
+                    raise OSError(
+                        f"Unexpected NetworkManager profile fields for {uuid}"
+                    )
+                settings[key] = value
+            for field in fields:
+                if field.startswith("802-11-wireless-security."):
+                    # nmcli omits the whole setting on open networks.
+                    settings.setdefault(field, "")
+                elif field not in settings:
+                    raise OSError(f"Incomplete NetworkManager profile for {uuid}")
+            profiles.append(
+                {**settings, "uuid": uuid, "ssid": settings["802-11-wireless.ssid"]}
+            )
         return profiles
+
+    @staticmethod
+    def _nm_wifi_properties(network: dict[str, Any], nm_band: str) -> dict[str, str]:
+        properties = {
+            "connection.autoconnect": "yes",
+            "connection.autoconnect-priority": str(network["priority"]),
+            "802-11-wireless.band": nm_band,
+        }
+        if network.get("key_mgmt") == "WPA-PSK" and network.get("psk"):
+            properties.update(
+                {
+                    "802-11-wireless-security.key-mgmt": "wpa-psk",
+                    "802-11-wireless-security.psk": network["psk"],
+                }
+            )
+        return properties
+
+    @staticmethod
+    def _update_nm_wifi_profile(
+        network: dict[str, Any], nm_band: str, profile: dict[str, str]
+    ) -> bool:
+        desired = Network._nm_wifi_properties(network, nm_band)
+        args = []
+        if profile["802-11-wireless.band"] != nm_band and profile[
+            "802-11-wireless.channel"
+        ] not in ("", "0"):
+            args.extend(["802-11-wireless.channel", ""])
+        if (
+            network["key_mgmt"] == "NONE"
+            and profile["802-11-wireless-security.key-mgmt"]
+        ):
+            args.extend(["remove", "802-11-wireless-security"])
+        if network["key_mgmt"] == "WPA-PSK" and profile[
+            "802-11-wireless-security.psk-flags"
+        ].split(" ", 1)[0] not in ("", "0"):
+            desired["802-11-wireless-security.psk-flags"] = "0"
+        for key, value in desired.items():
+            # System profiles may hide their PSK from the service user. In
+            # that case write the saved value without requesting a reconnect.
+            if profile[key] != value:
+                args.extend([key, value])
+        if not args:
+            return False
+        if Network._nmcli(["con", "modify", "uuid", profile["uuid"], *args]).returncode:
+            raise OSError("Could not synchronize NetworkManager Wi-Fi profile")
+        return True
 
     @staticmethod
     def _store_nm_wifi_profile(
@@ -2548,20 +2721,8 @@ class Network:
             ]
         else:
             args = ["con", "modify", "uuid", uuid]
-        args.extend(
-            [
-                "connection.autoconnect",
-                "yes",
-                "connection.autoconnect-priority",
-                str(network["priority"]),
-                "802-11-wireless.band",
-                nm_band,
-            ]
-        )
-        if network.get("key_mgmt") == "WPA-PSK" and network.get("psk"):
-            args.extend(
-                ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", network["psk"]]
-            )
+        for key, value in Network._nm_wifi_properties(network, nm_band).items():
+            args.extend([key, value])
         if Network._nmcli(args).returncode:
             raise OSError(f"Could not save NetworkManager profile for {ssid}")
 
@@ -2613,7 +2774,7 @@ class Network:
         return True
 
     def save_wifi_priorities(self, *, create_missing: bool = False) -> bool:
-        """Stage ranks for the next connection. Only explicit Apply provisions Wi-Fi."""
+        """Stage ranks for the next connection without a forced reconnect."""
         if not Network._networkmanager_active():
             return False
         return self._sync_networkmanager_profiles(
@@ -2718,7 +2879,7 @@ class Network:
             in_networks = False
             for line in wpa_contents:
                 if not in_networks:
-                    if line.startswith("network={"):
+                    if re.match(r"\s*network\s*=\s*\{", line):
                         in_networks = True
                     else:
                         wpa_conf.write(line)
