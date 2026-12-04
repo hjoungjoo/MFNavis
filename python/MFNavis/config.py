@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from PiFinder import utils, equipment, locations
+from PiFinder.board_config import A0_GPS_DEFAULTS, A0_MODE
 from PiFinder.source_version import get_source_version
 from typing import Any, Optional, Tuple
 import logging
@@ -412,6 +413,12 @@ class Config:
             # rebuilt by an explicit load_config()); plain options come from
             # whatever is on disk now, whichever process wrote it.
             self._refresh_if_file_changed()
+            if (
+                self._config_dict.get("board_mode") == A0_MODE
+                and option in A0_GPS_DEFAULTS
+            ):
+                default = A0_GPS_DEFAULTS[option]
+                return self._config_dict.get(option, default)
             return self._config_dict.get(
                 option, self._default_config_dict.get(option, default)
             )

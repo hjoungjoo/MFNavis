@@ -35,6 +35,28 @@ def _on_disk(config_dir: Path) -> dict:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "stored,expected",
+    [
+        ({}, ("ublox", 9600)),
+        ({"board_mode": "legacy"}, ("ublox", 9600)),
+        ({"board_mode": "MFNavis_A0"}, ("ublox", 115200)),
+        (
+            {"board_mode": "MFNavis_A0", "gps_type": "gpsd", "gps_baud_rate": 9600},
+            ("gpsd", 9600),
+        ),
+    ],
+)
+def test_gps_defaults_follow_carrier_and_allow_saved_overrides(
+    config_dir, stored, expected
+):
+    (config_dir / "config.json").write_text(json.dumps(stored))
+    cfg = config.Config()
+    assert (cfg.get_option("gps_type"), cfg.get_option("gps_baud_rate")) == expected
+    assert _on_disk(config_dir) == stored
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("config_exists", [False, True])
 def test_new_install_uses_measured_imx462_color_optics(config_dir, config_exists):
     if not config_exists:

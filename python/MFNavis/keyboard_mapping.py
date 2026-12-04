@@ -14,8 +14,10 @@ import threading
 import time
 from typing import Any, Callable, Optional, TypeGuard
 
+from PiFinder.board_config import A0_MODE
 from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.keypad_a0 import (
+    FUNCTION_LABELS,
     KEY_LABELS as A0_KEY_LABELS,
     LEFT_ID as A0_LEFT_ID,
     NAVIGATION_IDS,
@@ -37,8 +39,15 @@ ACTIONS: tuple[tuple[str, str], ...] = (
     ("speed_up", "Speed +"),
     ("speed_down", "Speed -"),
     ("goto_start", "GoTo"),
+    ("align", "Align"),
     ("tracking_off", "Tracking Off"),
 )
+A0_DEFAULT_MAPPING = {
+    "speed_down": "A0_F1",
+    "speed_up": "A0_F4",
+    "goto_start": "A0_F5",
+    "align": "A0_F9",
+}
 
 # Keep the keys needed to operate menus available at all times. In particular,
 # Left must be able to leave Test Keys, and Enter/arrow keys must retain their
@@ -153,6 +162,30 @@ def is_assignable_key(identifier: str) -> bool:
     return str(identifier) not in RESERVED_KEY_IDS
 
 
+def _default_mapping(config) -> dict[str, str]:
+    return A0_DEFAULT_MAPPING if config.get_option("board_mode") == A0_MODE else {}
+
+
+def effective_mapping(config) -> dict[str, str]:
+    """Saved bindings and explicit unassignments take precedence over defaults."""
+    saved = config.get_option(CONFIG_KEY) or {}
+    overrides = {
+        action: str(key)
+        for action, _ in ACTIONS
+        if (key := saved.get(action)) and is_assignable_key(str(key))
+    }
+    return {
+        action: key
+        for action, key in _default_mapping(config).items()
+        if action not in saved and key not in overrides.values()
+    } | overrides
+
+
+def save_mapping(config, mapping: dict[str, str]) -> None:
+    # Persist empty defaults explicitly so a cleared/reassigned key stays clear.
+    config.set_option(CONFIG_KEY, dict.fromkeys(_default_mapping(config)) | mapping)
+
+
 def make_event(
     code: int, pressed: bool, keycode: int = 0, *, repeat: bool = False
 ) -> dict[str, Any]:
@@ -213,12 +246,21 @@ class KeyboardDispatcher:
             return True
 
         if action == "goto_start":
+            if identifier in FUNCTION_LABELS:
+                if pressed:
+                    self.keyboard_queue.put(KeyboardInterface.GOTO)
+                return True
             keycode = (
                 KeyboardInterface.number_press_key(5)
                 if pressed
                 else KeyboardInterface.number_release_key(5)
             )
             self.keyboard_queue.put(keycode)
+            return True
+
+        if action == "align":
+            if pressed:
+                self.keyboard_queue.put(KeyboardInterface.ALIGN)
             return True
 
         if not self.mount_enabled():
@@ -336,7 +378,7 @@ class KeyboardMappingManager:
     def reload_mapping(self) -> None:
         if self._dispatcher is None or self._config is None:
             return
-        self._dispatcher.set_mapping(self._config.get_option(CONFIG_KEY) or {})
+        self._dispatcher.set_mapping(effective_mapping(self._config))
 
     def handle_event(
         self, event: dict[str, Any], now: Optional[float] = None

@@ -105,6 +105,8 @@ class KeyboardPi(KeyboardInterface):
 
         # GPIO pin numbers for the rows and columns of the keyboard matrix
         self.cols = [16, 23, 26, 27]
+        if self.a0_keypad is not None:
+            self.cols.append(21)  # COL4 on the MFNavis carrier
         self.rows = [19, 17, 18, 22, 20]
 
         # fmt: off

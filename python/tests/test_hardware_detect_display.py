@@ -58,3 +58,11 @@ def test_probe_error_falls_back_to_ssd1351(monkeypatch):
     monkeypatch.setattr(hardware_detect, "get_i2c", _broken)
     assert hardware_detect.detect_ssd1333_display() is False
     assert hardware_detect.default_display_hardware() == "ssd1351"
+
+
+def test_dedicated_carrier_defaults_to_ssd1333_without_charger_probe(monkeypatch):
+    def unavailable():
+        pytest.fail("MFNavis already identified by BNO086 and FRAM")
+
+    monkeypatch.setattr(hardware_detect, "detect_ssd1333_display", unavailable)
+    assert hardware_detect.default_display_hardware("MFNavis_A0") == "ssd1333"

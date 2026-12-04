@@ -16,6 +16,8 @@ class KeyboardInterface:
     PLUS = 11
     MINUS = 12
     SQUARE = 13
+    ALIGN = 14
+    GOTO = 15
     LEFT = 20
     UP = 21
     DOWN = 22

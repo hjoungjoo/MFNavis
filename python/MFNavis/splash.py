@@ -15,6 +15,7 @@ from PIL import ImageDraw
 from PiFinder import displays
 from PiFinder import hardware_detect
 from PiFinder import utils
+from PiFinder.board_config import A0_MODE
 from PiFinder.branding import welcome_image as product_welcome_image
 from PiFinder.image_util import convert_image_to_mode
 
@@ -24,10 +25,20 @@ def do_nothing():
 
 
 def show_splash():
+    try:
+        board_mode = hardware_detect.detect_board_mode()
+    except (OSError, RuntimeError):
+        board_mode = None
+    if board_mode == A0_MODE:
+        # The app draws its splash with the same OLED power owner it runs with.
+        return
     display = displays.get_display(hardware_detect.default_display_hardware())
     display.device.cleanup = do_nothing
     display.set_brightness(125)
+    draw_splash(display)
 
+
+def draw_splash(display):
     # load welcome image to screen
     root_dir = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
     banner_height = round(display.resY * 16 / 128)

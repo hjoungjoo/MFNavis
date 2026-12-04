@@ -3,8 +3,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+# Retain the persisted name for revised MFNavis carriers (BNO086 + FRAM).
 A0_MODE = "MFNavis_A0"
 LEGACY_MODE = "legacy"
+A0_GPS_DEFAULTS = {"gps_type": "ublox", "gps_baud_rate": 115200}
 
 
 MODEL_PATH = Path("/proc/device-tree/model")

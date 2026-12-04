@@ -1359,6 +1359,9 @@ class UIObjectDetails(UIModule):
     def key_number_release(self, number=None):
         self._mount_key_release(number)
 
+    def key_goto(self):
+        self.key_number_press(5)
+
     def key_text(self, char: str = ""):
         self._guide_key_text(char)
 

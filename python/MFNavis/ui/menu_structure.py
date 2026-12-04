@@ -67,6 +67,7 @@ pifinder_menu = {
                 {
                     "name": _("Align"),
                     "class": UIAlign,
+                    "label": "align",
                     "stateful": True,
                     "preload": True,
                 },

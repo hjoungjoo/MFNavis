@@ -40,6 +40,7 @@ def test_boot_logo_and_banner_follow_display_colour_order(
     monkeypatch.setattr(
         splash.hardware_detect, "default_display_hardware", lambda: "test"
     )
+    monkeypatch.setattr(splash.hardware_detect, "detect_board_mode", lambda: "legacy")
     monkeypatch.setattr(splash.displays, "get_display", lambda hardware: display)
     monkeypatch.setattr(splash.utils, "read_wifi_mode", lambda: "ap")
     splash.show_splash()
@@ -59,3 +60,13 @@ def test_boot_logo_and_banner_follow_display_colour_order(
     bright, dark = (red, blue) if mask.mode == "RGB" else (blue, red)
     assert bright.getbbox() is not None
     assert dark.getbbox() is None
+
+
+def test_dedicated_carrier_leaves_panel_to_application(monkeypatch):
+    monkeypatch.setattr(
+        splash.hardware_detect, "detect_board_mode", lambda: "MFNavis_A0"
+    )
+    get_display = Mock()
+    monkeypatch.setattr(splash.displays, "get_display", get_display)
+    splash.show_splash()
+    get_display.assert_not_called()

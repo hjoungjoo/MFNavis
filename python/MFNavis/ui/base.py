@@ -1026,6 +1026,9 @@ class UIModule:
     def key_number(self, number):
         pass
 
+    def key_goto(self):
+        pass
+
     def key_number_press(self, number=None):
         if number is None:
             return

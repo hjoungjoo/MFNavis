@@ -1,5 +1,7 @@
 import functools
+import logging
 import math
+import time
 from pathlib import Path
 from collections import namedtuple
 
@@ -12,16 +14,20 @@ from luma.oled.device import ssd1351
 from luma.lcd.device import st7789
 
 from PiFinder import ssd1333_device
+from PiFinder.board_config import A0_MODE, get_pwm_chip
 from PiFinder.ssd1333_device import ssd1333
 
 from PiFinder.ui.fonts import Fonts
 
 
-def display_spi(bus_speed_hz: int):
+logger = logging.getLogger(__name__)
+
+
+def display_spi(bus_speed_hz: int, **kwargs):
     for port, device in ((0, 0), (10, 0)):
         if Path(f"/dev/spidev{port}.{device}").exists():
-            return spi(device=device, port=port, bus_speed_hz=bus_speed_hz)
-    return spi(device=0, port=0, bus_speed_hz=bus_speed_hz)
+            return spi(device=device, port=port, bus_speed_hz=bus_speed_hz, **kwargs)
+    return spi(device=0, port=0, bus_speed_hz=bus_speed_hz, **kwargs)
 
 
 ColorMask = namedtuple("ColorMask", ["mask", "mode"])
@@ -78,6 +84,9 @@ class DisplayBase:
 
     def set_brightness(self, brightness: int) -> None:
         return None
+
+    def close(self) -> None:
+        """Release any power controls owned by the display wrapper."""
 
 
 class DisplayPygame_128(DisplayBase):
@@ -191,6 +200,65 @@ class Layout176:
     large_font_size = 18
     huge_font_size = 42
     menu_visible_items = 9
+
+
+class MFNavisOLED(ssd1333):
+    """SSD1333 with the revised carrier's active-high GPIO13 power switch."""
+
+    # SSD1333 section 9.3 specifies a 100 ns minimum 4-wire SPI period.
+    # 8 MHz is the fastest luma SPI preset within that limit.
+    MAX_SPI_HZ = 8_000_000
+
+    def __init__(self, bus_speed_hz):
+        from rpi_hardware_pwm import HardwarePWM
+
+        # Boot setup already muxes GPIO13 to PWM1. Use only the two static
+        # levels, which work without remuxing the pin or changing boot files.
+        self._power = HardwarePWM(pwm_channel=1, hz=120, chip=get_pwm_chip())
+        self._closed = False
+        self._powered = False
+        try:
+            self._power.start(0)
+            time.sleep(0.020)  # OLED logic VDD is supplied independently.
+            serial = display_spi(
+                min(bus_speed_hz, self.MAX_SPI_HZ),
+                reset_hold_time=0.001,
+                reset_release_time=0.001,
+            )
+            super().__init__(serial, width=176, height=176, rotate=2, bgr=True)
+        except Exception:
+            try:
+                self.cleanup()
+            except Exception:
+                logger.exception("Could not release OLED after initialization failed")
+            raise
+
+    def _init_sequence(self):
+        # Initialise with the panel off. The luma constructor sends AFh after
+        # this method returns, so give the 17 V regulator time to settle here.
+        super()._init_sequence()
+        self._powered = True
+        self._power.change_duty_cycle(100)
+        time.sleep(0.100)
+
+    def cleanup(self):
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if self._powered:
+                self.hide()  # AEh before turning the panel supply off.
+        finally:
+            try:
+                self._power.change_duty_cycle(0)
+                time.sleep(0.100)  # Keep logic powered during VCC discharge.
+            finally:
+                try:
+                    self._power.stop()
+                finally:
+                    serial = getattr(self, "_serial_interface", None)
+                    if serial is not None:
+                        serial.cleanup()
 
 
 class DisplaySSD1333(Layout176, DisplayBase):
@@ -386,12 +454,18 @@ class DisplaySSD1333(Layout176, DisplayBase):
         255 / CEILING_TOP_LEVEL
     )
 
-    def __init__(self, bus_speed_hz=40000000):
-        # init display  (SPI hardware)
-        serial = display_spi(bus_speed_hz=bus_speed_hz)
-        device_serial = ssd1333(serial, width=176, height=176, rotate=0, bgr=True)
-        self.device = device_serial
+    def __init__(self, bus_speed_hz=40000000, *, switched_power=False):
+        self._switched_power = switched_power
+        if switched_power:
+            self.device = MFNavisOLED(bus_speed_hz)
+        else:
+            serial = display_spi(bus_speed_hz=bus_speed_hz)
+            self.device = ssd1333(serial, width=176, height=176, rotate=0, bgr=True)
         super().__init__()
+
+    def close(self):
+        if self._switched_power:
+            self.device.cleanup()
 
     def _drive_product_for(self, target):
         """Drive product whose measured flux is ``target``, by log-log
@@ -557,7 +631,9 @@ class DisplayHeadless320(Layout320, DisplayHeadless):
     """
 
 
-def get_display(display_hardware: str, spi_speed_hz: int = 0) -> DisplayBase:
+def get_display(
+    display_hardware: str, spi_speed_hz: int = 0, *, board_mode: str | None = None
+) -> DisplayBase:
     """Build the display for ``display_hardware``.
 
     ``spi_speed_hz`` overrides the per-driver default SPI clock when > 0.
@@ -597,6 +673,10 @@ def get_display(display_hardware: str, spi_speed_hz: int = 0) -> DisplayBase:
         return DisplaySSD1351(bus_speed_hz=spi_speed_hz or 20_000_000)
 
     if display_hardware == "ssd1333":
+        if board_mode == A0_MODE:
+            return DisplaySSD1333(
+                bus_speed_hz=spi_speed_hz or MFNavisOLED.MAX_SPI_HZ, switched_power=True
+            )
         return DisplaySSD1333(bus_speed_hz=spi_speed_hz or 40000000)
 
     if display_hardware == "st7789":

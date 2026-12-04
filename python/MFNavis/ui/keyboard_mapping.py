@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import time
+from functools import partial
 from typing import Any, TYPE_CHECKING
 
 from PiFinder import keyboard_mapping
+from PiFinder.board_config import A0_MODE
 from PiFinder.ui.text_menu import UITextMenu
 
 if TYPE_CHECKING:
@@ -33,22 +35,20 @@ class UIKeyboardMapping(UITextMenu):
 
     def _mapping(self) -> dict[str, str]:
         config = self._config or getattr(self, "config_object", None)
-        if config is None:
-            return {}
-        mapping = config.get_option(keyboard_mapping.CONFIG_KEY) or {}
-        return {
-            str(k): str(v)
-            for k, v in mapping.items()
-            if keyboard_mapping.is_assignable_key(str(v))
-        }
+        return keyboard_mapping.effective_mapping(config) if config is not None else {}
 
     def _create_menu_definition(self):
         mapping = self._mapping()
         items = [{"name": _("Test Keys"), "value": "__test__"}]
+        if (
+            self._config is not None
+            and self._config.get_option("board_mode") == A0_MODE
+        ):
+            items.append({"name": _("F Keys"), "value": "__functions__"})
         for action, label in keyboard_mapping.ACTIONS:
             identifier = mapping.get(action, "")
             display = keyboard_mapping.key_label(identifier) if identifier else "-"
-            items.append({"name": f"{label}: {display}", "value": action})
+            items.append({"name": f"{_(label)}: {display}", "value": action})
         items.append({"name": _("Clear All"), "value": "__clear__"})
         return {"name": _("Keyboard"), "select": "single", "items": items}
 
@@ -61,20 +61,82 @@ class UIKeyboardMapping(UITextMenu):
     def _action_label(self, action: str) -> str:
         for candidate, label in keyboard_mapping.ACTIONS:
             if candidate == action:
-                return label
+                return _(label)
         return action
 
-    def _save_binding(self, action: str, identifier: str):
+    def _save_binding(self, action: str | None, identifier: str):
         if not keyboard_mapping.is_assignable_key(identifier):
             return False
         mapping = self._mapping()
         for existing_action in list(mapping):
             if mapping[existing_action] == identifier:
                 del mapping[existing_action]
-        mapping[action] = identifier
-        self.config_object.set_option(keyboard_mapping.CONFIG_KEY, mapping)
+        if action is not None:
+            mapping[action] = identifier
+        keyboard_mapping.save_mapping(self.config_object, mapping)
         self.manager.reload_mapping()
         return True
+
+    def _function_action(self, identifier: str) -> str | None:
+        return next(
+            (action for action, key in self._mapping().items() if key == identifier),
+            None,
+        )
+
+    def _function_suffix(self, _menu, *, identifier: str) -> str:
+        action = self._function_action(identifier)
+        return f": {self._action_label(action) if action else _('Off')}"
+
+    def _open_function_keys(self):
+        items = [
+            {
+                "name": label,
+                "name_suffix_callback": partial(
+                    self._function_suffix, identifier=identifier
+                ),
+                "callback": partial(self._open_function_actions, identifier=identifier),
+            }
+            for identifier, label in keyboard_mapping.FUNCTION_LABELS.items()
+        ]
+        self.add_to_stack(
+            {
+                "name": _("F Keys"),
+                "class": UITextMenu,
+                "select": "single",
+                "items": items,
+            }
+        )
+
+    def _open_function_actions(self, _menu, *, identifier: str):
+        choices = [(None, _("Off"))] + [
+            (action, _(label)) for action, label in keyboard_mapping.ACTIONS
+        ]
+        self.add_to_stack(
+            {
+                "name": keyboard_mapping.key_label(identifier),
+                "class": UITextMenu,
+                "select": "single",
+                "start_index": [action for action, _ in choices].index(
+                    self._function_action(identifier)
+                ),
+                "items": [
+                    {
+                        "name": label,
+                        "callback": partial(
+                            self._set_function_action,
+                            identifier=identifier,
+                            action=action,
+                        ),
+                    }
+                    for action, label in choices
+                ],
+            }
+        )
+
+    def _set_function_action(self, menu, *, identifier: str, action: str | None):
+        self._save_binding(action, identifier)
+        self._rebuild_menu()
+        menu.remove_from_stack()
 
     def _draw_lines(self, lines: list[str]):
         self.clear_screen()
@@ -149,10 +211,13 @@ class UIKeyboardMapping(UITextMenu):
             self.manager.start_capture(allow_left=True)
             return
         if value == "__clear__":
-            self.config_object.set_option(keyboard_mapping.CONFIG_KEY, {})
+            keyboard_mapping.save_mapping(self.config_object, {})
             self.manager.reload_mapping()
             self._rebuild_menu()
             self.message(_("Cleared"), 1)
+            return
+        if value == "__functions__":
+            self._open_function_keys()
             return
         if value:
             self.capture_action = str(value)

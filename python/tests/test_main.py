@@ -66,6 +66,12 @@ class _Cfg:
     def __init__(self, options):
         self._options = options
 
+    def get_stored_option(self, option):
+        return self._options.get(option)
+
+    def set_option(self, option, value):
+        self._options[option] = value
+
     def get_option(self, option, default=None):
         return self._options.get(option, default)
 
@@ -167,17 +173,36 @@ def test_keypad_failure_does_not_break_ui_or_retry_each_frame(monkeypatch):
     led.set_brightness.assert_called_once_with(10)
 
 
-def test_missing_aw9523_does_not_fall_back_to_pwm(monkeypatch):
+def test_switch_press_updates_keypad_mode_light_once(monkeypatch):
+    from unittest.mock import Mock, call
+
+    from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
+
+    led = Mock()
+    monkeypatch.setattr(main, "keypad_led", led)
+    keypad = A0Keypad(matrix_keys())
+    for timestamp, pressed in enumerate(({MODE}, {MODE}, set(), {MODE}, set())):
+        for event in keypad.update(pressed, timestamp) + keypad.update(
+            pressed, timestamp + 0.04
+        ):
+            main.update_keypad_mode(event)
+    assert led.set_numeric_mode.call_args_list == [call(True), call(False)]
+
+
+def test_led_failure_does_not_change_detected_board(monkeypatch):
     from unittest.mock import Mock
     from PiFinder import keypad_led
 
-    factory = Mock(side_effect=OSError("no AW9523"))
+    factory = Mock(side_effect=OSError("LED failure"))
+    monkeypatch.setattr(main, "_detected_board_mode", "MFNavis_A0")
     monkeypatch.setattr(main, "keypad_led", None)
     monkeypatch.setattr(main, "hardware_platform", "Pi")
     monkeypatch.setattr(keypad_led, "create_keypad_led", factory)
-    main.init_keypad_led(_Cfg({}))
+    cfg = _Cfg({})
+    main.init_keypad_led(cfg)
     assert main.keypad_led is None
-    factory.assert_called_once()
+    assert cfg.get_stored_option("board_mode") == "MFNavis_A0"
+    factory.assert_called_once_with("MFNavis_A0")
 
 
 def test_fake_hardware_does_not_touch_led_bus(monkeypatch):

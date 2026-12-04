@@ -1,10 +1,12 @@
 """Configurable physical-keyboard mount shortcut behavior."""
 
 import queue
+from unittest.mock import Mock
 
 import pytest
 
 from PiFinder import keyboard_mapping
+from PiFinder.board_config import A0_MODE
 from PiFinder.keyboard_interface import KeyboardInterface
 
 
@@ -25,7 +27,7 @@ def _dispatcher(mount_enabled=True):
 
 
 @pytest.mark.unit
-def test_actions_are_exactly_the_requested_mount_functions():
+def test_actions_include_mount_functions_and_align():
     assert [action for action, _label in keyboard_mapping.ACTIONS] == [
         "mount_up",
         "mount_down",
@@ -34,6 +36,7 @@ def test_actions_are_exactly_the_requested_mount_functions():
         "speed_up",
         "speed_down",
         "goto_start",
+        "align",
         "tracking_off",
     ]
 
@@ -90,16 +93,97 @@ def test_speed_tracking_and_goto_dispatch():
 
 
 class _Config:
-    def __init__(self, mapping=None, mount_control=True):
+    def __init__(self, mapping=None, mount_control=True, board_mode=None):
         self.mapping = mapping or {}
         self.mount_control = mount_control
+        self.board_mode = board_mode
 
     def get_option(self, name, default=None):
         if name == keyboard_mapping.CONFIG_KEY:
             return self.mapping
         if name == "mount_control":
             return self.mount_control
+        if name == "board_mode":
+            return self.board_mode
         return default
+
+    def set_option(self, name, value):
+        assert name == keyboard_mapping.CONFIG_KEY
+        self.mapping = value
+
+
+@pytest.mark.unit
+def test_mfnavis_defaults_dispatch_only_for_function_mode():
+    from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
+
+    cfg = _Config(board_mode=A0_MODE)
+    manager = keyboard_mapping.KeyboardMappingManager()
+    keyboard, mount = queue.Queue(), queue.Queue()
+    manager.start(keyboard, mount, cfg)
+    pad = A0Keypad(matrix_keys())
+
+    def tap(index, now):
+        keys = {index}
+        events = pad.update(keys, now) + pad.update(keys, now + 0.04)
+        events += pad.update(set(), now + 0.1) + pad.update(set(), now + 0.14)
+        return [manager.handle_event(e) for e in events]
+
+    for t, index in enumerate((7, 12, 13, 19)):
+        assert tap(index, t) == [None, None]
+    assert _drain(mount) == [
+        {"type": "reduce_slew_rate", "notify_ui": True},
+        {"type": "increase_slew_rate", "notify_ui": True},
+    ]
+    assert _drain(keyboard) == [KeyboardInterface.GOTO, KeyboardInterface.ALIGN]
+    tap(MODE, 4)
+    assert tap(13, 5) == [
+        KeyboardInterface.number_press_key(5),
+        KeyboardInterface.number_release_key(5),
+    ]
+    assert _drain(keyboard) == _drain(mount) == []
+
+
+@pytest.mark.unit
+def test_f_key_settings_show_and_save_functions_without_restoring_cleared_defaults():
+    import PiFinder.i18n  # noqa: F401
+    from PiFinder.ui.keyboard_mapping import UIKeyboardMapping
+
+    cfg = _Config(board_mode=A0_MODE)
+    screen = UIKeyboardMapping.__new__(UIKeyboardMapping)
+    screen._config = screen.config_object = cfg
+    screen._current_item_index = 0
+    screen.add_to_stack = Mock()
+    screen.manager = Mock()
+    screen._open_function_keys()
+    functions = screen.add_to_stack.call_args.args[0]["items"]
+    assert [item["name"] for item in functions] == [
+        "F0",
+        "F1",
+        "F2",
+        "F4",
+        "F5",
+        "F7",
+        "F8",
+        "F9",
+    ]
+    f1 = functions[1]
+    assert f1["name_suffix_callback"](None).endswith("Speed -")
+    f1["callback"](None)
+    choices = screen.add_to_stack.call_args.args[0]["items"]
+    menu = Mock()
+    next(item for item in choices if item["name"] == "Align")["callback"](menu)
+    assert keyboard_mapping.effective_mapping(cfg) == {
+        "speed_up": "A0_F4",
+        "goto_start": "A0_F5",
+        "align": "A0_F1",
+    }
+    choices[0]["callback"](menu)
+    assert keyboard_mapping.effective_mapping(cfg) == {
+        "speed_up": "A0_F4",
+        "goto_start": "A0_F5",
+    }
+    assert screen.manager.reload_mapping.call_count == 2
+    assert keyboard_mapping.effective_mapping(_Config()) == {}
 
 
 @pytest.mark.unit

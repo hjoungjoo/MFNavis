@@ -15,9 +15,66 @@ with ``__new__`` and handed a recording stub device.
 import math
 
 import pytest
+from PIL import Image
 
 from PiFinder import ssd1333_device
 from PiFinder.displays import DisplaySSD1333
+
+
+def test_mfnavis_oled_switches_power_around_display_commands(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock, call
+
+    from PiFinder import displays
+
+    events = Mock()
+    pwm = events.pwm
+    serial = events.serial
+    monkeypatch.setitem(
+        sys.modules,
+        "rpi_hardware_pwm",
+        SimpleNamespace(HardwarePWM=Mock(return_value=pwm)),
+    )
+    monkeypatch.setattr(displays, "get_pwm_chip", lambda: 0)
+    monkeypatch.setattr(displays, "display_spi", Mock(return_value=serial))
+    monkeypatch.setattr(displays.time, "sleep", events.sleep)
+
+    display = displays.get_display(
+        "ssd1333", spi_speed_hz=40_000_000, board_mode="MFNavis_A0"
+    )
+    displays.display_spi.assert_called_once_with(
+        8_000_000, reset_hold_time=0.001, reset_release_time=0.001
+    )
+    image = Image.new("RGB", display.resolution)
+    image.putpixel((0, 0), (255, 0, 0))
+    assert display.device.preprocess(image).getbbox() == (175, 175, 176, 176)
+
+    display.set_brightness(255)
+    display.close()
+    display.close()
+
+    sequence = events.mock_calls
+    assert sequence[:2] == [call.pwm.start(0), call.sleep(0.020)]
+    on = sequence.index(call.pwm.change_duty_cycle(100))
+    af = sequence.index(call.serial.command(0xAF))
+    assert sequence[on + 1] == call.sleep(0.100)
+    assert on < af
+    full_brightness = registers_for(255)
+    master = sequence.index(call.serial.command(0xC7), af)
+    assert sequence[master + 1 : master + 4] == [
+        call.serial.data([full_brightness.master]),
+        call.serial.command(0xC1),
+        call.serial.data([full_brightness.contrast_level] * 3),
+    ]
+    assert sequence[-5:] == [
+        call.serial.command(0xAE),
+        call.pwm.change_duty_cycle(0),
+        call.sleep(0.100),
+        call.pwm.stop(),
+        call.serial.cleanup(),
+    ]
+
 
 pytestmark = pytest.mark.unit
 

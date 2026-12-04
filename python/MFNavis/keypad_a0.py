@@ -6,7 +6,7 @@ assign a function to a reserved A0 key. Defaults remain separate from bindings.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PiFinder.keyboard_interface import KeyboardInterface as K
 
@@ -46,37 +46,60 @@ KEYS = {
     ),
     # BTN_0 is a raw identity only; the center has no Enter/UI default.
     "SW2_CENTER": Key("A0_SW2_CENTER", "SW2 Center (reserved)", 256),
-    "SW3": Key("A0_SW3", "SW3: 0", 11, number=0, alt=K.ALT_0),
-    "SW4": Key("A0_SW4", "SW4: F3 (reserved)", 61),
-    "SW5": Key("A0_SW5", "SW5: F2 (reserved)", 60),
-    "SW6": Key("A0_SW6", "SW6: F1 (reserved)", 59),
-    "SW7": Key("A0_SW7", "SW7: Square", 28, release=K.SQUARE, long=K.LNG_SQUARE),
-    "SW8": Key("A0_SW8", "SW8: -", 74, release=K.MINUS, alt=K.ALT_MINUS),
-    "SW9": Key("A0_SW9", "SW9: +", 78, release=K.PLUS, alt=K.ALT_PLUS),
-    "SW10": Key("A0_SW10", "SW10: A (reserved)", 30),
+    "SW3": Key("A0_SW3", "SW3: Keypad mode", 373),  # Linux KEY_MODE
+    "SW4": Key("A0_SW4", "SW4: 1", 2, number=1),
+    "SW5": Key("A0_SW5", "SW5: 4", 5, number=4),
+    "SW6": Key("A0_SW6", "SW6: 7", 8, number=7),
+    "SW7": Key("A0_SW7", "SW7: 0", 11, number=0, alt=K.ALT_0),
+    "SW8": Key("A0_SW8", "SW8: 2", 3, number=2),
+    "SW9": Key("A0_SW9", "SW9: 5", 6, number=5),
+    "SW10": Key("A0_SW10", "SW10: 8", 9, number=8),
+    "SW11": Key("A0_SW11", "SW11: Square", 28, release=K.SQUARE, long=K.LNG_SQUARE),
+    "SW12": Key("A0_SW12", "SW12: 3 / -", 4, number=3),
+    "SW13": Key("A0_SW13", "SW13: 6 / +", 7, number=6),
+    "SW14": Key("A0_SW14", "SW14: 9", 10, number=9),
 }
 NAVIGATION_IDS = frozenset(
     KEYS[name].identifier
-    for name in ("SW2_UP", "SW2_DOWN", "SW2_LEFT", "SW2_RIGHT", "SW7")
+    for name in ("SW2_UP", "SW2_DOWN", "SW2_LEFT", "SW2_RIGHT", "SW3", "SW11")
 )
 LEFT_ID = KEYS["SW2_LEFT"].identifier
-KEY_LABELS = {key.identifier: key.label for key in KEYS.values()}
-SQUARE = 18  # ROW4 / COL2 (SW7), not the legacy keypad's index 15.
+MATRIX_COLUMNS = 5
+MODE = 2  # SW3 at ROW0 / COL2
+SQUARE = 4  # SW11 at ROW0 / COL4
+_FUNCTION_KEYS = {
+    key.identifier: Key(f"A0_F{key.number}", f"F{key.number}", key.code)
+    for key in (KEYS[f"SW{n}"] for n in (7, 4, 8, 5, 9, 6, 10, 14))
+}
+FUNCTION_LABELS = {key.identifier: key.label for key in _FUNCTION_KEYS.values()}
+KEY_LABELS = {key.identifier: key.label for key in KEYS.values()} | FUNCTION_LABELS
+_DEFAULT_MODE_KEYS = {
+    **_FUNCTION_KEYS,
+    KEYS["SW12"].identifier: replace(
+        KEYS["SW12"], number=None, release=K.MINUS, alt=K.ALT_MINUS
+    ),
+    KEYS["SW13"].identifier: replace(
+        KEYS["SW13"], number=None, release=K.PLUS, alt=K.ALT_PLUS
+    ),
+}
 # Measured on the assembled A0 board: D=up, C=left, E=right, A=center, B=down.
 JOYSTICK_ROWS = {"UP": 4, "LEFT": 2, "RIGHT": 1, "CENTER": 3, "DOWN": 0}
 
 
 def matrix_keys(joystick_rows: dict[str, int] = JOYSTICK_ROWS) -> dict[int, Key]:
-    """Build the schematic's row-major 5 x 4 matrix from joystick directions."""
+    """Build the 5 x 5 matrix for both joysticks and the 4 x 3 keypad."""
     if set(joystick_rows) != {"UP", "DOWN", "LEFT", "RIGHT", "CENTER"} or set(
         joystick_rows.values()
     ) != set(range(5)):
         raise ValueError("Joystick directions must identify each of the five rows")
-    result = {row * 4 + 2: KEYS[f"SW{row + 3}"] for row in range(5)}
-    result.update({row * 4 + 3: KEYS[f"SW{row + 8}"] for row in range(3)})
+    result = {
+        row * MATRIX_COLUMNS + col: KEYS[f"SW{first_switch + row}"]
+        for col, first_switch in enumerate((3, 7, 11), start=2)
+        for row in range(4)
+    }
     for direction, row in joystick_rows.items():
         for col in (0, 1):
-            result[row * 4 + col] = KEYS[f"SW{col + 1}_{direction}"]
+            result[row * MATRIX_COLUMNS + col] = KEYS[f"SW{col + 1}_{direction}"]
     return result
 
 
@@ -87,21 +110,25 @@ class A0Keypad:
 
     def __init__(self, keys: dict[int, Key]):
         self.keys = keys
+        self.numeric_mode = False
         self._candidates: set[int] = set()
         self._changed: dict[int, float] = {}
-        self._pressed: dict[int, float] = {}
+        self._pressed: dict[int, tuple[float, Key]] = {}
         self._alt: set[int] = set()
         self._held: set[int] = set()
         self._repeated: dict[int, float] = {}
         self._square_used = False
 
-    def _event(self, index: int, pressed: bool, keycode=0, *, repeat=False) -> dict:
+    def _event(
+        self, index: int, key: Key, pressed: bool, keycode=0, *, repeat=False
+    ) -> dict:
         # Keep the existing event protocol and remapping UI, with A0 identities.
         from PiFinder.keyboard_mapping import make_event
 
-        key = self.keys[index]
         event = make_event(key.code, pressed, keycode, repeat=repeat)
         event.update(key_id=key.identifier, source="MFNavis_A0", matrix_index=index)
+        if index == MODE and pressed:
+            event["numeric_mode"] = self.numeric_mode
         return event
 
     def update(self, raw: set[int], now: float) -> list[dict]:
@@ -121,7 +148,7 @@ class A0Keypad:
         # Other keys release before Square so simultaneous release preserves
         # a chord. Square presses first, independent of matrix scan order.
         for index in sorted(released, key=lambda i: i == SQUARE):
-            key = self.keys[index]
+            _, key = self._pressed[index]
             if index in self._alt:
                 keycode = key.alt
             elif index in self._held or (index == SQUARE and self._square_used):
@@ -130,14 +157,19 @@ class A0Keypad:
                 keycode = K.number_release_key(key.number)
             else:
                 keycode = key.release
-            events.append(self._event(index, False, keycode))
+            events.append(self._event(index, key, False, keycode))
             del self._pressed[index]
             self._alt.discard(index)
             self._held.discard(index)
             self._repeated.pop(index, None)
+        if MODE in added:
+            self.numeric_mode = not self.numeric_mode
         for index in sorted(added, key=lambda i: i != SQUARE):
             key = self.keys[index]
-            self._pressed[index] = now
+            if not self.numeric_mode:
+                key = _DEFAULT_MODE_KEYS.get(key.identifier, key)
+            # Once pressed, the key keeps its action even across a mode change.
+            self._pressed[index] = (now, key)
             if index == SQUARE:
                 self._square_used = False
             if SQUARE in self._pressed and key.alt:
@@ -148,9 +180,8 @@ class A0Keypad:
                 if key.number is not None and index not in self._alt
                 else 0
             )
-            events.append(self._event(index, True, keycode))
-        for index, started in self._pressed.items():
-            key = self.keys[index]
+            events.append(self._event(index, key, True, keycode))
+        for index, (started, key) in self._pressed.items():
             if (
                 index not in raw
                 or index in self._alt
@@ -162,10 +193,10 @@ class A0Keypad:
                 key.repeat
                 and now - self._repeated.get(index, started) >= self.REPEAT_SECONDS
             ):
-                events.append(self._event(index, True, key.release, repeat=True))
+                events.append(self._event(index, key, True, key.release, repeat=True))
                 self._repeated[index] = now
                 self._held.add(index)
             elif key.long and index not in self._held:
-                events.append(self._event(index, True, key.long, repeat=True))
+                events.append(self._event(index, key, True, key.long, repeat=True))
                 self._held.add(index)
         return events

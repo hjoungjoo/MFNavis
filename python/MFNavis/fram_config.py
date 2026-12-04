@@ -8,7 +8,7 @@ import logging
 import os
 from pathlib import Path
 
-from PiFinder.board_config import A0_MODE
+from PiFinder.board_config import A0_GPS_DEFAULTS, A0_MODE
 
 from PiFinder.fram_fs import CorruptFileError, FRAMFileSystem, FRAMStore, canonical
 
@@ -130,6 +130,7 @@ def _startup_sync(
     disable(runtime_dir)
     defaults = json.loads(Path(defaults_path).read_text())
     canonical(defaults)
+    defaults.update(A0_GPS_DEFAULTS)
     try:
         local = json.loads(Path(config_path).read_text())
         canonical(local)
@@ -146,7 +147,7 @@ def _startup_sync(
         settings = {**defaults, "board_mode": A0_MODE}
         action = "defaults"
     else:
-        settings = {**backup, "board_mode": A0_MODE}
+        settings = {**A0_GPS_DEFAULTS, **backup, "board_mode": A0_MODE}
         action = "restored" if settings != local else "unchanged"
     # Preserve the prior SD file before replacement, including corrupt JSON.
     if local != settings and Path(config_path).exists():
@@ -185,7 +186,7 @@ def backup_if_enabled(config_path, runtime_dir, settings, defaults_path):
     if settings.get("board_mode") != A0_MODE:
         return
     defaults = json.loads(Path(defaults_path).read_text())
-    snapshot = {**defaults, **settings, "board_mode": A0_MODE}
+    snapshot = {**defaults, **A0_GPS_DEFAULTS, **settings, "board_mode": A0_MODE}
     open_filesystem(runtime_dir).write_file(CONFIG_FILE, canonical(snapshot))
 
 

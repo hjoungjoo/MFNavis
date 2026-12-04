@@ -1,5 +1,28 @@
 # Bring-up: bench validation of a freshly assembled board
 
+## Revised MFNavis carrier identification
+
+Application startup identifies the dedicated MFNavis carrier by **both** I²C
+address ACKs: BNO086 at `0x4B` and FM24CL64B FRAM at `0x50`. AW9523 presence
+is no longer a board marker. The persisted mode remains `MFNavis_A0` for
+compatibility with the BNO086 driver, keypad matrix and FRAM configuration.
+The probe sends address-only transactions, without writing FRAM contents or
+consuming IMU packets. Address ACKs are a board signature, not chip-ID checks.
+Missing markers select legacy; bus faults and lock timeouts remain errors.
+
+Detection runs before the existing FRAM startup synchronization and before
+hardware workers start. FRAM synchronization still follows its existing
+restore/defaults policy; this change does not migrate or seed stored settings.
+The revised carrier defaults to the 176×176 SSD1333 over SPI0/CS0. The
+application owns the initial splash, panel reset and GPIO13 power sequence.
+The standard Raspberry Pi boot configuration muxes GPIO13 to PWM1. The panel
+driver uses its static low and high levels for the power switch. GPIO12 uses
+RP1 PIO (`/dev/pio0`) for the 16 red WS2812 keypad lights. Both features are
+selected from the detected carrier mode. The bench tool below targets older
+hardware.
+
+## Legacy bench tool
+
 A **bring-up run** is the first power-on validation of a newly assembled
 board. One command drives the screen, the keypad backlight and the buzzer,
 interrogates the IMU and the charger, and watches the keypad while the

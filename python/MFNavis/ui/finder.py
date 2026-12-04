@@ -166,8 +166,11 @@ class UIFinder(GuideKeyMixin, UIChart):
             number, target=target, target_object=target_object
         )
 
-    def mm_align(self, _marking_menu, _menu_item):
+    def key_goto(self):
         self._mount_command(5)
+
+    def mm_align(self, _marking_menu, _menu_item):
+        self.key_goto()
         return True
 
     def mm_cancel(self, _marking_menu, _menu_item):

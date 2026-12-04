@@ -77,6 +77,7 @@ hardware_platform = "Pi"
 display_hardware = "SSD1351"
 display_device: DisplayBase = DisplayBase()
 keypad_led = None
+_detected_board_mode = None
 _startup_lock_acquired = False
 USER_LOCATION_SOURCES = {"WEB", "MANUAL"}
 USER_LOCATION_PREFIXES = ("CONFIG:",)
@@ -118,17 +119,19 @@ def should_apply_location_fix(current_location: Any, gps_content: dict) -> bool:
 
 def prepare_hardware_settings():
     """Identify A0 and reconcile FRAM before any startup settings are consumed."""
-    global keypad_led
+    global _detected_board_mode
     from PiFinder import fram_config
-    from PiFinder.keypad_led import AW9523Keypad, create_keypad_led
+    from PiFinder.board_config import A0_MODE
+    from PiFinder.hardware_detect import detect_board_mode
 
+    _detected_board_mode = None
     fram_config.disable(utils.runtime_dir)
     try:
-        keypad_led = create_keypad_led()
+        _detected_board_mode = detect_board_mode()
     except Exception:
-        logger.exception("Could not identify keypad hardware; FRAM sync disabled")
+        logger.exception("Could not identify carrier hardware; FRAM sync disabled")
         return
-    if isinstance(keypad_led, AW9523Keypad):
+    if _detected_board_mode == A0_MODE:
         try:
             fram_config.startup_sync(
                 Path(utils.data_dir, "config.json"),
@@ -140,32 +143,34 @@ def prepare_hardware_settings():
             logger.exception("FRAM sync failed; keeping existing config.json")
 
 
+def _save_detected_board_mode(cfg):
+    if (
+        _detected_board_mode is not None
+        and cfg.get_stored_option("board_mode") != _detected_board_mode
+    ):
+        cfg.set_option("board_mode", _detected_board_mode)
+
+
 def init_keypad_led(cfg):
-    global keypad_led
+    global keypad_led, _detected_board_mode
     if hardware_platform != "Pi":
         return
     from PiFinder.keypad_led import create_keypad_led
-    from PiFinder.board_config import get_board_mode
+    from PiFinder.hardware_detect import detect_board_mode
 
     try:
+        if _detected_board_mode is None:
+            _detected_board_mode = detect_board_mode()
+        _save_detected_board_mode(cfg)
         if keypad_led is None:
-            keypad_led = create_keypad_led(cfg)
-        else:
-            from PiFinder.keypad_led import AW9523Keypad, _save_board_mode
-            from PiFinder.board_config import A0_MODE, LEGACY_MODE
-
-            _save_board_mode(
-                cfg, A0_MODE if isinstance(keypad_led, AW9523Keypad) else LEGACY_MODE
-            )
+            keypad_led = create_keypad_led(_detected_board_mode)
         logger.info(
             "Board mode: %s; keypad LED driver: %s",
-            get_board_mode(cfg),
+            _detected_board_mode,
             type(keypad_led).__name__,
         )
     except Exception:
-        # An absent/failed LED chip must not prevent camera/navigation startup.
-        # Only a completed absent-chip probe selects PWM; a bus or GPIO
-        # error must not masquerade as a successful legacy identification.
+        # LED failure must not overwrite the independently detected carrier.
         logger.exception("Keypad illumination unavailable; check board and boot config")
         keypad_led = None
 
@@ -180,6 +185,14 @@ def close_keypad_led():
             logger.exception("Could not shut down keypad LEDs")
 
 
+def close_local_hardware():
+    close_keypad_led()
+    try:
+        display_device.close()
+    except Exception:
+        logger.exception("Could not shut down display")
+
+
 def set_keypad_brightness(percentage: float):
     """Apply the existing 0..100 keypad brightness scale to either driver."""
     if keypad_led is not None:
@@ -187,6 +200,19 @@ def set_keypad_brightness(percentage: float):
             keypad_led.set_brightness(percentage)
         except Exception:
             logger.exception("Keypad illumination failed; disabling LEDs")
+            close_keypad_led()
+
+
+def update_keypad_mode(event):
+    numeric_mode = event.get("numeric_mode")
+    if not isinstance(numeric_mode, bool):
+        return
+    set_mode = getattr(keypad_led, "set_numeric_mode", None)
+    if set_mode is not None:
+        try:
+            set_mode(numeric_mode)
+        except Exception:
+            logger.exception("Keypad mode light failed; disabling LEDs")
             close_keypad_led()
 
 
@@ -576,8 +602,17 @@ def main(
     # into the GPS band; 0 keeps the per-driver default.
     display_spi_mhz = int(cfg.get_option("display_spi_speed_mhz", 0) or 0)
     display_device = get_display(
-        display_hardware, spi_speed_hz=display_spi_mhz * 1_000_000
+        display_hardware,
+        spi_speed_hz=display_spi_mhz * 1_000_000,
+        board_mode=_detected_board_mode,
     )
+    from PiFinder.board_config import A0_MODE
+
+    if _detected_board_mode == A0_MODE and display_hardware == "ssd1333":
+        from PiFinder.splash import draw_splash
+
+        display_device.set_brightness(cfg.get_option("display_brightness"))
+        draw_splash(display_device)
     init_keypad_led(cfg)
     setup_dirs()
 
@@ -1167,6 +1202,8 @@ def main(
                 else:
                     keyboard_mapping_manager.tick()
                 keyboard_activity = keycode is not None
+                if keyboard_mapping.is_keyboard_event(keycode):
+                    update_keypad_mode(keycode)
                 if menu_manager.error_dialog is not None:
                     if keyboard_mapping.is_keyboard_event(keycode):
                         keycode = keyboard_mapping_manager.error_dialog_key(keycode)
@@ -1333,6 +1370,12 @@ def main(
 
                         elif keycode == keyboard_base.SQUARE:
                             menu_manager.key_square()
+
+                        elif keycode == keyboard_base.GOTO:
+                            menu_manager.key_goto()
+
+                        elif keycode == keyboard_base.ALIGN:
+                            menu_manager.key_align()
 
                         elif keycode == keyboard_base.LEFT:
                             menu_manager.key_left()
@@ -1623,13 +1666,13 @@ if __name__ == "__main__":
 
     owner_pid = os.getpid()
 
-    def terminate_with_leds_off(signum, frame):
+    def terminate_with_hardware_off(signum, frame):
         if os.getpid() == owner_pid:
-            close_keypad_led()
+            close_local_hardware()
         signal.signal(signum, signal.SIG_DFL)
         os.kill(os.getpid(), signum)
 
-    signal.signal(signal.SIGTERM, terminate_with_leds_off)
+    signal.signal(signal.SIGTERM, terminate_with_hardware_off)
     atexit.register(close_keypad_led)
     if not args.fakehardware:
         prepare_hardware_settings()
@@ -1646,10 +1689,13 @@ if __name__ == "__main__":
         hardware_platform = "Pi"
         from PiFinder import hardware_detect
 
-        display_hardware = hardware_detect.default_display_hardware()
+        display_hardware = hardware_detect.default_display_hardware(
+            _detected_board_mode
+        )
         rlogger.info("using %s display", display_hardware)
 
         cfg = config.Config()
+        _save_detected_board_mode(cfg)
         cfg.ensure_source_version()
         imu = importlib.import_module("PiFinder.imu_pi")
         integrator = importlib.import_module("PiFinder.integrator")
@@ -1658,9 +1704,7 @@ if __name__ == "__main__":
         try:
             from PiFinder import sys_utils
 
-            baud_rate = cfg.get_option(
-                "gps_baud_rate", 9600
-            )  # Default to 9600 if not set
+            baud_rate = cfg.get_option("gps_baud_rate", 9600)
             gps_port = cfg.get_option("gps_port", sys_utils.DEFAULT_GPSD_DEVICE)
             if sys_utils.check_and_sync_gpsd_config(baud_rate, gps_port):
                 logger.info(
@@ -1723,6 +1767,6 @@ if __name__ == "__main__":
     try:
         main(log_helper, args.script, args.fps, args.verbose, args.profile_startup)
     except Exception:
-        close_keypad_led()
+        close_local_hardware()
         rlogger.exception("Exception in main(). Aborting program.")
         os._exit(1)

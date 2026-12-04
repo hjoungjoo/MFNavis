@@ -152,129 +152,63 @@ def test_initialization_write_failure_releases_reset(monkeypatch):
     assert reset.deinitialized and not reset.value and not bus.locked
 
 
-class SavedConfig:
-    def __init__(self, mode=None):
-        self.mode = mode
-        self.writes = []
-
-    def get_stored_option(self, key):
-        assert key == "board_mode"
-        return self.mode
-
-    def set_option(self, key, value):
-        assert key == "board_mode"
-        self.mode = value
-        self.writes.append(value)
-
-
-@pytest.fixture
-def hardware(monkeypatch):
+def test_mfnavis_factory_does_not_touch_old_gpio_drivers(monkeypatch):
     import sys
-    import types
-    from PiFinder import i2c_bus
+    from types import SimpleNamespace
 
-    bus, reset = FakeBus(), FakeReset()
-    reset.switch_to_output = Mock()
-    make_pin = Mock(return_value=reset)
-    pwm = Mock()
-    monkeypatch.setitem(sys.modules, "board", types.SimpleNamespace(D12=12))
+    pwm = Mock(side_effect=AssertionError("GPIO13 belongs to display power"))
+    aw = Mock(side_effect=AssertionError("GPIO12 is LED data, not reset"))
+    pin = Mock()
+    digital_in_out = Mock(return_value=pin)
+    writer = Mock()
+    monkeypatch.setitem(sys.modules, "board", SimpleNamespace(D12=12))
     monkeypatch.setitem(
-        sys.modules, "digitalio", types.SimpleNamespace(DigitalInOut=make_pin)
+        sys.modules, "digitalio", SimpleNamespace(DigitalInOut=digital_in_out)
     )
-    monkeypatch.setattr(i2c_bus, "get_i2c", lambda: bus)
+    monkeypatch.setitem(
+        sys.modules,
+        "adafruit_raspberry_pi5_neopixel_write",
+        SimpleNamespace(neopixel_write=writer),
+    )
     monkeypatch.setattr(keypad_led, "PWMKeypad", pwm)
-    monkeypatch.setattr(keypad_led.time, "sleep", lambda seconds: None)
-    return bus, reset, make_pin, pwm
-
-
-@pytest.mark.parametrize("previous", [None, "legacy", "MFNavis_A0"])
-def test_a0_identification_persists_and_uses_gpio12(hardware, previous):
-    bus, reset, make_pin, pwm = hardware
-    cfg = SavedConfig(previous)
-    driver = keypad_led.create_keypad_led(cfg)
-    assert cfg.mode == "MFNavis_A0"
-    assert cfg.writes == ([] if previous == "MFNavis_A0" else ["MFNavis_A0"])
-    assert bus.events[0] == "id"  # reprobe even with a saved A0 identity
-    make_pin.assert_called_once_with(12)
-    reset.switch_to_output.assert_called_once_with(value=False)
-    assert driver.i2c is bus
+    monkeypatch.setattr(keypad_led, "AW9523Keypad", aw)
+    driver = keypad_led.create_keypad_led("MFNavis_A0")
+    driver.set_brightness(10)
+    driver.set_brightness(10)
+    driver.set_numeric_mode(True)
+    driver.set_brightness(20)
+    driver.set_numeric_mode(False)
     driver.close()
-    pwm.assert_not_called()
-
-
-def test_wrong_id_selects_legacy_without_configuring_foreign_chip(hardware):
-    bus, reset, _, pwm = hardware
-    bus.chip_id = 0xFF
-    cfg = SavedConfig()
-    assert keypad_led.create_keypad_led(cfg) is pwm.return_value
-    assert cfg.mode == "legacy"
-    assert bus.events == ["id"]
-    assert reset.deinitialized and not reset.value
-
-
-@pytest.mark.parametrize("previous", [None, "legacy", "MFNavis_A0"])
-def test_no_ack_retries_then_selects_legacy(hardware, previous):
-    import errno
-
-    bus, reset, _, pwm = hardware
-    bus.writeto_then_readfrom = Mock(side_effect=OSError(errno.EREMOTEIO, "NACK"))
-    cfg = SavedConfig(previous)
-    assert keypad_led.create_keypad_led(cfg) is pwm.return_value
-    assert bus.writeto_then_readfrom.call_count == 3
-    assert cfg.mode == "legacy" and not reset.value
-
-
-def test_transient_nack_still_detects_a0(hardware):
-    import errno
-
-    bus, _, _, pwm = hardware
-    read = bus.writeto_then_readfrom
-    calls = []
-
-    def retry(*args):
-        calls.append(True)
-        if len(calls) < 3:
-            raise OSError(errno.EREMOTEIO, "NACK")
-        read(*args)
-
-    bus.writeto_then_readfrom = retry
-    cfg = SavedConfig()
-    driver = keypad_led.create_keypad_led(cfg)
-    assert cfg.mode == "MFNavis_A0" and len(calls) == 3
-    pwm.assert_not_called()
     driver.close()
-
-
-def test_saved_a0_switches_to_legacy_when_id_no_longer_matches(hardware):
-    bus, reset, _, pwm = hardware
-    bus.chip_id = 0
-    cfg = SavedConfig("MFNavis_A0")
-    assert keypad_led.create_keypad_led(cfg) is pwm.return_value
-    assert cfg.mode == "legacy" and cfg.writes == ["legacy"]
-    assert reset.deinitialized and not reset.value
-
-
-@pytest.mark.parametrize("previous", [None, "legacy", "MFNavis_A0"])
-def test_bus_error_is_not_a_legacy_identification(hardware, previous):
-    import errno
-
-    bus, reset, _, pwm = hardware
-    bus.writeto_then_readfrom = Mock(side_effect=OSError(errno.EIO, "bus fault"))
-    cfg = SavedConfig(previous)
-    with pytest.raises(OSError):
-        keypad_led.create_keypad_led(cfg)
-    assert cfg.mode == previous and cfg.writes == []
-    assert reset.deinitialized and not reset.value
+    digital_in_out.assert_called_once_with(12)
+    pin.switch_to_output.assert_called_once_with(value=False)
+    zero = bytearray(48)
+    red_at_10 = bytearray((0, 26, 0))
+    red_at_20 = bytearray((0, 51, 0))
+    assert [call.args for call in writer.call_args_list] == [
+        (pin, zero),
+        (pin, red_at_10 * 14 + bytearray(3) + red_at_10),
+        (pin, red_at_10 * 16),
+        (pin, red_at_20 * 16),
+        (pin, red_at_20 * 14 + bytearray(3) + red_at_20),
+        (pin, zero),
+    ]
+    pin.deinit.assert_called_once()
     pwm.assert_not_called()
+    aw.assert_not_called()
 
 
-def test_valid_id_is_saved_even_if_led_configuration_fails(hardware):
-    bus, _, _, pwm = hardware
-    bus.fail = True
-    cfg = SavedConfig()
-    with pytest.raises(OSError):
-        keypad_led.create_keypad_led(cfg)
-    assert cfg.mode == "MFNavis_A0"
+def test_legacy_factory_selects_pwm(monkeypatch):
+    pwm = Mock()
+    monkeypatch.setattr(keypad_led, "PWMKeypad", pwm)
+    assert keypad_led.create_keypad_led("legacy") is pwm.return_value
+
+
+def test_unknown_board_never_selects_pwm(monkeypatch):
+    pwm = Mock()
+    monkeypatch.setattr(keypad_led, "PWMKeypad", pwm)
+    with pytest.raises(ValueError):
+        keypad_led.create_keypad_led(None)
     pwm.assert_not_called()
 
 
@@ -295,72 +229,3 @@ def test_legacy_pwm_channel_remains_one(monkeypatch):
     pwm.change_duty_cycle.assert_called_once_with(12.75)
     driver.close()
     pwm.stop.assert_called_once()
-
-
-def test_detected_mode_survives_config_reload_without_losing_settings(
-    hardware, tmp_path, monkeypatch
-):
-    import json
-    from PiFinder import config
-
-    monkeypatch.setattr(config.utils, "data_dir", tmp_path)
-    monkeypatch.setattr(config.utils, "runtime_dir", tmp_path / "runtime")
-    (tmp_path / "config.json").write_text(json.dumps({"camera_exp": 123000}))
-    cfg = config.Config()
-    driver = keypad_led.create_keypad_led(cfg)
-    driver.close()
-    reloaded = config.Config()
-    assert reloaded.get_stored_option("board_mode") == "MFNavis_A0"
-    assert reloaded.get_stored_option("camera_exp") == 123000
-
-
-@pytest.mark.parametrize(
-    "saved,expected",
-    [
-        (None, "legacy"),
-        ("legacy", "legacy"),
-        ("MFNavis_A0", "MFNavis_A0"),
-        ("invalid", "legacy"),
-    ],
-)
-def test_shared_mode_accessor_defaults_to_legacy(saved, expected):
-    from PiFinder.board_config import get_board_mode
-
-    assert get_board_mode(SavedConfig(saved)) == expected
-
-
-def test_board_changes_preserve_all_user_settings(hardware, tmp_path, monkeypatch):
-    import json
-    from PiFinder import config
-    from PiFinder.board_config import get_board_mode
-
-    monkeypatch.setattr(config.utils, "data_dir", tmp_path)
-    monkeypatch.setattr(config.utils, "runtime_dir", tmp_path / "runtime")
-    settings = {
-        "camera_exp": 123000,
-        "keypad_brightness": "-2",
-        "display_brightness": 64,
-        "gps_baud_rate": 9600,
-    }
-    config_file = tmp_path / "config.json"
-    config_file.write_text(json.dumps(settings))
-    bus, _, _, pwm = hardware
-    for chip_id, expected in [
-        (0xFF, "legacy"),
-        (0x23, "MFNavis_A0"),
-        (0xFF, "legacy"),
-        (0x23, "MFNavis_A0"),
-    ]:
-        bus.chip_id = chip_id
-        bus.registers.clear()  # hardware reset on the newly connected carrier
-        cfg = config.Config()
-        driver = keypad_led.create_keypad_led(cfg)
-        driver.close()
-        stored = json.loads(config_file.read_text())
-        assert stored == {
-            **settings,
-            "board_mode": expected,
-            "source_version": config.get_source_version(),
-        }
-        assert get_board_mode(config.Config()) == expected
-    assert pwm.call_count == 2

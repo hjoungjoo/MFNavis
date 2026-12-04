@@ -333,12 +333,8 @@ class MenuManager:
         return True
 
     def jump_to_label(self, label: str) -> None:
-        # to prevent many recent/object UI modules
-        # being added to the list upon repeated object
-        # pushes, check for existing 'recent' in the
-        # stack and jump to that, rather than adding
-        # a new one
-        if label in ["recent"]:
+        # Reuse the existing screen on repeated object pushes or Align calls.
+        if label in {"recent", "align"}:
             for stack_index, ui_module in enumerate(self.stack):
                 if ui_module.item_definition.get("label", "") == label:
                     for discarded in reversed(self.stack[stack_index + 1 :]):
@@ -483,6 +479,15 @@ class MenuManager:
             return
 
         self.stack[-1].key_number_release(number)
+
+    def key_goto(self):
+        if self.help_images is None and not self.marking_menu_stack:
+            self.stack[-1].key_goto()
+
+    def key_align(self):
+        self.help_images = None
+        self.exit_marking_menu()
+        self.jump_to_label("align")
 
     def key_text(self, char: str):
         if self.help_images is not None:

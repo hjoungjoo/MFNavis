@@ -121,6 +121,8 @@ def test_valid_fram_overrides_different_or_corrupt_sd(store, paths, broken):
         cfg.write_bytes(before)
     result = fc.startup_sync(*paths, store=store)
     assert result["action"] == "restored"
+    assert result["settings"]["gps_type"] == "ublox"
+    assert result["settings"]["gps_baud_rate"] == 115200
     assert json.loads(cfg.read_text()) == result["settings"]
     assert list(cfg.parent.glob("config.before-fram-*.json"))[0].read_bytes() == before
     assert fc.enabled(cfg, runtime)
@@ -137,6 +139,8 @@ def test_empty_fram_uses_defaults_not_existing_sd(store, paths):
         "language": "en",
         "camera_exp": 1000,
         "board_mode": "MFNavis_A0",
+        "gps_type": "ublox",
+        "gps_baud_rate": 115200,
     }
     assert fc.read_settings(fc.open_filesystem(paths[2], store)) == json.loads(
         paths[0].read_text()
@@ -203,6 +207,14 @@ def test_config_save_updates_fram_and_reload(live_config):
         fc.read_settings(fc.open_filesystem(paths[2], store))["source_version"]
         == (json.loads(paths[0].read_text())["source_version"])
     )
+
+
+def test_saved_gps_options_survive_fram_restore(live_config):
+    cfg, store, paths = live_config
+    cfg.set_options({"gps_type": "gpsd", "gps_baud_rate": 9600})
+    restored = fc.startup_sync(*paths, store=store)["settings"]
+    assert restored["gps_type"] == "gpsd"
+    assert restored["gps_baud_rate"] == 9600
 
 
 def test_startup_source_version_migration_updates_fram_once(live_config):
@@ -303,32 +315,32 @@ def test_runtime_capacity_failure_preserves_local_and_backup(live_config):
 
 def test_bootstrap_legacy_never_synchronizes_fram(monkeypatch, tmp_path):
     from unittest.mock import Mock
-    from PiFinder import main, keypad_led
+    from PiFinder import main, hardware_detect
 
     monkeypatch.setattr(main.utils, "runtime_dir", tmp_path)
     monkeypatch.setattr(main, "keypad_led", None)
-    driver = Mock(spec=keypad_led.PWMKeypad)
-    monkeypatch.setattr(keypad_led, "create_keypad_led", lambda: driver)
+    monkeypatch.setattr(main, "_detected_board_mode", None)
+    monkeypatch.setattr(hardware_detect, "detect_board_mode", lambda: "legacy")
     sync = Mock()
     monkeypatch.setattr(fc, "startup_sync", sync)
     main.prepare_hardware_settings()
     sync.assert_not_called()
-    assert main.keypad_led is driver
+    assert main.keypad_led is None
 
 
 def test_bootstrap_a0_synchronizes_before_config_loading(monkeypatch, tmp_path):
     from unittest.mock import Mock
-    from PiFinder import main, keypad_led
+    from PiFinder import main, hardware_detect
 
     monkeypatch.setattr(main.utils, "runtime_dir", tmp_path)
     monkeypatch.setattr(main, "keypad_led", None)
-    driver = Mock(spec=keypad_led.AW9523Keypad)
-    monkeypatch.setattr(keypad_led, "create_keypad_led", lambda: driver)
+    monkeypatch.setattr(main, "_detected_board_mode", None)
+    monkeypatch.setattr(hardware_detect, "detect_board_mode", lambda: "MFNavis_A0")
     sync = Mock()
     monkeypatch.setattr(fc, "startup_sync", sync)
     main.prepare_hardware_settings()
     sync.assert_called_once()
-    assert main.keypad_led is driver
+    assert main.keypad_led is None
 
 
 @pytest.fixture

@@ -1,6 +1,7 @@
-"""Keypad illumination: MFNavis_A0 AW9523B, or legacy GPIO13 PWM.
+"""Keypad illumination drivers, independent of carrier identification.
 
-A0: AD1=AD0=1 (0x5b), RSTN=GPIO12, all 16 outputs are LED sinks.
+The revised MFNavis carrier uses 16 WS2812 LEDs on GPIO12. Legacy carriers
+use GPIO13 PWM for illumination. The AW9523 driver is for the earlier board.
 Register definitions/timing: AW9523B datasheet V2.4, sections 8 and 9.
 """
 
@@ -132,34 +133,71 @@ class PWMKeypad:
         self.pwm.stop()
 
 
-def _save_board_mode(cfg, mode):
-    if cfg is not None and cfg.get_stored_option("board_mode") != mode:
-        cfg.set_option("board_mode", mode)
-    logger.info("Detected board mode: %s", mode)
+class WS2812Keypad:
+    """Red keypad illumination using the RP1 PIO backend on CM5/Pi 5."""
 
+    LED_COUNT = 16
+    MODE_LED = 15  # LED15 is the fifteenth pixel in the GRB chain.
 
-def create_keypad_led(cfg=None):
-    """Probe the actual carrier each startup, then persist a confirmed identity.
+    def __init__(self):
+        import board
+        import digitalio
+        from adafruit_raspberry_pi5_neopixel_write import neopixel_write
 
-    A confirmed missing chip selects legacy, even after a prior A0 detection.
-    Bus/permission faults remain errors; they are not evidence of absence.
-    Only board_mode is saved: existing user settings stay intact.
-    """
-    import board
-    import digitalio
-    from PiFinder.i2c_bus import get_i2c
+        self._write = neopixel_write
+        self._pin = digitalio.DigitalInOut(board.D12)
+        self._level = 0
+        self._numeric_mode = False
+        self._frame: bytearray | None = None
+        try:
+            self._pin.switch_to_output(value=False)
+            self._render()
+        except Exception:
+            self._pin.deinit()
+            raise
 
-    i2c = get_i2c()
-    reset = digitalio.DigitalInOut(board.D12)
-    try:
-        reset.switch_to_output(value=False)
-    except Exception:
-        reset.deinit()
-        raise
-    try:
-        return AW9523Keypad(
-            i2c, reset, on_detected=lambda: _save_board_mode(cfg, A0_MODE)
+    def set_brightness(self, percentage):
+        if self._pin is None:
+            return
+        percentage = float(percentage)
+        if not math.isfinite(percentage):
+            percentage = 0
+        self._level = (
+            max(1, round(min(100, percentage) * 255 / 100)) if percentage > 0 else 0
         )
-    except AW9523NotFound:
-        _save_board_mode(cfg, LEGACY_MODE)
+        self._render()
+
+    def set_numeric_mode(self, enabled: bool):
+        if self._pin is None:
+            return
+        self._numeric_mode = enabled
+        self._render()
+
+    def _render(self):
+        frame = bytearray((0, self._level, 0)) * self.LED_COUNT
+        if not self._numeric_mode:
+            start = (self.MODE_LED - 1) * 3
+            frame[start : start + 3] = b"\x00\x00\x00"
+        if frame != self._frame:
+            self._write(self._pin, frame)
+            # Let the chain latch before another frame or GPIO release.
+            time.sleep(0.0003)
+            self._frame = frame
+
+    def close(self):
+        if self._pin is None:
+            return
+        try:
+            self.set_brightness(0)
+        finally:
+            self._pin.deinit()
+            self._pin = None
+
+
+def create_keypad_led(board_mode):
+    """Select illumination only after independent carrier identification."""
+    if board_mode == A0_MODE:
+        return WS2812Keypad()
+    if board_mode == LEGACY_MODE:
         return PWMKeypad()
+    raise ValueError(f"Unknown board mode: {board_mode}")
