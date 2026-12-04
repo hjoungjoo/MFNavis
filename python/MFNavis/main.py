@@ -216,6 +216,24 @@ def update_keypad_mode(event):
             close_keypad_led()
 
 
+def keypad_location_time_status(shared_state):
+    location = shared_state.location()
+    location_ready = bool(location and location.lock)
+    time_ready = (
+        shared_state.utc_datetime() is not None or gps_time_sync.clock_is_trusted()
+    )
+    return location_ready, time_ready
+
+
+def update_keypad_status(location_ready: bool, time_ready: bool, now: float):
+    if keypad_led is not None:
+        try:
+            keypad_led.update_location_time(location_ready, time_ready, now)
+        except Exception:
+            logger.exception("Location/time status light failed; disabling LEDs")
+            close_keypad_led()
+
+
 def set_brightness(level, cfg):
     """
     Sets oled/keypad brightness
@@ -984,6 +1002,8 @@ def main(
             pygame_key_map, pygame_ctrl_key_map = _build_pygame_keymaps()
 
         log_time = True
+        location_ready = time_ready = False
+        next_keypad_status_poll = 0.0
         # Start of main except handler / loop
         try:
             while True:
@@ -1134,6 +1154,16 @@ def main(
                             shared_state.set_gps_comms((gps_content, time.monotonic()))
                 except queue.Empty:
                     pass
+
+                if _detected_board_mode == A0_MODE and keypad_led is not None:
+                    now = time.monotonic()
+                    # Keep blink transitions frequent without polling IPC at the UI rate.
+                    if now >= next_keypad_status_poll:
+                        location_ready, time_ready = keypad_location_time_status(
+                            shared_state
+                        )
+                        next_keypad_status_poll = now + 1.0
+                    update_keypad_status(location_ready, time_ready, now)
 
                 # ui queue
                 try:

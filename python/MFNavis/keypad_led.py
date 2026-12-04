@@ -134,10 +134,14 @@ class PWMKeypad:
 
 
 class WS2812Keypad:
-    """Red keypad illumination using the RP1 PIO backend on CM5/Pi 5."""
+    """Red keypad illumination and location/time status using RP1 PIO."""
 
     LED_COUNT = 16
-    MODE_LED = 15  # LED15 is the fifteenth pixel in the GRB chain.
+    MODE_LED = 14
+    STATUS_LED = 15  # Schematic LED numbers are one-based in the GRB chain.
+    STATUS_LEVEL = 16
+    LOCATION_MISSING_PERIOD = 3.0
+    TIME_MISSING_PERIOD = 1.5
 
     def __init__(self):
         import board
@@ -148,6 +152,9 @@ class WS2812Keypad:
         self._pin = digitalio.DigitalInOut(board.D12)
         self._level = 0
         self._numeric_mode = False
+        self._status = (False, False)
+        self._status_since = 0.0
+        self._status_on = False
         self._frame: bytearray | None = None
         try:
             self._pin.switch_to_output(value=False)
@@ -168,16 +175,38 @@ class WS2812Keypad:
         self._render()
 
     def set_numeric_mode(self, enabled: bool):
-        if self._pin is None:
+        if self._pin is None or self._numeric_mode == enabled:
             return
         self._numeric_mode = enabled
         self._render()
 
+    def update_location_time(self, location_ready: bool, time_ready: bool, now: float):
+        if self._pin is None:
+            return
+        status = (location_ready, time_ready)
+        if status != self._status:
+            self._status = status
+            self._status_since = now
+
+        if location_ready == time_ready:
+            on = location_ready
+        else:
+            period = (
+                self.TIME_MISSING_PERIOD
+                if location_ready
+                else self.LOCATION_MISSING_PERIOD
+            )
+            on = (now - self._status_since) % period < period / 2
+        if on != self._status_on:
+            self._status_on = on
+            self._render()
+
     def _render(self):
         frame = bytearray((0, self._level, 0)) * self.LED_COUNT
-        if not self._numeric_mode:
-            start = (self.MODE_LED - 1) * 3
-            frame[start : start + 3] = b"\x00\x00\x00"
+        mode_red = (self.MODE_LED - 1) * 3 + 1
+        status_red = (self.STATUS_LED - 1) * 3 + 1
+        frame[mode_red] = self._level if self._numeric_mode else 0
+        frame[status_red] = self.STATUS_LEVEL if self._status_on else 0
         if frame != self._frame:
             self._write(self._pin, frame)
             # Let the chain latch before another frame or GPIO release.
@@ -188,6 +217,7 @@ class WS2812Keypad:
         if self._pin is None:
             return
         try:
+            self._status_on = False
             self.set_brightness(0)
         finally:
             self._pin.deinit()

@@ -189,6 +189,28 @@ def test_switch_press_updates_keypad_mode_light_once(monkeypatch):
     assert led.set_numeric_mode.call_args_list == [call(True), call(False)]
 
 
+@pytest.mark.parametrize(
+    "position_locked,observer_datetime,clock_trusted,expected",
+    [
+        (True, None, False, (True, False)),
+        (False, None, False, (False, False)),
+        (False, None, True, (False, True)),
+        (True, object(), False, (True, True)),
+    ],
+)
+def test_keypad_status_uses_active_position_and_time(
+    monkeypatch, position_locked, observer_datetime, clock_trusted, expected
+):
+    from types import SimpleNamespace
+
+    state = SimpleNamespace(
+        location=lambda: SimpleNamespace(lock=position_locked),
+        utc_datetime=lambda: observer_datetime,
+    )
+    monkeypatch.setattr(main.gps_time_sync, "clock_is_trusted", lambda: clock_trusted)
+    assert main.keypad_location_time_status(state) == expected
+
+
 def test_led_failure_does_not_change_detected_board(monkeypatch):
     from unittest.mock import Mock
     from PiFinder import keypad_led

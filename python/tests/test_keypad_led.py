@@ -152,12 +152,11 @@ def test_initialization_write_failure_releases_reset(monkeypatch):
     assert reset.deinitialized and not reset.value and not bus.locked
 
 
-def test_mfnavis_factory_does_not_touch_old_gpio_drivers(monkeypatch):
+@pytest.fixture
+def ws2812_hardware(monkeypatch):
     import sys
     from types import SimpleNamespace
 
-    pwm = Mock(side_effect=AssertionError("GPIO13 belongs to display power"))
-    aw = Mock(side_effect=AssertionError("GPIO12 is LED data, not reset"))
     pin = Mock()
     digital_in_out = Mock(return_value=pin)
     writer = Mock()
@@ -170,14 +169,21 @@ def test_mfnavis_factory_does_not_touch_old_gpio_drivers(monkeypatch):
         "adafruit_raspberry_pi5_neopixel_write",
         SimpleNamespace(neopixel_write=writer),
     )
+    return digital_in_out, pin, writer
+
+
+def test_mfnavis_factory_does_not_touch_old_gpio_drivers(monkeypatch, ws2812_hardware):
+    digital_in_out, pin, writer = ws2812_hardware
+    pwm = Mock(side_effect=AssertionError("GPIO13 belongs to display power"))
+    aw = Mock(side_effect=AssertionError("GPIO12 is LED data, not reset"))
     monkeypatch.setattr(keypad_led, "PWMKeypad", pwm)
     monkeypatch.setattr(keypad_led, "AW9523Keypad", aw)
     driver = keypad_led.create_keypad_led("MFNavis_A0")
     driver.set_brightness(10)
     driver.set_brightness(10)
-    driver.set_numeric_mode(True)
+    driver.update_location_time(True, True, 12.0)
     driver.set_brightness(20)
-    driver.set_numeric_mode(False)
+    driver.set_brightness(0)
     driver.close()
     driver.close()
     digital_in_out.assert_called_once_with(12)
@@ -185,17 +191,63 @@ def test_mfnavis_factory_does_not_touch_old_gpio_drivers(monkeypatch):
     zero = bytearray(48)
     red_at_10 = bytearray((0, 26, 0))
     red_at_20 = bytearray((0, 51, 0))
+    status_on = bytearray((0, driver.STATUS_LEVEL, 0))
     assert [call.args for call in writer.call_args_list] == [
         (pin, zero),
-        (pin, red_at_10 * 14 + bytearray(3) + red_at_10),
-        (pin, red_at_10 * 16),
-        (pin, red_at_20 * 16),
-        (pin, red_at_20 * 14 + bytearray(3) + red_at_20),
+        (pin, red_at_10 * 13 + bytearray(6) + red_at_10),
+        (pin, red_at_10 * 13 + bytearray(3) + status_on + red_at_10),
+        (pin, red_at_20 * 13 + bytearray(3) + status_on + red_at_20),
+        (pin, bytearray(42) + status_on + bytearray(3)),
         (pin, zero),
     ]
     pin.deinit.assert_called_once()
     pwm.assert_not_called()
     aw.assert_not_called()
+
+
+def test_mode_pixel_changes_independently_of_location_time_pixel(ws2812_hardware):
+    _, _, writer = ws2812_hardware
+    driver = keypad_led.WS2812Keypad()
+    driver.set_brightness(10)
+
+    def indicators():
+        return tuple(writer.call_args.args[1][40:44:3])
+
+    driver.update_location_time(False, True, 10.0)
+    assert indicators() == (0, driver.STATUS_LEVEL)
+    driver.set_numeric_mode(True)
+    assert indicators() == (26, driver.STATUS_LEVEL)
+    driver.update_location_time(False, True, 11.5)
+    assert indicators() == (26, 0)
+    driver.set_numeric_mode(False)
+    assert indicators() == (0, 0)
+    driver.update_location_time(False, True, 13.0)
+    assert indicators() == (0, driver.STATUS_LEVEL)
+
+
+@pytest.mark.parametrize(
+    "location_ready,time_ready,period",
+    [(False, True, 3.0), (True, False, 1.5)],
+)
+def test_status_pulse_lights_only_led15(
+    ws2812_hardware, location_ready, time_ready, period
+):
+    _, pin, writer = ws2812_hardware
+    driver = keypad_led.WS2812Keypad()
+    start = 10.0
+    for elapsed in (0.0, 0.25 * period, 0.5 * period, 0.75 * period, period):
+        driver.update_location_time(location_ready, time_ready, start + elapsed)
+    driver.update_location_time(False, False, start + period + 0.1)
+    on = bytearray(48)
+    on[43] = driver.STATUS_LEVEL
+    off = bytearray(48)
+    assert [call.args for call in writer.call_args_list] == [
+        (pin, off),
+        (pin, on),
+        (pin, off),
+        (pin, on),
+        (pin, off),
+    ]
 
 
 def test_legacy_factory_selects_pwm(monkeypatch):
