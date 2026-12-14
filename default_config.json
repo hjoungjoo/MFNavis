@@ -2,7 +2,7 @@
     "display_brightness": 255,
     "keypad_brightness": "0",
     "camera_exp": "auto_star",
-    "camera_gain": 20,
+    "camera_gain": "profile",
     "camera_variant": "color",
     "camera_lens": "manual",
     "camera_lens_focal_length_mm": 8.2409,
