@@ -182,6 +182,13 @@ _Avoid_: q_cam2scope (earlier working name), cam-to-scope offset.
 The orientation sensor: BNO086 on a detected MFNavis_A0 carrier, BNO055 on legacy boards. Sampled by the IMU process; read by the integrator via `shared_state.imu()`. Both expose scalar-first `(w,x,y,z)` in native sensor axes, with the existing `screen_direction` camera transform. `sensor_model` identifies the backend; `calibration_status` contains BNO055 calibration levels or BNO086 SH-2 report accuracy levels. A0 acquires an approximate magnetic-north reference at startup, then disables magnetic reports/calibration and uses Game Rotation Vector with a fixed world-yaw offset. `heading_reference=startup_magnetic` is a provisional initial coordinate, not a precision alignment; `uses_magnetometer` remains false during tracking. Acquisition failure falls back to relative heading. `imu_use_magnetometer` continues to govern only legacy BNO055 operation.
 _Avoid_: gyro, sensor.
 
+Before the first plate solve or SkySafari Align, GoTo may use a fresh, valid
+`imu_fallback` sample when `heading_reference=startup_magnetic` and
+`startup_heading_status=acquired`. The GoTo service records this coarse Sync
+reference as `imu_provisional`, without claiming optical or IMU alignment.
+A purely relative heading still needs the explicit indoor test option.
+After arrival, a fresh plate solve supplies the optical correction reference.
+
 **`ImuSample`**:
 A single IMU orientation reading carried on `shared_state` (via `set_imu()` / `imu()`) and bundled into each camera frame's metadata. Holds the scalar-first `quat`, the BNO055 calibration `status`, a `moving` flag, and a `timestamp` (the sample epoch — see below). Defined in `PiFinder/types/positioning.py`; `is_calibrated()` is true at `status == 3`.
 _Avoid_: imu dict (the legacy `{"quat", "status", "moving", ...}` form it replaces), the unused `move_start` / `move_end` keys (dropped).

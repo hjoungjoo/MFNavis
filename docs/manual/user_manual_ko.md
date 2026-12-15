@@ -848,6 +848,8 @@ At Home(홈 위치)은 현재 위치의 Home 설정, Return Home(홈으로 복�
 
 솔빙이 실패한 동안은 마운트 자체의 GoTo·추적을 이어가며, 정지 후 새 솔빙을 얻으면 다시 정밀 도입을 시작할 수 있습니다. Tracking Guide를 끈 경우에도 새 솔빙에 따른 도입 정밀화가 이루어질 수 있습니다.
 
+최초 솔빙·SkySafari Align 전에도 시작 시 자북 기준을 확보한 IMU의 유효한 최신 좌표가 있으면 MFNavis GoTo를 사용할 수 있습니다. IMU 좌표로 마운트를 Sync한 뒤 대략적인 GoTo를 수행하고, 도착 후 솔빙이 성공하면 정밀 보정합니다. 초기 방향은 임시 기준이므로 정확도는 초기 자북 오차에 영향을 받습니다. 자북 기준을 확보하지 못한 상대 방향 IMU는 위 실내 테스트 옵션 또는 SkySafari Align이 필요합니다. Align (Day)는 카메라 영상의 접안 중심을 저장하는 기능이며, 하늘 방향 기준을 설정하지 않습니다.
+
 **SkySafari Mount Mode(SkySafari 가대 모드)**에서 가대 코드와 Sync·행성 추적 관련 선택을 바꾸고 **Apply SkySafari Settings(SkySafari 설정 적용)**를 누릅니다. 표시되는 MFNavis 가대 종류가 실제 장비와 맞는지 먼저 확인합니다. 같은 INDI 페이지의 **Smooth optical tracking(부드러운 영상 추적 보정)** 영역에서는 모드·목표와 검증된 장비 프로필을 설정한 뒤 저장·중심 확인·보정 시작·정지를 수행합니다. 응답 측정과 보정 시작은 실제 마운트 동작을 수반할 수 있습니다.
 
 ### 14.8 Locations(관측지)와 GPS Settings(GPS 설정)

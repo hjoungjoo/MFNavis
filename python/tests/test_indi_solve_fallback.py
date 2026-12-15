@@ -145,6 +145,37 @@ def test_initial_indoor_goto_uses_provisional_imu_and_verified_transaction(rig):
     assert service.solve_fallback_armed
 
 
+def test_first_goto_uses_startup_heading_then_recovers_with_plate_solve(rig):
+    service, clock, _, pointing = rig
+    service.config_values["indi_goto_allow_unaligned_imu"] = False
+    pointing["imu"]["metadata"].update(
+        heading_reference="startup_magnetic",
+        startup_heading_status="acquired",
+        alignment_applied=False,
+    )
+    command = start(rig)
+    assert command["type"] == "sync_and_goto"
+    assert (command["sync_ra"], command["sync_dec"]) == (100.0, 20.0)
+    assert command["pointing_source"] == "imu_provisional"
+    assert service.phase == "native_goto"
+    assert not pointing["solved"]
+    assert not pointing["imu"]["metadata"]["alignment_applied"]
+    acknowledge(rig)
+    assert service.phase == "native_tracking"
+    assert not commands(service)
+
+    clock[0] += 1
+    solve(rig, dec=30.03)
+    service._tick_state_machine()
+    assert service.phase == "pifinder_pulse_align"
+    assert commands(service)[-1]["type"] == "toggle_guide_correction"
+    solve(rig)
+    service._tick_state_machine()
+    assert service.phase == "complete"
+    assert commands(service)[-1]["origin"] == "pifinder_final_sync"
+
+
+@pytest.mark.parametrize("startup_heading", [False, True])
 @pytest.mark.parametrize(
     "change",
     [
@@ -157,8 +188,13 @@ def test_initial_indoor_goto_uses_provisional_imu_and_verified_transaction(rig):
         {"timestamp": None},
     ],
 )
-def test_invalid_imu_cannot_start_motion(rig, change):
+def test_invalid_imu_cannot_start_motion(rig, change, startup_heading):
     service, _, _, pointing = rig
+    if startup_heading:
+        service.config_values["indi_goto_allow_unaligned_imu"] = False
+        pointing["imu"]["metadata"].update(
+            heading_reference="startup_magnetic", startup_heading_status="acquired"
+        )
     pointing["imu"].update(change)
     service.handle_command({"type": "goto_target", "ra": 110.0, "dec": 30.0})
     assert not commands(service)
@@ -171,10 +207,34 @@ def test_invalid_imu_cannot_start_motion(rig, change):
         (False, {}, False),
         (False, {"uses_magnetometer": True}, True),
         (False, {"alignment_applied": True}, True),
+        (
+            False,
+            {
+                "heading_reference": "startup_magnetic",
+                "startup_heading_status": "acquired",
+            },
+            True,
+        ),
+        (False, {"heading_reference": "startup_magnetic"}, False),
+        (
+            False,
+            {
+                "heading_reference": "startup_magnetic",
+                "startup_heading_status": "unavailable",
+            },
+            False,
+        ),
+        (
+            False,
+            {"heading_reference": "relative", "startup_heading_status": "acquired"},
+            False,
+        ),
         (True, {}, True),
     ],
 )
-def test_unaligned_reference_requires_explicit_setting(rig, allow, metadata, accepted):
+def test_initial_goto_requires_heading_reference_or_indoor_setting(
+    rig, allow, metadata, accepted
+):
     service, _, _, pointing = rig
     service.config_values["indi_goto_allow_unaligned_imu"] = allow
     pointing["imu"]["metadata"] = metadata

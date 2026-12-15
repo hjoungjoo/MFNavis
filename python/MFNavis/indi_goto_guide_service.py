@@ -1003,8 +1003,9 @@ class IndiGotoGuideService:
     def _imu_goto_anchor(self, pointing: dict[str, Any]) -> Optional[dict[str, Any]]:
         """Select a fresh IMU coordinate, never a stale solve or mount fusion.
 
-        An unaligned IMUPLUS heading is allowed only by the explicit indoor
-        test setting. It is recorded as provisional in the sync provenance.
+        An acquired startup magnetic heading can seed the first GoTo before
+        any plate solve or alignment. It remains provisional; a purely
+        relative heading still requires the explicit indoor test setting.
         """
         if not pointing.get("fresh"):
             return None
@@ -1056,7 +1057,13 @@ class IndiGotoGuideService:
                 continue
             if metadata.get("uses_magnetometer") or metadata.get("alignment_applied"):
                 return sample
-            if self.config_values.get("indi_goto_allow_unaligned_imu", False):
+            startup_heading_acquired = (
+                metadata.get("heading_reference") == "startup_magnetic"
+                and metadata.get("startup_heading_status") == "acquired"
+            )
+            if startup_heading_acquired or self.config_values.get(
+                "indi_goto_allow_unaligned_imu", False
+            ):
                 return {**sample, "source": "imu_provisional"}
         return None
 
