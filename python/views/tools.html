@@ -138,6 +138,8 @@
   </div>
 </div>
 
+{% include '_fan_control.html' %}
+
 <div id="modal_restore" class="modal">
   <div class="modal-content">
     <h4>{{ _('Restore User Data') }}</h4>
@@ -152,9 +154,11 @@
 
 {% block scripts %}
 <script src="/js/cache_download.js?v=2"></script>
+<script src="/js/fan_control.js?v=1"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function() {
       window.pfInitCacheDownload();
+      window.pfInitFanControl();
       var elems = document.querySelectorAll('select');
           var instances = M.FormSelect.init(elems);
             });

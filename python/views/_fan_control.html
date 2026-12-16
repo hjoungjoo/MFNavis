@@ -1,0 +1,51 @@
+<div class="card grey darken-2" id="fan-control"
+     data-labels='{{ {
+       "active": _("Running"), "activating": _("Calibrating / starting"),
+       "inactive": _("Stopped — kernel control"), "failed": _("Failed — kernel control"),
+       "deactivating": _("Stopping"), "unavailable": _("Unavailable"),
+       "temperature": _("CPU temperature"), "rpm": _("Fan RPM"), "output": _("Fan output"),
+       "saved": _("Settings saved. Startup may take up to five minutes during calibration."),
+       "error": _("Unable to load fan status. Retrying..."),
+       "missing": _("Fan control requires the system installer and a supported Raspberry Pi PWM fan."),
+       "confirm": _("Recalibration briefly stops the fan to measure its response. Continue?"),
+       "defaults": _("Defaults loaded. Save to apply.")
+     } | tojson }}'>
+  <div class="card-content">
+    <h5 class="grey-text">{{ _('Fan Control') }} · fan2go</h5>
+    <p>{{ _('Control fan output from CPU temperature. Disabling this returns control to the Raspberry Pi kernel.') }}</p>
+    <details><summary>{{ _('Compatible fans') }}</summary>
+    <p>{{ _('Supports the Raspberry Pi PWM fan interface. A 3-wire power/GND/PWM fan can run without RPM feedback. A conventional power/GND/tachometer fan needs a compatible voltage controller; wiring alone cannot enable speed control.') }}</p>
+    </details>
+    <p id="fan-state" role="status" aria-live="polite">{{ _('Loading…') }}</p>
+    <p id="fan-readings"></p>
+    <p id="fan-error" class="red-text" role="alert"></p>
+    <form id="fan-form">
+      <fieldset id="fan-fields" disabled style="border: 0; padding: 0; margin-top: 1rem;">
+        <div class="row">
+          <div class="col s12 m6"><label><input id="fan-enabled" type="checkbox"><span>{{ _('Use fan2go') }}</span></label></div>
+          <div class="col s12 m6"><label><input id="fan-rpm" type="checkbox"><span>{{ _('RPM signal connected') }}</span></label></div>
+        </div>
+        <div class="row">
+          <div class="col s12 m4"><label for="fan-min">{{ _('Minimum output (1–255)') }}</label><input id="fan-min" type="number" min="1" max="255" step="1" required></div>
+          <div class="col s12 m4"><label for="fan-start">{{ _('Startup output (1–255)') }}</label><input id="fan-start" type="number" min="1" max="255" step="1" required></div>
+          <div class="col s12 m4"><label for="fan-interval">{{ _('Control interval (seconds)') }}</label><input id="fan-interval" type="number" min="1" max="5" step="1" required></div>
+        </div>
+        <p>{{ _('Output 255 is 100%. Keep minimum output above the fan stall threshold and startup output high enough to start reliably. The fan stays on; output changes smoothly between the points below.') }}</p>
+        <table><thead><tr><th scope="col">{{ _('Temperature (°C)') }}</th><th scope="col">{{ _('Output (1–255)') }}</th></tr></thead>
+          <tbody>{% for index in range(5) %}<tr>
+            <td><input id="fan-temp-{{ index }}" type="number" min="20" max="75" step="1" required aria-label="{{ _('Temperature (°C)') }} {{ index + 1 }}"></td>
+            <td><input id="fan-pwm-{{ index }}" type="number" min="1" max="255" step="1" required aria-label="{{ _('Output (1–255)') }} {{ index + 1 }}"></td>
+          </tr>{% endfor %}</tbody>
+        </table>
+        <p>{{ _('Use increasing temperatures and nondecreasing outputs, with full output at or below 75°C. These defaults are a starting point; check RPM and reliable startup after changing the fan.') }}</p>
+        <p><label><input id="fan-recalibrate" type="checkbox"><span>{{ _('Fan replaced: recalibrate when saving') }}</span></label></p>
+        <p>{{ _('RPM calibration may take up to five minutes and stops if the CPU reaches 65°C. Without an RPM signal, the configured output curve is used directly. If startup fails, kernel fan control resumes.') }}</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem;">
+          <button type="submit" class="btn">{{ _('Save and apply') }}</button>
+          <button type="button" id="fan-defaults" class="btn">{{ _('Load defaults') }}</button>
+        </div>
+      </fieldset>
+    </form>
+    <p id="fan-message" role="status" aria-live="polite"></p>
+  </div>
+</div>

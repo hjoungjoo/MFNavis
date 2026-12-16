@@ -12,7 +12,7 @@ const response = status => ({ok: true, json: async () => ({status, logs: []})});
 function browser() {
   let epoch = 0, elements, root;
   const listeners = [], requests = [], timers = new Map();
-  const window = {};
+  const window = {pfInitFanControl() {}};
   const document = {
     getElementById: id => id === 'cache-download' ? root : elements.get(id),
     querySelectorAll: () => [],

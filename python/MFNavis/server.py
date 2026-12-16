@@ -1488,6 +1488,10 @@ class Server:
 
         register_cache_download_routes(app)
 
+        from PiFinder.web_fan_control import register_fan_control_routes
+
+        register_fan_control_routes(app)
+
         @app.route("/livecam")
         @auth_required
         def livecam():

@@ -328,6 +328,7 @@ mfnavis_configure_keypad_boot() { echo keypad >> "$CALLS"; exit 0; }
         "ensure_tetra3_link.sh",
         "setup_mfds.sh",
         "install_runtime_control.sh",
+        "install_fan2go.sh",
         "install_keyboard_power_ignore.sh",
     ):
         (repo / "scripts" / name).write_text("exit 0\n")

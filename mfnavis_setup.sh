@@ -318,6 +318,7 @@ mfnavis_render_config "${MFNAVIS_REPO_DIR}/pi_config_files/mfnavis_apsta_monitor
 mfnavis_configure_python_services
 bash "${MFNAVIS_REPO_DIR}/scripts/install_service_control.sh" "${MFNAVIS_USER}"
 bash "${MFNAVIS_REPO_DIR}/scripts/install_runtime_control.sh" "${MFNAVIS_USER}"
+bash "${MFNAVIS_REPO_DIR}/scripts/install_fan2go.sh" "${MFNAVIS_USER}"
 sudo systemctl daemon-reload
 # mDNS is required for <hostname>.local access. Apply config on reinstalls too.
 sudo systemctl unmask avahi-daemon.service avahi-daemon.socket

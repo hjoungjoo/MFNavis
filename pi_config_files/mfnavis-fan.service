@@ -1,0 +1,22 @@
+[Unit]
+Description=MFNavis temperature-controlled fan (fan2go)
+After=systemd-modules-load.service
+
+[Service]
+Type=simple
+RuntimeDirectory=mfnavis-fan
+StateDirectory=mfnavis-fan
+ExecCondition=/usr/bin/python3 /usr/local/lib/mfnavis/fan_service.py available
+ExecStartPre=/usr/bin/python3 /usr/local/lib/mfnavis/fan_service.py prepare
+ExecStart=/usr/local/bin/fan2go --no-color --no-style -c /run/mfnavis-fan/fan2go.yaml
+ExecStopPost=/usr/bin/python3 /usr/local/lib/mfnavis/fan_service.py restore
+TimeoutStartSec=330
+TimeoutStopSec=15
+# A failed calibration falls back to the kernel; no repeated fan-stop loop.
+Restart=no
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

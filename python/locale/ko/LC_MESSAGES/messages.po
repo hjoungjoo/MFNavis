@@ -6998,3 +6998,119 @@ msgstr "마운트에서 GoTo 속도 변경을 확인하지 못했습니다"
 #: MFNavis/ui/menu_structure.py
 msgid "Named Stars"
 msgstr "공식 별 이름"
+
+#: views/_fan_control.html:3
+msgid "Running"
+msgstr "동작 중"
+
+#: views/_fan_control.html:3
+msgid "Calibrating / starting"
+msgstr "보정 / 시작 중"
+
+#: views/_fan_control.html:4
+msgid "Stopped — kernel control"
+msgstr "정지 — 커널 팬 제어"
+
+#: views/_fan_control.html:4
+msgid "Failed — kernel control"
+msgstr "실패 — 커널 팬 제어"
+
+#: views/_fan_control.html:6
+msgid "CPU temperature"
+msgstr "CPU 온도"
+
+#: views/_fan_control.html:6
+msgid "Fan RPM"
+msgstr "팬 회전속도"
+
+#: views/_fan_control.html:6
+msgid "Fan output"
+msgstr "팬 출력"
+
+#: views/_fan_control.html:7
+msgid "Settings saved. Startup may take up to five minutes during calibration."
+msgstr "설정을 저장했습니다. 보정이 필요한 경우 시작까지 최대 5분이 걸릴 수 있습니다."
+
+#: views/_fan_control.html:8
+msgid "Unable to load fan status. Retrying..."
+msgstr "팬 상태를 불러올 수 없습니다. 다시 시도합니다..."
+
+#: views/_fan_control.html:9
+msgid "Fan control requires the system installer and a supported Raspberry Pi PWM fan."
+msgstr "시스템 설치와 지원되는 라즈베리파이 PWM 팬이 필요합니다."
+
+#: views/_fan_control.html:10
+msgid "Recalibration briefly stops the fan to measure its response. Continue?"
+msgstr "다시 보정하면 팬을 잠시 멈추고 반응을 측정합니다. 계속할까요?"
+
+#: views/_fan_control.html:11
+msgid "Defaults loaded. Save to apply."
+msgstr "기본값을 불러왔습니다. 저장하면 적용됩니다."
+
+#: views/_fan_control.html:14
+msgid "Fan Control"
+msgstr "팬 제어"
+
+#: views/_fan_control.html:15
+msgid "Control fan output from CPU temperature. Disabling this returns control to the Raspberry Pi kernel."
+msgstr "CPU 온도에 따라 팬 출력을 조절합니다. 사용을 해제하면 라즈베리파이 커널 팬 제어로 복귀합니다."
+
+#: views/_fan_control.html:16
+msgid "Supports the Raspberry Pi PWM fan interface. A 3-wire power/GND/PWM fan can run without RPM feedback. A conventional power/GND/tachometer fan needs a compatible voltage controller; wiring alone cannot enable speed control."
+msgstr "라즈베리파이 PWM 팬 인터페이스를 지원합니다. 전원/GND/PWM 방식의 3선 팬은 RPM 피드백 없이 제어할 수 있습니다. 일반적인 전원/GND/회전 신호 방식의 3선 팬은 별도의 호환 전압 제어기가 있어야 속도를 조절할 수 있습니다."
+
+#: views/_fan_control.html:23
+msgid "Use fan2go"
+msgstr "fan2go 사용"
+
+#: views/_fan_control.html:24
+msgid "RPM signal connected"
+msgstr "RPM 신호 연결됨"
+
+#: views/_fan_control.html:27
+msgid "Minimum output (1–255)"
+msgstr "최소 출력 (1~255)"
+
+#: views/_fan_control.html:28
+msgid "Startup output (1–255)"
+msgstr "시동 출력 (1~255)"
+
+#: views/_fan_control.html:29
+msgid "Control interval (seconds)"
+msgstr "제어 주기 (초)"
+
+#: views/_fan_control.html:31
+msgid "Output 255 is 100%. Keep minimum output above the fan stall threshold and startup output high enough to start reliably. The fan stays on; output changes smoothly between the points below."
+msgstr "출력 255는 100%입니다. 최소 출력은 팬이 멈추는 지점보다 높게, 시동 출력은 확실히 회전을 시작할 수 있게 설정하세요. 팬은 계속 회전하며 아래 온도점 사이에서는 출력이 연속적으로 변합니다."
+
+#: views/_fan_control.html:32
+msgid "Temperature (°C)"
+msgstr "온도 (°C)"
+
+#: views/_fan_control.html:32
+msgid "Output (1–255)"
+msgstr "출력 (1~255)"
+
+#: views/_fan_control.html:38
+msgid "Use increasing temperatures and nondecreasing outputs, with full output at or below 75°C. These defaults are a starting point; check RPM and reliable startup after changing the fan."
+msgstr "온도는 오름차순, 출력은 감소하지 않도록 설정하며 75°C 이하에서 최대 출력에 도달해야 합니다. 기본값을 기준으로 팬 교체 후 RPM과 안정적인 시동을 확인하세요."
+
+#: views/_fan_control.html:39
+msgid "Fan replaced: recalibrate when saving"
+msgstr "팬 교체: 저장 시 다시 보정"
+
+#: views/_fan_control.html:40
+msgid "RPM calibration may take up to five minutes and stops if the CPU reaches 65°C. Without an RPM signal, the configured output curve is used directly. If startup fails, kernel fan control resumes."
+msgstr "RPM 보정은 최대 5분이 걸리며 CPU가 65°C에 도달하면 중단됩니다. RPM 신호가 없으면 설정된 출력 곡선으로 바로 제어합니다. 시작에 실패하면 커널 팬 제어로 복귀합니다."
+
+#: views/_fan_control.html:42
+msgid "Save and apply"
+msgstr "저장 및 적용"
+
+#: views/_fan_control.html:43
+msgid "Load defaults"
+msgstr "기본값 불러오기"
+
+#: views/_fan_control.html
+msgid "Compatible fans"
+msgstr "호환 팬 안내"
