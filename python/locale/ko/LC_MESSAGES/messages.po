@@ -7114,3 +7114,11 @@ msgstr "기본값 불러오기"
 #: views/_fan_control.html
 msgid "Compatible fans"
 msgstr "호환 팬 안내"
+
+#: MFNavis/server.py:968
+msgid "Could not save the Wi-Fi priority changes."
+msgstr "변경한 Wi-Fi 우선순위를 저장하지 못했습니다."
+
+#: MFNavis/server.py:982
+msgid "Could not apply the saved Wi-Fi settings."
+msgstr "저장된 Wi-Fi 설정을 적용하지 못했습니다."
