@@ -313,6 +313,74 @@ def collect_spatial_frame_sample(
     )
 
 
+class _BloomMask:
+    """Exact 4-connected saturation mask for just the pixels used by photometry."""
+
+    dilation = 12
+
+    def __init__(self, image, white):
+        self.image = image
+        self.threshold = 0.85 * white
+        self.minimum = max(32, int(image.size * 0.0005))
+        self._full_sources = None
+
+    def saturated(self, region):
+        # Match the original float32 comparison, including at the ADC threshold.
+        return np.asarray(self.image[region], dtype=np.float32) >= self.threshold
+
+    def _classify(self, saturated):
+        labels, count = ndimage.label(saturated)
+        large = np.bincount(labels.ravel(), minlength=count + 1) >= self.minimum
+        large[0] = False
+        return labels, large
+
+    def _sources(self, region, needed):
+        if self._full_sources is not None:
+            return self._full_sources[region]
+        saturated = self.saturated(region)
+        if not saturated.any():
+            return saturated
+
+        labels, large = self._classify(saturated)
+        # A small component crossing an internal boundary might belong
+        # to a larger bloom. Only components reaching the dilation halo
+        # can affect this patch. Resolve an ambiguity once per frame.
+        rows, cols = region
+        h, w = self.image.shape
+        clipped = np.zeros_like(large)
+        if rows.start > 0:
+            clipped[labels[0]] = True
+        if rows.stop < h:
+            clipped[labels[-1]] = True
+        if cols.start > 0:
+            clipped[labels[:, 0]] = True
+        if cols.stop < w:
+            clipped[labels[:, -1]] = True
+        clipped[0] = False
+        uncertain = clipped & ~large
+        if uncertain.any() and uncertain[labels[needed]].any():
+            all_labels, all_large = self._classify(self.saturated(...))
+            self._full_sources = all_large[all_labels]
+            return self._full_sources[region]
+        return large[labels]
+
+    def patch(self, y0, y1, x0, x1):
+        # No pixel farther than 12 steps can reach the requested rectangle.
+        # A small extra margin avoids clipping isolated stars on the boundary.
+        pad = self.dilation + 8
+        h, w = self.image.shape
+        y, x = max(0, y0 - pad), max(0, x0 - pad)
+        region = (slice(y, min(h, y1 + pad)), slice(x, min(w, x1 + pad)))
+        needed = (
+            slice(max(0, y0 - y - self.dilation), y1 - y + self.dilation),
+            slice(max(0, x0 - x - self.dilation), x1 - x + self.dilation),
+        )
+        sources = self._sources(region, needed)
+        if sources.any():
+            sources = ndimage.binary_dilation(sources, iterations=self.dilation)
+        return sources[y0 - y : y1 - y, x0 - x : x1 - x]
+
+
 def matched_star_exposure_quality(
     raw,
     matched_centroids,
@@ -330,27 +398,18 @@ def matched_star_exposure_quality(
     is dilated to exclude moon/bloom pixels; the middle third is excluded from
     the quality aggregate even when it is not saturated.
     """
-    image = np.asarray(raw, dtype=np.float32)
+    image = np.asarray(raw)
     points = np.asarray(matched_centroids, dtype=np.float64).reshape(-1, 2)
     height, width = image.shape
     white = float(2 ** int(bit_depth) - 1)
-    saturated = image >= 0.85 * white
-    labels, count = ndimage.label(saturated)
-    moon_mask = np.zeros_like(saturated)
-    minimum_blob = max(32, int(image.size * 0.0005))
-    if count:
-        sizes = np.bincount(labels.ravel())
-        large_ids = np.flatnonzero(sizes >= minimum_blob)
-        large_ids = large_ids[large_ids != 0]
-        if large_ids.size:
-            moon_mask = np.isin(labels, large_ids)
-            moon_mask = ndimage.binary_dilation(moon_mask, iterations=12)
-
+    bloom = _BloomMask(image, white)
     y0, y1 = height / 3.0, 2.0 * height / 3.0
     x0, x1 = width / 3.0, 2.0 * width / 3.0
+    cy0, cy1, cx0, cx1 = int(y0), int(y1), int(x0), int(x1)
+    center = (slice(cy0, cy1), slice(cx0, cx1))
     center_contaminated = bool(
-        np.mean(saturated[int(y0) : int(y1), int(x0) : int(x1)]) >= 0.001
-        or np.any(moon_mask[int(y0) : int(y1), int(x0) : int(x1)])
+        np.mean(bloom.saturated(center)) >= 0.001
+        or np.any(bloom.patch(cy0, cy1, cx0, cx1))
     )
     scale = min(height, width) / 512.0
     aperture_radius = max(3.0, 3.0 * scale)
@@ -372,8 +431,8 @@ def matched_star_exposure_quality(
             continue
         yy0, yy1 = int(y - outer_radius), int(y + outer_radius) + 1
         xx0, xx1 = int(x - outer_radius), int(x + outer_radius) + 1
-        patch = image[yy0:yy1, xx0:xx1]
-        mask_patch = moon_mask[yy0:yy1, xx0:xx1]
+        patch = np.asarray(image[yy0:yy1, xx0:xx1], dtype=np.float32)
+        mask_patch = bloom.patch(yy0, yy1, xx0, xx1)
         yy, xx = np.ogrid[yy0:yy1, xx0:xx1]
         radius2 = (yy - y) ** 2 + (xx - x) ** 2
         aperture = radius2 <= aperture_radius**2

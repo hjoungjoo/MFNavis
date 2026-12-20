@@ -893,3 +893,62 @@ def test_allocator_clamps_gain_ladder_for_imx296_and_hardware_limits():
     assert allocator.clamp_exposure(100) == 500
     assert allocator.clamp_exposure(2_000_000) == 900_000
     assert allocator.preserve_light(200_000, 15, 8) == (375_000, 8.0)
+
+
+@pytest.mark.parametrize("shape", [(127, 191), (400, 512), (721, 535)])
+def test_local_bloom_matches_full_frame_at_edges_and_overlaps(shape):
+    import numpy as np
+    from scipy import ndimage
+    from PiFinder.auto_exposure_framewise import _BloomMask
+
+    rng = np.random.default_rng(57)
+    h, w = shape
+    image = rng.integers(0, 3481, shape, dtype=np.uint16)
+    image[5:43, :18] = 4095
+    image[:, w // 2] = 3481
+    image[81:85, 75:80] = 4095
+    image[-5:, -20:] = 4095
+    image[h // 2 : h // 2 + 12, w // 2 + 20 : w // 2 + 45] = 4095
+    labels, _ = ndimage.label(image.astype(np.float32) >= 0.85 * 4095)
+    large = np.bincount(labels.ravel()) >= max(32, int(h * w * 0.0005))
+    large[0] = False
+    expected = ndimage.binary_dilation(large[labels], iterations=12)
+    for y, x in [
+        (0, 0),
+        (h - 40, w - 50),
+        (54, 30),
+        (h // 2, w // 2 - 58),
+        (h // 2, w // 2 + 12),
+    ]:
+        mask = _BloomMask(image, 4095)
+        np.testing.assert_array_equal(
+            mask.patch(y, y + 40, x, x + 50), expected[y : y + 40, x : x + 50]
+        )
+        np.testing.assert_array_equal(mask.patch(0, 39, 0, 45), expected[:39, :45])
+
+
+def test_clipped_bloom_checks_global_size_once_and_uses_twelve_pixel_halo(monkeypatch):
+    import numpy as np
+    from PiFinder.auto_exposure_framewise import _BloomMask
+
+    image = np.zeros((500, 500), dtype=np.uint16)
+    image[100, :200] = 4095
+    mask = _BloomMask(image, 4095)
+    assert mask.patch(98, 104, 211, 220)[2, 0]
+    assert mask._full_sources is not None
+    monkeypatch.setattr(
+        mask, "_classify", lambda *_: pytest.fail("full mask must be reused")
+    )
+    assert not mask.patch(98, 104, 212, 220).any()
+
+
+def test_unrelated_saturated_edge_pixels_do_not_trigger_full_frame_labeling():
+    import numpy as np
+    from PiFinder.auto_exposure_framewise import _BloomMask
+
+    image = np.zeros((400, 500), dtype=np.uint16)
+    image[80, 100] = 4095
+    image[110, 110] = 4095
+    mask = _BloomMask(image, 4095)
+    assert not mask.patch(100, 120, 100, 120).any()
+    assert mask._full_sources is None
