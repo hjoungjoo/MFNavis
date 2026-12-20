@@ -6,7 +6,7 @@ index d48863b..ebf9121 100644
              <driver name="LX200 OnStep">indi_lx200_OnStep</driver>
              <version>1.27</version>
          </device>
-+        <device label="LX200 OnStepX" manufacturer="MF PiFinder">
++        <device label="LX200 OnStepX" manufacturer="MFNavis">
 +            <driver name="LX200 OnStepX">indi_lx200_OnStepX</driver>
 +            <version>1.27-mf1</version>
 +        </device>
@@ -42,7 +42,7 @@ index 0000000..c5d67bb
 +/*
 +    LX200 OnStepX
 +
-+    Custom INDI device name for the PiFinder OnStep integration.
++    Custom INDI device name for the MFNavis OnStep integration.
 +*/
 +
 +#include "lx200_OnStepX.h"
@@ -586,8 +586,8 @@ index 0000000..a4b2cfe
 +/*
 +    LX200 OnStepX
 +
-+    PiFinder-focused OnStep driver variant.  It keeps the upstream LX200 OnStep
-+    behavior as a base while giving MF PiFinder a stable driver name for local
++    MFNavis-focused OnStep driver variant.  It keeps the upstream LX200 OnStep
++    behavior as a base while giving MFNavis a stable driver name for local
 +    fixes that are not yet suitable for the upstream driver.
 +*/
 +

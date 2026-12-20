@@ -71,6 +71,20 @@ def test_mpl_end_to_end():
         assert "Proc1" in str
 
 
+def test_log_display_name_preserves_legacy_paths(tmp_path):
+    log_file = tmp_path / "test.log"
+    sink = mpl.MultiprocLogging(out_file=log_file)
+    queue = sink.get_queue()
+    sink.start()
+    queue.put(
+        logging.LogRecord(
+            "PiFinder.camera", logging.INFO, "", 0, "PiFinder_data", (), None
+        )
+    )
+    sink.join()
+    assert "MFNavis.camera:INFO:PiFinder_data" in log_file.read_text()
+
+
 def test_mpl_2procs():
     with tempfile.TemporaryDirectory() as d:
         logging.getLogger().setLevel(logging.DEBUG)

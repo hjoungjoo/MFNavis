@@ -297,7 +297,7 @@ class WgsnNames:
     `spellings` is (IAU name, the sky object's name) where the sky object
     already had the name spelled otherwise (diacritics, case), and
     `elsewhere` (name, other object ids) where another sky object has it too.
-    The skipped names: no HIP number, a HIP number PiFinder holds no star
+    The skipped names: no HIP number, a HIP number MFNavis holds no star
     for, and a HIP number with two names.
     """
 
@@ -354,7 +354,7 @@ def add_wgsn_names(
     so text search still finds them. Where the IAU spelling has diacritics,
     its ASCII form is stored too, as an ordinary name.
 
-    A name with no HIP number, one whose star PiFinder doesn't hold, and the
+    A name with no HIP number, one whose star MFNavis doesn't hold, and the
     names of a HIP number that has two (HIP 72105, Izar and Pulcherrima, with
     no component to choose between them) are skipped, and counted.
     """
@@ -390,7 +390,7 @@ def add_wgsn_names(
         object_id = object_of.get(wgsn.hip)
         if object_id is None:
             result.not_held.append(wgsn.name)
-            logging.debug("WGSN: PiFinder holds no HIP %d (%s)", wgsn.hip, wgsn.name)
+            logging.debug("WGSN: MFNavis holds no HIP %d (%s)", wgsn.hip, wgsn.name)
             continue
         held = [
             row[0]
@@ -446,7 +446,7 @@ def add_wgsn_names(
     db.conn.commit()
     logging.info(
         "WGSN: %d preferred names (%d new to their star, %d ASCII forms added);"
-        " skipped %d without a HIP number, %d for stars PiFinder doesn't hold,"
+        " skipped %d without a HIP number, %d for stars MFNavis doesn't hold,"
         " %d on a HIP number with two names",
         len(result.preferred),
         len(result.added),
@@ -543,7 +543,7 @@ def fill_bica_sizes(db: ObjectsDatabase, path: Path = BICA_PATH) -> BicaFill:
             designator = f"{catalog_code} {sequence}"
             sky_object = _listing_object(cursor, catalog_code, sequence)
             if sky_object is None:
-                logging.debug("%s: PiFinder has no %s", bica.label, designator)
+                logging.debug("%s: MFNavis has no %s", bica.label, designator)
                 continue
             if sky_object["id"] in reached:
                 # Its NGC and IC numbers name one sky object (NGC1748,IC2114)
@@ -675,7 +675,7 @@ def replace_rc3_v_magnitudes(
             continue
         sky_object = _listing_object(cursor, catalog_code, number)
         if sky_object is None:
-            logging.warning("RC3: PiFinder has no %s", designator)
+            logging.warning("RC3: MFNavis has no %s", designator)
             continue
         held = MagnitudeObject.from_json(sky_object["mag"])
         if len(held.mags) != 1 or abs(held.filter_mag - vmag) > _FLOAT_SLACK:

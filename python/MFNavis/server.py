@@ -18,6 +18,7 @@ import pydeepskylog as pds
 from PIL import Image
 from PiFinder import gps_time_sync, timez, indi_limits
 from PiFinder import utils, calc_utils, config, location_catalog
+from PiFinder.branding import PRODUCT_NAME
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
@@ -1094,7 +1095,7 @@ class Server:
         @auth_required
         def pifinder_restart():
             """
-            Restarts just the PiFinder software
+            Restarts just the MFNavis software
             """
             if not sys_utils.restart_pifinder():
                 return _("Restart failed"), 503
@@ -1518,8 +1519,12 @@ class Server:
             cfg.load_config()
             profile_info = sys_utils.get_indi_profile_drivers()
             device_name = sys_utils.get_indi_profile_device_name()
+            # Keep the Web Manager lookup key and user-defined profile names intact.
+            profile_name = profile_info.get("profile") or ""
+            if profile_name.casefold() in {"mf_pifinder", "pifinder"}:
+                profile_name = PRODUCT_NAME
             values = {
-                "indi_profile_name": profile_info.get("profile", ""),
+                "indi_profile_name": profile_name,
                 "indi_profile_drivers": profile_info.get("drivers", []),
                 "device_name": device_name,
                 "is_onstepx_driver": sys_utils.is_onstepx_device_name(device_name),
@@ -3221,7 +3226,9 @@ class Server:
             _backup_file = sys_utils.backup_userdata()
 
             return send_file(
-                _backup_file, as_attachment=True, download_name="MFNavis_backup.zip"
+                _backup_file,
+                as_attachment=True,
+                download_name=f"{PRODUCT_NAME}_backup.zip",
             )
 
         @app.route("/tools/restore", methods=["POST"])
@@ -3332,7 +3339,7 @@ class Server:
 
     def run(self):
         self.network.restore_saved_wifi_profiles()
-        # If the PiFinder software is running as a service
+        # If the MFNavis software is running as a service
         # it can grab port 80.  If not, it needs to use 8080
         try:
             waitress_serve(self.app, host="0.0.0.0", port=80)

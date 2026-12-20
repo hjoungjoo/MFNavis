@@ -44,6 +44,24 @@ def serial_client(monkeypatch, tmp_path):
     return client, queue, instance, tmp_path
 
 
+@pytest.mark.parametrize(
+    "profile,display",
+    [
+        ("MF_PiFinder", "MFNavis"),
+        ("PiFinder", "MFNavis"),
+        ("My PiFinder", "My PiFinder"),
+    ],
+)
+def test_indi_profile_display_name(serial_client, monkeypatch, profile, display):
+    client, _, _, _ = serial_client
+    monkeypatch.setattr(
+        module.sys_utils, "get_indi_profile_drivers", lambda: {"profile": profile}
+    )
+    response = client.get("/indi")
+    assert response.status_code == 200
+    assert f'id="indi_profile_value">{display}</td>' in response.text
+
+
 def test_serial_auto_queues_discovery_without_persisting_auto_values(serial_client):
     client, queue, _, _ = serial_client
     # The browser disables the baud select for Auto, so it is omitted here.

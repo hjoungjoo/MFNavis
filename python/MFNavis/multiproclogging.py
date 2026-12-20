@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding:utf-8 -*-
 """
-This module provides a sink process for all logging in PiFinder
+This module provides a sink process for all logging in MFNavis
 
 Due to `logging` not being compatible out of the box with concurrency using processes, the logging cookbook recommends to use
 the approach implemented here: A single process that is fed log records using `Queue`s.
@@ -18,6 +18,8 @@ import json5
 import logging
 import logging.config
 import logging.handlers
+
+from PiFinder.branding import PRODUCT_NAME
 
 
 class MultiprocLogging:
@@ -177,6 +179,9 @@ class MultiprocLogging:
                         active_queues.remove(q)
                         continue
                     logger = logging.getLogger(rec.name)
+                    # Preserve logger routing and any paths in the message itself.
+                    if rec.name.startswith("PiFinder."):
+                        rec.name = PRODUCT_NAME + rec.name[len("PiFinder") :]
                     logger.handle(rec)
                 except Empty:
                     empties += 1

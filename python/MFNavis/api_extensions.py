@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-PiFinder API Extensions
+MFNavis API Extensions
 =======================
-Registers machine-readable REST API endpoints on PiFinder's Flask Web Server.
+Registers machine-readable REST API endpoints on the MFNavis Flask web server.
 
 Usage:
     Add the following at the end of Server.__init__ in
-    PiFinder/python/PiFinder/server.py, before run() is called:
+    MFNavis/python/MFNavis/server.py, before run() is called:
 
         from PiFinder.api_extensions import register_api_routes
         register_api_routes(app, self)
 
-Dependencies: No additional dependencies. Reuses PiFinder's existing Flask / PIL / shared state.
+Dependencies: No additional dependencies. Reuses the existing MFNavis Flask / PIL / shared state.
 """
 
 import io
@@ -28,6 +28,7 @@ from PiFinder import utils
 from PiFinder import config
 from PiFinder import camera_controls
 from PiFinder import solver_capture
+from PiFinder.branding import PRODUCT_NAME
 from PiFinder.observation import observation_snapshot
 from PiFinder.mf_manual_lens import manual_focal_from_state
 from PiFinder.optics import OpticalTrainResolver
@@ -41,7 +42,7 @@ from PiFinder.livecam_config import (
     solver_preprocess_status,
 )
 
-logger = logging.getLogger("PiFinderAPI")
+logger = logging.getLogger(f"{PRODUCT_NAME}API")
 
 # Starfield instances are cached and may serve concurrent requests. Keep the
 # optical state outside them and pass it to each render.
@@ -172,9 +173,9 @@ def register_api_routes(app, server_instance, require_auth=True):
     Parameters
     ----------
     app : Flask
-        The existing Flask application instance in the PiFinder Server
+        The existing Flask application instance in the MFNavis Server
     server_instance : Server
-        The PiFinder Server class instance (self), used to access shared_state, etc.
+        The MFNavis Server class instance (self), used to access shared_state, etc.
     require_auth : bool
         Whether to enable session authentication for /api/* endpoints.
         Defaults to True. Disable only for explicitly trusted test applications.
@@ -405,7 +406,7 @@ def register_api_routes(app, server_instance, require_auth=True):
     @_auth_wrapper
     def api_visible_stars():
         """
-        Return the visible star data within the current PiFinder field of view.
+        Return the visible star data within the current MFNavis field of view.
 
         Design goals:
             1. Use the RA / Dec / Roll from camera_solve, without being affected by IMU correction;
@@ -440,7 +441,7 @@ def register_api_routes(app, server_instance, require_auth=True):
                 Whether to render the frustum shadow. Default is true.
 
             include_image:
-                Whether to include the PiFinder-rendered star chart as a base64 PNG.
+                Whether to include the MFNavis-rendered star chart as a base64 PNG.
                 Default is false.
 
             use_camera_solve:
@@ -601,7 +602,7 @@ def register_api_routes(app, server_instance, require_auth=True):
             ).fov_degrees
 
             # --------------------------------------------------
-            # 5. Call PiFinder's native star chart rendering logic
+            # 5. Call the native MFNavis star chart rendering logic
             # --------------------------------------------------
             image_obj, visible_stars = starfield.plot_starfield(
                 ra,
@@ -622,7 +623,7 @@ def register_api_routes(app, server_instance, require_auth=True):
             if hasattr(visible_stars, "copy") and hasattr(visible_stars, "columns"):
                 df = visible_stars.copy()
 
-                # Look up the magnitude field. PiFinder Starfield usually uses magnitude.
+                # Look up the magnitude field. MFNavis Starfield usually uses magnitude.
                 for candidate in ("vmag", "mag", "magnitude", "Vmag", "V"):
                     if candidate in df.columns:
                         mag_col = candidate
@@ -906,7 +907,7 @@ def register_api_routes(app, server_instance, require_auth=True):
         try:
             # Dumps live on tmpfs and rotate (see utils.runtime_capture_dir);
             # download what matters before power-off. Older sessions saved to
-            # the SD (PiFinder_data/captures) are on the filesystem only.
+            # the SD (MFNavis_data/captures) are on the filesystem only.
             stages_root = Path(utils.runtime_capture_dir)
             if request.method == "POST":
                 camera_queue = getattr(server_instance, "camera_command_queue", None)
@@ -1055,37 +1056,27 @@ def register_api_routes(app, server_instance, require_auth=True):
 
             if request.args.get("format") == "tiff":
                 # Lossless 16-bit data export (no stretch, no 8-bit clip)
+                image_format = "tiff"
                 rendered = _raw_stack_processor().render_raw_tiff(
                     server_instance.shared_state, settings
                 )
-                if rendered is None:
-                    return Response(status=204)
-                image_bytes, mimetype = rendered
-                filename = f"pifinder_livecam_{time.strftime('%Y%m%d_%H%M%S')}.tiff"
-                return Response(
-                    image_bytes,
-                    content_type=mimetype,
-                    headers={
-                        "Content-Disposition": f'attachment; filename="{filename}"'
-                    },
+            else:
+                image_format = download_image_format(settings)
+                rendered = _raw_stack_processor().render_image(
+                    server_instance.shared_state,
+                    settings,
+                    image_format=image_format,
+                    color_mode=download_color_mode(
+                        server_instance.shared_state, settings
+                    ),
+                    web_theme=request.args.get("theme", "grey"),
+                    accept_new_frame=False,
+                    native_resolution=True,
                 )
-
-            image_format = download_image_format(settings)
-            rendered = _raw_stack_processor().render_image(
-                server_instance.shared_state,
-                settings,
-                image_format=image_format,
-                color_mode=download_color_mode(server_instance.shared_state, settings),
-                web_theme=request.args.get("theme", "grey"),
-                accept_new_frame=False,
-                native_resolution=True,
-            )
             if rendered is None:
                 return Response(status=204)
             image_bytes, mimetype = rendered
-            filename = (
-                f"pifinder_livecam_{time.strftime('%Y%m%d_%H%M%S')}.{image_format}"
-            )
+            filename = f"{PRODUCT_NAME}_livecam_{time.strftime('%Y%m%d_%H%M%S')}.{image_format}"
             return Response(
                 image_bytes,
                 content_type=mimetype,
@@ -1346,9 +1337,9 @@ def register_api_routes(app, server_instance, require_auth=True):
     @app.route("/api/stop", methods=["POST"])
     @_auth_wrapper
     def api_stop():
-        """Cleanly shut down the entire PiFinder application.
+        """Cleanly shut down the entire MFNavis application.
 
-        PiFinder's normal shutdown is driven by a terminal Ctrl-C: SIGINT is
+        Normal MFNavis shutdown is driven by a terminal Ctrl-C: SIGINT is
         delivered to the *whole* foreground process group at once, so every
         child (camera, solver, integrator, imu, web server, multiprocessing
         helpers) exits from its own KeyboardInterrupt and the main process's
@@ -1357,11 +1348,11 @@ def register_api_routes(app, server_instance, require_auth=True):
         only the main process would leave it hanging in .join() forever.
 
         This handler runs inside the web-server child, so ``os.getpgid(0)`` is
-        the PiFinder process group. Signalling that group reproduces the Ctrl-C
+        the MFNavis process group. Signalling that group reproduces the Ctrl-C
         path. The signal is fired from a short-lived timer thread so this HTTP
         response can flush before the server process itself is torn down.
 
-        For automation that launched PiFinder in its own session (the expected
+        For automation that launched MFNavis in its own session (the expected
         case), this group is isolated from the launcher, so the launcher
         survives and can escalate to SIGTERM/SIGKILL if a child still stalls.
 
@@ -1542,8 +1533,8 @@ def _safe_json_value(value):
 def _guess_star_name(item):
     """
     Try to infer the star name from the fields in visible_stars.
-    Different PiFinder versions may use slightly different catalog field names,
-    so try several possible field names.。
+    Different MFNavis versions may use slightly different catalog field names,
+    so try several possible field names.
     """
     name_keys = [
         "common_name",
@@ -1621,7 +1612,7 @@ def _get_api_starfield(
         so recreating it for every request would be relatively slow.
 
     Why not look for it in server_instance?
-        PiFinder's Web Server object usually does not directly hold the align app's starfield,
+        The MFNavis web server object usually does not directly hold the align app's starfield,
         so creating one in the API layer is more stable.
     """
     cache_key = (

@@ -20,7 +20,7 @@ from pathlib import Path
 MIN_RAM_MB = 1800  # 2GB Pi reports ~1849MB due to GPU memory reservation
 MIN_SD_GB = 16
 REQUIRED_MODEL = "Raspberry Pi 4"
-# Must match the initramfs progress renderer, not just the main PiFinder UI.
+# Must match the initramfs progress renderer, not just the main MFNavis UI.
 SUPPORTED_DISPLAYS = {
     "DisplaySSD1351": "128x128",
     "DisplaySSD1333": "176x176",
@@ -193,12 +193,12 @@ def main():
     parser.add_argument(
         "--display-class",
         default="",
-        help="Live PiFinder display class name from the running UI",
+        help="Live MFNavis display class name from the running UI",
     )
     parser.add_argument(
         "--display-resolution",
         default="",
-        help="Live PiFinder logical display resolution as WIDTHxHEIGHT",
+        help="Live MFNavis logical display resolution as WIDTHxHEIGHT",
     )
     args = parser.parse_args()
 

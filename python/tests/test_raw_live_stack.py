@@ -1,5 +1,6 @@
 import io
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -1076,7 +1077,7 @@ def test_native_debayer_preserves_color_values_and_odd_dimensions(pattern):
 
 
 @pytest.mark.parametrize("mono", [True, False])
-@pytest.mark.parametrize("image_format", ["png", "jpeg", "webp"])
+@pytest.mark.parametrize("image_format", ["png", "jpeg", "webp", "tiff"])
 def test_download_endpoint_ignores_preview_downsampling(
     monkeypatch, mono, image_format
 ):
@@ -1090,7 +1091,7 @@ def test_download_endpoint_ignores_preview_downsampling(
             "processing_enabled": True,
             "display_size": 32,
             "preview_mode": "bayer_2x2_average",
-            "web_image_format": image_format,
+            "web_image_format": "png" if image_format == "tiff" else image_format,
         }
     )
     publish_selected_frame(
@@ -1111,9 +1112,13 @@ def test_download_endpoint_ignores_preview_downsampling(
     assert preview.status_code == 200
     assert max(Image.open(io.BytesIO(preview.data)).size) == 32
     previous_shape = server.raw_live_stack_processor._last_display_shape
-    response = client.get("/api/camera/raw-stack/download")
+    query = {"format": "tiff"} if image_format == "tiff" else {}
+    response = client.get("/api/camera/raw-stack/download", query_string=query)
     assert response.status_code == 200
-    assert "attachment" in response.headers["Content-Disposition"]
+    assert re.fullmatch(
+        rf'attachment; filename="MFNavis_livecam_\d{{8}}_\d{{6}}\.{image_format}"',
+        response.headers["Content-Disposition"],
+    )
     image = Image.open(io.BytesIO(response.data))
     assert image.size == (120, 80)
     assert image.format.lower() == image_format

@@ -9,7 +9,7 @@ prefix="/opt/pifinder/gpsd-${version}"
 dropin=/etc/systemd/system/gpsd.service.d/50-pifinder-stable.conf
 
 if [[ $(id -u) -eq 0 ]]; then
-    echo 'Run as the normal PiFinder user; sudo is used only for installation.' >&2
+    echo 'Run as the normal MFNavis user; sudo is used only for installation.' >&2
     exit 1
 fi
 
@@ -18,7 +18,7 @@ sudo apt-get install -y gpsd curl ca-certificates scons build-essential \
     pkg-config python3-dev bc libncurses-dev libusb-1.0-0-dev libdbus-1-dev \
     libsystemd-dev libudev-dev
 
-# /tmp is a small RAM disk on PiFinder; build on disk instead.
+# /tmp is a small RAM disk on MFNavis; build on disk instead.
 work=$(mktemp -d /var/tmp/pifinder-gpsd.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 curl --fail --location --retry 3 \

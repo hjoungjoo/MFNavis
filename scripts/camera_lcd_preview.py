@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Temporary camera-to-LCD live preview for PiFinder hardware.
+"""Temporary camera-to-LCD live preview for MFNavis hardware.
 
 This script owns both the Pi camera and the OLED/LCD directly, so stop the
-PiFinder service before running it. It treats the IMX462 raw stream as mono,
+MFNavis service before running it. It treats the IMX462 raw stream as mono,
 averaging each nominal RGGB 2x2 block and stretching contrast for display.
 """
 
@@ -31,7 +31,7 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Continuously capture camera raw frames and display them on the LCD."
     )
-    parser.add_argument("--display", default="ssd1351", help="PiFinder display name")
+    parser.add_argument("--display", default="ssd1351", help="MFNavis display name")
     parser.add_argument(
         "--spi-hz",
         type=int,

@@ -3,7 +3,7 @@
 # directory or nonstandard link before replacing it; never follow it on move.
 set -eu
 
-repo_dir="$(cd "${1:?PiFinder repository path required}" && pwd)"
+repo_dir="$(cd "${1:?MFNavis repository path required}" && pwd)"
 link_path="${repo_dir}/python/tetra3"
 target="MFNavis/tetra3/tetra3"
 

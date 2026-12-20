@@ -1562,7 +1562,7 @@ def handle_sync_command(shared_state, _input_str: str):
         _publish_push_target(shared_state, ra_deg, dec_deg, preserve_name=True)
     logger.info(
         "SkySafari sync handled: target_source=%s goto_method=%s "
-        "pifinder_aligned=%s imu_aligned=%s indi_synced=%s "
+        "mfnavis_aligned=%s imu_aligned=%s indi_synced=%s "
         "tracking_target=%s target=%.4f,%.4f",
         target_source,
         goto_method,

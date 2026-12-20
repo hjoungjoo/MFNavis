@@ -15,7 +15,7 @@ def record(repo, firmware_version, tag, image, source_archive, mfds_archive, out
     if subprocess.check_output(
         ["git", "-C", str(repo), "status", "--porcelain"], text=True
     ).strip():
-        raise ValueError("Product release requires a clean PiFinder source tree")
+        raise ValueError("Product release requires a clean MFNavis source tree")
     head = subprocess.check_output(
         ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -23,7 +23,7 @@ def record(repo, firmware_version, tag, image, source_archive, mfds_archive, out
         ["git", "-C", str(repo), "rev-parse", f"refs/tags/{tag}^{{commit}}"], text=True
     ).strip()
     if tagged != head:
-        raise ValueError("PiFinder tag must identify the built checkout")
+        raise ValueError("MFNavis tag must identify the built checkout")
     for path in (image, source_archive, mfds_archive):
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"Missing/empty release artifact: {path}")
