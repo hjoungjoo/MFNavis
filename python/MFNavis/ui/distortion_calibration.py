@@ -58,6 +58,11 @@ def distortion_progress_values(
     except (TypeError, ValueError):
         k1 = None
 
+    try:
+        k2 = float(value.get("k2") or 0)
+    except (TypeError, ValueError):
+        k2 = 0.0
+
     reason_key = str(value.get("last_reason") or state)
     reason = REASON_LABELS.get(reason_key, reason_key.replace("_", " ").title())
     return {
@@ -66,6 +71,7 @@ def distortion_progress_values(
         "required": required,
         "candidates": candidates,
         "k1": k1,
+        **({"k2": k2} if k2 else {}),
         "reason": reason,
     }
 
@@ -104,9 +110,13 @@ class UIDistortionCalibration(UIModule):
             )
 
     def _completed_detail(self, status):
+        if status.get("k2") and status.get("k1") is not None:
+            return f"k1 {status['k1']:+.4f}"
         return f"{status['accepted']} / {status['required']} frames"
 
     def _result_text(self, status):
+        if status.get("k2"):
+            return f"k2 {status['k2']:+.4f}"
         return (
             f"k1 {status['k1']:+.4f}"
             if status["k1"] is not None

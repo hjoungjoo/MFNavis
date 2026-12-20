@@ -157,7 +157,7 @@ class CameraInterface:
     # Native (camera-driver) auto-exposure, distinct from the solver-driven
     # auto-exposure above. Enabled for daytime alignment via `set_exp:native`.
     _native_ae_enabled = False
-    # Runtime-only gain selection.  The sensor-reported AnalogueGain is
+    # Track the selection separately. The sensor-reported AnalogueGain is
     # quantized (for example a requested 30x is reported as about 29.51x), so
     # the web UI cannot reconstruct whether the user selected Profile or a
     # numeric value from actual metadata alone.
@@ -201,7 +201,7 @@ class CameraInterface:
         return float(getattr(self, "gain", 1.0))
 
     def _restore_saved_gain(self, cfg) -> None:
-        """Restore the gain explicitly committed by Exp Save or configuration."""
+        """Restore the selected profile or an explicitly saved numeric lock."""
         from PiFinder.camera_controls import normalize_gain
 
         saved = cfg.get_option("camera_gain")
@@ -214,11 +214,47 @@ class CameraInterface:
         except (TypeError, ValueError):
             logger.warning("Ignoring invalid saved camera gain")
             return
-        gain = self.get_default_gain() if selection == "profile" else float(selection)
-        self.exposure_time, self.gain = self.set_camera_config(self.exposure_time, gain)
-        self._gain_mode = "profile" if selection == "profile" else "manual"
-        self.reset_framewise_auto_star(gain_locked=(self._gain_mode == "manual"))
+        self._apply_gain(selection)
         logger.info("Restored saved camera gain: %gx (%s)", self.gain, self._gain_mode)
+
+    def _apply_gain(self, selection: str | float) -> None:
+        """Publish the mode only after the backend accepts the control."""
+        profile = selection == "profile"
+        gain = self.get_default_gain() if profile else float(selection)
+        self.exposure_time, self.gain = self.set_camera_config(self.exposure_time, gain)
+        self._gain_mode = "profile" if profile else "manual"
+        self.reset_framewise_auto_star(gain_locked=not profile)
+
+    def _select_gain(self, cfg, value: str) -> None:
+        """Profile clears a saved manual lock. Numeric trials last until Exp Save."""
+        from PiFinder.camera_controls import normalize_gain
+
+        selection, _ = normalize_gain(value)
+        previous_mode = self._gain_mode
+        previous_gain = getattr(self, "gain", self.get_default_gain())
+        self._apply_gain(selection)
+        if selection == "profile" and cfg.get_option("camera_gain") != "profile":
+            try:
+                cfg.set_option("camera_gain", "profile")
+            except Exception:
+                # Do not report a successful unlock if the FRAM commit failed.
+                self.exposure_time, self.gain = self.set_camera_config(
+                    self.exposure_time, previous_gain
+                )
+                self._gain_mode = previous_mode
+                self.reset_framewise_auto_star(gain_locked=previous_mode == "manual")
+                raise
+
+    def _save_exposure(self, cfg) -> None:
+        """Freeze exposure without converting the automatic gain ladder to a lock."""
+        cfg.set_options(
+            {
+                "camera_exp": self.exposure_time,
+                "camera_gain": "profile" if self._gain_mode == "profile" else self.gain,
+            }
+        )
+        self._auto_exposure_enabled = False
+        self.reset_framewise_auto_star(gain_locked=self._gain_mode == "manual")
 
     def framewise_auto_star_active(self) -> bool:
         """Whether the hardware backend's Auto(Star) v2 owns controls."""
@@ -238,7 +274,7 @@ class CameraInterface:
 
         Reselecting that regime resets gain to the profile and unlocks manual
         gain. A Focus visit must preserve both the selected controller and
-        runtime-only gain, even when the UI's saved config is stale.
+        current gain, even when the UI's saved config is stale.
         """
         saved = getattr(self, "_focus_exposure_saved", None)
         if saved is None:
@@ -983,24 +1019,17 @@ class CameraInterface:
                                     self._auto_exposure_pid.reset()
                                 if self._auto_exposure_star is not None:
                                     self._auto_exposure_star.reset()
-                                if exp_value == "auto_star":
+                                if exp_value == "auto_star" and not transient_exposure:
                                     # Re-selecting Auto(Star) explicitly
                                     # unlocks automatic gain and begins at the
                                     # sensor profile's high-gain default.
-                                    self.gain = self.get_default_gain()
-                                    self._gain_mode = "profile"
-                                    self.set_camera_config(
-                                        self.exposure_time, self.gain
-                                    )
-                                    self.reset_framewise_auto_star(gain_locked=False)
+                                    self._apply_gain("profile")
                                 else:
-                                    self.reset_framewise_auto_star()
-                                # Record the mode the same way a manual exposure
-                                # is recorded below: the Camera Exp menu and the
-                                # web LiveCam page both read camera_exp back to
-                                # show what is in effect, and the loop above
-                                # restores it on the next start.
-                                cfg.set_option("camera_exp", exp_value)
+                                    self.reset_framewise_auto_star(
+                                        gain_locked=self._gain_mode == "manual"
+                                    )
+                                if not transient_exposure:
+                                    cfg.set_option("camera_exp", exp_value)
                                 if exp_value == "auto_star":
                                     console_queue.put("CAM: Auto-Exp (Star)")
                                 else:
@@ -1049,42 +1078,16 @@ class CameraInterface:
                                     f"Manual exposure set: {self.exposure_time}µs"
                                 )
 
-                        if command.startswith("set_gain"):
-                            # Gain is deliberately runtime-only: unlike the
-                            # exposure above it is not written to config, so a
-                            # restart restores a committed gain when present,
-                            # otherwise the camera profile default.
-                            # Only the Exp Save menu item (`exp_save` below)
-                            # commits a gain. Both the Camera Gain menu and the
-                            # web LiveCam page read the applied gain back from
-                            # the frame metadata, not from config.
+                        if command.startswith("set_gain:"):
                             old_gain = getattr(self, "gain", self.get_default_gain())
-                            gain_value = command.split(":", 1)[1]
-                            if gain_value == "profile":
-                                self.gain = self.get_default_gain()
-                                gain_mode = "profile"
-                            else:
-                                self.gain = float(gain_value)
-                                gain_mode = "manual"
-                            self.exposure_time, self.gain = self.set_camera_config(
-                                self.exposure_time, self.gain
+                            self._select_gain(cfg, command.split(":", 1)[1])
+                            console_queue.put(f"CAM: Gain={self.gain:g}")
+                            logger.info(
+                                "Gain changed: %gx → %gx (%s)",
+                                old_gain,
+                                self.gain,
+                                self._gain_mode,
                             )
-                            # Only publish the selection after the camera
-                            # accepted the corresponding control update.
-                            self._gain_mode = gain_mode
-                            if (
-                                self._auto_exposure_enabled
-                                and self._ae_controller_choice == "star_count"
-                            ):
-                                # Numeric gain is an explicit lock. Profile
-                                # remains the automatic ladder's high-gain
-                                # start and therefore stays unlocked.
-                                self.reset_framewise_auto_star(
-                                    gain_locked=(gain_mode == "manual")
-                                )
-                            gain_text = f"{self.gain:g}"
-                            console_queue.put("CAM: Gain=" + gain_text)
-                            logger.info(f"Gain changed: {old_gain:g}x → {gain_text}x")
 
                         if command.startswith("set_ae_mode"):
                             mode = command.split(":")[1]
@@ -1116,11 +1119,7 @@ class CameraInterface:
                             self.set_camera_config(self.exposure_time, self.gain)
                             console_queue.put("CAM: Exp=" + str(self.exposure_time))
                         if command == "exp_save":
-                            # Saving exposure disables auto-exposure and locks to current value
-                            self._auto_exposure_enabled = False
-                            self.reset_framewise_auto_star()
-                            cfg.set_option("camera_exp", self.exposure_time)
-                            cfg.set_option("camera_gain", int(self.gain))
+                            self._save_exposure(cfg)
                             console_queue.put(
                                 f"CAM: Exp Saved ({self.exposure_time}µs)"
                             )

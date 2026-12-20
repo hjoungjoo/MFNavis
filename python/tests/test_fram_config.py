@@ -147,6 +147,45 @@ def test_empty_fram_uses_defaults_not_existing_sd(store, paths):
     )
 
 
+def test_board_optics_on_empty_fram_and_after_user_override(store, paths, monkeypatch):
+    from PiFinder import config
+    from PiFinder.mf_wide_calibration import CalibrationProfileStore
+    from PiFinder.sqm.camera_profiles import get_camera_profile
+
+    path, _, runtime = paths
+    defaults = config.utils.pifinder_dir / "default_config.json"
+    monkeypatch.setattr(config.utils, "data_dir", path.parent)
+    monkeypatch.setattr(config.utils, "runtime_dir", runtime)
+    monkeypatch.setattr(fc, "open_store", lambda: store)
+    initial = fc.startup_sync(path, defaults, runtime, store=store)["settings"]
+    assert initial["camera_lens_focal_length_mm"] == 5.1017
+    assert "board_defaults" not in initial
+    assert "auto-imx462" not in json.dumps(initial)
+    assert fc.read_settings(fc.open_filesystem(runtime, store)) == initial
+    cfg = config.Config()
+    profiles = CalibrationProfileStore(cfg)
+    sensor = get_camera_profile("imx678_color")
+    assert (
+        profiles.load_active("imx678_color", "manual", sensor)["coefficients"]["k2"]
+        == 0.15047408603074738
+    )
+    profiles.clear("imx678_color", "manual", sensor)
+    assert (
+        fc.startup_sync(path, defaults, runtime, store=store)["action"] == "unchanged"
+    )
+    assert (
+        CalibrationProfileStore(config.Config()).load_active(
+            "imx678_color", "manual", sensor
+        )
+        is None
+    )
+    cfg.set_options({"camera_lens": "manual", "camera_lens_focal_length_mm": 8.2409})
+    path.write_text("{}")
+    restored = fc.startup_sync(path, defaults, runtime, store=store)["settings"]
+    assert restored["camera_lens_focal_length_mm"] == 8.2409
+    assert "board_defaults" not in restored
+
+
 def test_both_corrupt_slots_initialize_defaults(store, paths):
     store.save({"x": 1})
     store.save({"x": 2})
@@ -225,7 +264,9 @@ def test_startup_source_version_migration_updates_fram_once(live_config):
     cfg.ensure_source_version()
     expected = {**old, "source_version": config.get_source_version()}
     assert json.loads(paths[0].read_text()) == expected
-    snapshot = {**json.loads(cfg.default_file_path.read_text()), **expected}
+    defaults = json.loads(cfg.default_file_path.read_text())
+    overrides = defaults.pop("board_defaults")["MFNavis_A0"]
+    snapshot = {**defaults, **overrides, **expected}
     assert fc.read_settings(fc.open_filesystem(paths[2], store)) == snapshot
     writes = store.bus.writes
     cfg.ensure_source_version()

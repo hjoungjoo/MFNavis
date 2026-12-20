@@ -44,6 +44,51 @@
             "imx462_color:manual-8.2409mm": "auto-imx462_color-manual-8.2409mm-1"
         }
     },
+    "board_defaults": {
+        "MFNavis_A0": {
+            "camera_variant": "color",
+            "camera_lens": "manual",
+            "camera_lens_focal_length_mm": 5.1017,
+            "wide_solver_calibration_store_v1": {
+                "version": 1,
+                "profiles": {
+                    "auto-imx678_color-manual-5.1017mm-1": {
+                        "id": "auto-imx678_color-manual-5.1017mm-1",
+                        "version": 1,
+                        "source": "auto_sky",
+                        "provisional": false,
+                        "verified_from_sky": true,
+                        "model": "brown_conrady",
+                        "coefficients": {
+                            "k1": -0.34560580899149906,
+                            "k2": 0.15047408603074738,
+                            "k3": 0.0,
+                            "p1": 0.0,
+                            "p2": 0.0
+                        },
+                        "fit_summary": {
+                            "frames": 5,
+                            "radial_bins": {
+                                "central": 113,
+                                "mid": 188,
+                                "edge": 30
+                            },
+                            "matches_median": 65,
+                            "k1_mad": 0.0007854570835199026,
+                            "median_rmse_after_arcsec": 158.94758241651806,
+                            "method": "brown_k1_k2_robust_v1",
+                            "k2_mad": 0.001978169977912475
+                        },
+                        "fingerprint": "784417157d07d3a2a28bdd1a",
+                        "created_at": "2026-12-20T14:09:21.479982+00:00"
+                    }
+                },
+                "active": {
+                    "imx678_color:manual-5.1017mm": "auto-imx678_color-manual-5.1017mm-1"
+                }
+            }
+        }
+    },
     "display_spi_speed_mhz": 0,
     "livecam_solver_preprocess_enabled": true,
     "livecam_input_frame_source": "original_raw",

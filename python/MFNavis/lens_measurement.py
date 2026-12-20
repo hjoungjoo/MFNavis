@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from PiFinder.mf_manual_lens import calibration_lens_key
+from PiFinder.mf_wide_distortion import WIDE_CROP_DEG, projected_fov
 from PiFinder.sqm.camera_profiles import get_camera_profile
 
 logger = logging.getLogger("LensMeasurement")
@@ -19,13 +20,34 @@ REQUIRED_FRAMES = 5
 
 
 def measure_lens_frame(t3, payload, camera_type) -> dict[str, Any]:
-    """Blind-solve the native central crop, without a previous lens correction."""
+    """Try a low-distortion centre first on wide lenses, then a blind solve."""
     profile = get_camera_profile(camera_type)
-    side = min(profile.crop_size)
-    h, w = payload["frame_hw"]
-    origin = np.array([(h - side) / 2, (w - side) / 2])
-    points = np.asarray(payload["centroids"], dtype=float).reshape(-1, 2) - origin
-    points = points[np.all((points >= 0) & (points < side), axis=1)]
+    full = min(profile.crop_size)
+    centres = np.asarray(payload["centroids"], dtype=float).reshape(-1, 2)
+    offset = np.asarray(payload["frame_hw"], dtype=float) / 2
+    base = payload.get("base_fov_degrees", 0)
+    wide = WIDE_CROP_DEG <= base < 120
+    # Keep wide searches bounded. The last attempt never depends on the old lens.
+    sides = (full // 2, 2 * full // 3, full) if wide else (full,)
+    result = {"reason": "not_enough_candidates", "candidates": 0}
+    for side in sides:
+        points = centres - (offset - side / 2)
+        points = points[np.all((points >= 0) & (points < side), axis=1)]
+        hint = projected_fov(base, side, full) if side != full else None
+        result = _measure_crop(t3, points, side, profile.pixel_pitch_um, hint, wide)
+        if result["reason"] == "accepted":
+            if wide:
+                result["fov_deg"] = math.degrees(
+                    2
+                    * math.atan(
+                        full * profile.pixel_pitch_um / 2000 / result["focal_length_mm"]
+                    )
+                )
+            break
+    return result
+
+
+def _measure_crop(t3, points, side, pitch_um, hint, wide) -> dict[str, Any]:
     result: dict[str, Any] = {
         "candidates": len(points),
         "reason": "not_enough_candidates",
@@ -36,10 +58,10 @@ def measure_lens_frame(t3, payload, camera_type) -> dict[str, Any]:
         t3.solve_from_centroids(
             points,
             (side, side),
-            fov_estimate=None,
-            fov_max_error=None,
+            fov_estimate=hint,
+            fov_max_error=hint / 3 if hint else None,
             match_max_error=0.005,
-            solve_timeout=1500,
+            solve_timeout=500 if wide else 1500,
         )
         or {}
     )
@@ -52,7 +74,11 @@ def measure_lens_frame(t3, payload, camera_type) -> dict[str, Any]:
         and float(solution.get("Prob", math.inf)) < 1e-6
     ):
         return {**result, "reason": "low_quality"}
-    focal = side * profile.pixel_pitch_um / 1000 / (2 * math.tan(math.radians(fov / 2)))
+    focal = side * pitch_um / 1000 / (2 * math.tan(math.radians(fov / 2)))
+    if wide:
+        # Tetra3 reports the field at the crop edge, f_edge = f_axis / (1-k).
+        # Recover the optical scale before projecting back to the full square.
+        focal *= 1.0 - float(solution.get("distortion") or 0.0)
     if not 0.1 <= focal <= 99.9:
         return {**result, "reason": "invalid_focal_length"}
     return {

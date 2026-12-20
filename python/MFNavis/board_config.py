@@ -9,6 +9,23 @@ LEGACY_MODE = "legacy"
 A0_GPS_DEFAULTS = {"gps_type": "ublox", "gps_baud_rate": 115200}
 
 
+def split_board_defaults(defaults: dict) -> tuple[dict, dict]:
+    """Keep carrier-specific defaults out of saved configuration snapshots."""
+    common = defaults.copy()
+    carriers = common.pop("board_defaults", {})
+    return common, {**A0_GPS_DEFAULTS, **carriers.get(A0_MODE, {})}
+
+
+def a0_default(option: str, overrides: dict, saved: dict):
+    """A saved named lens must not inherit a manual focal length."""
+    if (
+        option == "camera_lens_focal_length_mm"
+        and saved.get("camera_lens", "manual") != "manual"
+    ):
+        return None
+    return overrides[option]
+
+
 MODEL_PATH = Path("/proc/device-tree/model")
 PWM_SYSFS_ROOT = Path("/sys/class/pwm")
 # RP1 PWM0 block (the PWM overlay routes channel 1 to GPIO13).

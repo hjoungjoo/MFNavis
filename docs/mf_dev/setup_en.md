@@ -295,11 +295,17 @@ See the [INDI archive options](#indi-archive-options) for an explicit installati
 without INDI, custom archives, and driver development. MFDS runs as native
 child workers and needs no separate Cedar service.
 
-Fresh installations use **IMX462 Color with a measured manual focal length of
-8.2409 mm**. The sky-measured Brown–Conrady calibration has `k1=-0.12` and
-`k2=k3=p1=p2=0`. `default_config.json` includes the matching active profile,
-lens key, and optical fingerprint. Keep all four focal-length decimals for
-calibration lookup, even though the displayed value is about 8.24 mm.
+On a fresh installation, the detected board selects the manual focal length
+and the sky-measured Brown–Conrady profile.
+
+| Board | Camera | Focal length | k1 | k2 |
+|---|---|---:|---:|---:|
+| MFNavis (`MFNavis_A0`) | IMX678 Color | 5.1017 mm | −0.345606 | +0.150474 |
+| Legacy | IMX462 Color | 8.2409 mm | −0.12 | 0 |
+
+The table rounds the coefficients for display. `default_config.json` retains
+full precision. The app uses all four focal-length decimals and applies a
+profile only when the camera, lens and crop match.
 The app loads these defaults on first startup; no separate calibration-file
 copy is needed. Saved lens and calibration settings in
 `~/MFNavis_data/config.json` retain precedence during reinstallation and

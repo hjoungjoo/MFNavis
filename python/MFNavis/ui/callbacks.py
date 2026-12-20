@@ -120,16 +120,6 @@ def _format_gain(gain: float | int | None) -> str:
     return f"{gain_float:g}x"
 
 
-def _get_current_camera_gain(ui_module: UIModule) -> float | None:
-    try:
-        metadata = ui_module.shared_state.last_image_metadata()
-        if metadata and "gain" in metadata:
-            return float(metadata["gain"])
-    except Exception:
-        return None
-    return None
-
-
 def _get_profile_camera_gain(ui_module: UIModule) -> float | None:
     try:
         cam_type = get_camera_type(ui_module)[0]
@@ -142,14 +132,20 @@ def get_camera_gain_selection(ui_module: UIModule) -> list[float | str | None]:
     """
     Return the current runtime camera gain for the gain menu checkmark.
     """
-    current_gain = _get_current_camera_gain(ui_module)
-    profile_gain = _get_profile_camera_gain(ui_module)
+    try:
+        metadata = ui_module.shared_state.last_image_metadata() or {}
+        if metadata.get("gain_mode") == "profile":
+            return ["profile"]
+        current_gain = float(metadata["gain"])
+    except (AttributeError, KeyError, TypeError, ValueError, BrokenPipeError, EOFError):
+        return [ui_module.config_object.get_option("camera_gain", "profile")]
 
-    if current_gain is None:
-        return ["profile"]
-
-    if profile_gain is not None and abs(current_gain - profile_gain) < 0.05:
-        return ["profile"]
+    # Older camera processes only publish a multiplier. With explicit mode,
+    # even a manual 30x must stay distinct from a 30x Profile.
+    if metadata.get("gain_mode") != "manual":
+        profile_gain = _get_profile_camera_gain(ui_module)
+        if profile_gain is not None and abs(current_gain - profile_gain) < 0.05:
+            return ["profile"]
 
     if current_gain.is_integer():
         return [int(current_gain)]
@@ -734,7 +730,10 @@ def show_distortion_status(ui_module: UIModule) -> None:
         return
     coefficients = active.get("coefficients") or {}
     source = "Sky measured" if active.get("source") == "auto_sky" else "TV baseline"
-    ui_module.message(f"{source}\nk1 {float(coefficients.get('k1', 0.0)):.4f}", 3)
+    detail = f"{source}\nk1 {float(coefficients.get('k1', 0.0)):.4f}"
+    if coefficients.get("k2"):
+        detail += f"\nk2 {float(coefficients['k2']):.4f}"
+    ui_module.message(detail, 3)
 
 
 def start_distortion_calibration(ui_module: UIModule) -> None:

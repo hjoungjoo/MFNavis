@@ -8,9 +8,26 @@ target-pixel mapping remains valid.
 
 from __future__ import annotations
 
+import math
 from typing import Mapping
 
 import numpy as np
+
+
+# Use the angular width of the physical square, independent of sensor pitch.
+WIDE_CROP_DEG = 35.0
+
+
+def projected_fov(base_deg: float, width: int, crop_width: int) -> float:
+    """Pinhole field angle for another width at unchanged pixel pitch."""
+    return math.degrees(
+        2 * math.atan(math.tan(math.radians(base_deg / 2)) * width / crop_width)
+    )
+
+
+def wide_match_radius(width: int, crop_width: int) -> float:
+    """Tetra3 measures its tolerance as a fraction of the rotated width."""
+    return 0.004 * crop_width / width
 
 
 def active_coefficients(profile: object) -> dict[str, float] | None:

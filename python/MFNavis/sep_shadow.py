@@ -49,6 +49,9 @@ from PiFinder.mf_star_only_preprocess import (
 )
 from PiFinder.mf_wide_calibration import CalibrationProfileStore
 from PiFinder.mf_wide_distortion import (
+    WIDE_CROP_DEG,
+    projected_fov,
+    wide_match_radius,
     active_coefficients,
     distort_global_centroids,
     undistort_global_centroids,
@@ -674,6 +677,14 @@ class SepShadowRunner:
                 self.crop_width_px,
                 base_fov_degrees=self.base_fov_degrees,
             )
+            match_options = {}
+            if self.base_fov_degrees >= WIDE_CROP_DEG and self.distortion_coefficients:
+                fov = projected_fov(
+                    self.base_fov_degrees, canvas[1], self.crop_width_px
+                )
+                match_options["match_radius"] = wide_match_radius(
+                    canvas[1], self.crop_width_px
+                )
             solution = t3.solve_from_centroids(
                 cents,
                 canvas,
@@ -684,6 +695,7 @@ class SepShadowRunner:
                 target_pixel=target_pixel,
                 target_sky_coord=target_sky_coord,
                 solve_timeout=FALLBACK_SOLVE_TIMEOUT_MS,
+                **match_options,
             )
             quality = solution_quality_decision(solution, solve_path)
             if not quality.accepted:

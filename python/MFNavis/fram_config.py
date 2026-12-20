@@ -8,7 +8,7 @@ import logging
 import os
 from pathlib import Path
 
-from PiFinder.board_config import A0_GPS_DEFAULTS, A0_MODE
+from PiFinder.board_config import A0_MODE, a0_default, split_board_defaults
 
 from PiFinder.fram_fs import CorruptFileError, FRAMFileSystem, FRAMStore, canonical
 
@@ -118,6 +118,17 @@ def startup_sync(
         )
 
 
+def _a0_settings(defaults, saved, *, include_common=True):
+    """Resolve the same carrier defaults as Config without replacing saved values."""
+    common, overrides = split_board_defaults(defaults)
+    settings = common if include_common else {}
+    settings.update({key: a0_default(key, overrides, saved) for key in overrides})
+    settings.update(saved)
+    settings.pop("board_defaults", None)
+    settings["board_mode"] = A0_MODE
+    return settings
+
+
 def _startup_sync(
     config_path, defaults_path, runtime_dir, *, seed_current=False, store=None
 ):
@@ -130,7 +141,6 @@ def _startup_sync(
     disable(runtime_dir)
     defaults = json.loads(Path(defaults_path).read_text())
     canonical(defaults)
-    defaults.update(A0_GPS_DEFAULTS)
     try:
         local = json.loads(Path(config_path).read_text())
         canonical(local)
@@ -141,13 +151,13 @@ def _startup_sync(
     if seed_current:
         if local is None:
             raise ValueError("Cannot seed FRAM from invalid or missing config.json")
-        settings = {**defaults, **local, "board_mode": A0_MODE}
+        settings = _a0_settings(defaults, local)
         action = "seed_current"
     elif backup is None:
-        settings = {**defaults, "board_mode": A0_MODE}
+        settings = _a0_settings(defaults, {})
         action = "defaults"
     else:
-        settings = {**A0_GPS_DEFAULTS, **backup, "board_mode": A0_MODE}
+        settings = _a0_settings(defaults, backup, include_common=False)
         action = "restored" if settings != local else "unchanged"
     # Preserve the prior SD file before replacement, including corrupt JSON.
     if local != settings and Path(config_path).exists():
@@ -186,7 +196,7 @@ def backup_if_enabled(config_path, runtime_dir, settings, defaults_path):
     if settings.get("board_mode") != A0_MODE:
         return
     defaults = json.loads(Path(defaults_path).read_text())
-    snapshot = {**defaults, **A0_GPS_DEFAULTS, **settings, "board_mode": A0_MODE}
+    snapshot = _a0_settings(defaults, settings)
     open_filesystem(runtime_dir).write_file(CONFIG_FILE, canonical(snapshot))
 
 

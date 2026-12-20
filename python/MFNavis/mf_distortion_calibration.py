@@ -16,7 +16,13 @@ from typing import Any, Mapping
 import numpy as np
 
 from PiFinder import solver_frame_map as sfm
-from PiFinder.mf_wide_distortion import undistort_global_centroids
+from PiFinder.mf_wide_distortion import (
+    WIDE_CROP_DEG,
+    projected_fov,
+    wide_match_radius,
+    undistort_global_centroids,
+)
+from PiFinder.radial_fit import fit_radial_pair, safe_radial_model
 from PiFinder.solve_acceptance import angular_separation_deg
 
 
@@ -30,6 +36,7 @@ MAX_SESSION_SAMPLES = 12
 MAX_RMSE_ARCSEC = 180.0
 MIN_RMSE_IMPROVEMENT = 0.03
 MAX_K1_MAD = 0.015
+MAX_K2_MAD = 0.025
 CALIBRATION_SOLVE_TIMEOUT_MS = 600
 # Search directly in the Brown model that production applies. A tetra3
 # variable-distortion range can expand one pattern into a huge hash search
@@ -60,6 +67,7 @@ class DistortionFrameMeasurement:
     fitted_rmse_arcsec: float
     ra: float
     dec: float
+    k2: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -103,6 +111,100 @@ def _solved(solution: Mapping[str, Any] | None, minimum_matches: int) -> bool:
         return False
 
 
+def _has_coverage(bins):
+    return (
+        bins["central"] >= MIN_CENTRAL_MATCHES
+        and bins["mid"] >= MIN_MID_MATCHES
+        and bins["edge"] >= MIN_EDGE_MATCHES
+    )
+
+
+def _measure_wide(t3, points, frame_hw, rotation_deg, crop_width, base_fov):
+    """Bootstrap star IDs, fit the native field, then solve again at tighter tolerance."""
+    observed, canvas = sfm.rotate_centroids(points, frame_hw, rotation_deg)
+    fov = projected_fov(base_fov, canvas[1], crop_width)
+    options = dict(
+        fov_estimate=fov,
+        fov_max_error=fov / 3,
+        match_max_error=0.005,
+        return_matches=True,
+        distortion=0.0,
+        solve_timeout=CALIBRATION_SOLVE_TIMEOUT_MS,
+    )
+    radius = wide_match_radius(canvas[1], crop_width)
+
+    def project(native, k1, k2):
+        corrected = undistort_global_centroids(native, frame_hw, {"k1": k1, "k2": k2})
+        return sfm.rotate_centroids(corrected, frame_hw, rotation_deg)[0]
+
+    baseline = t3.solve_from_centroids(observed, canvas, match_radius=radius, **options)
+    before = float(baseline["RMSE"]) if _solved(baseline, MIN_MATCHES) else None
+    diagnostics = []
+    reason = "distortion_fit_failed"
+    for start in (-0.28, -0.15, -0.05, 0.0, -0.22):
+        # A coarse solve can have large residuals. Only its catalogue IDs
+        # and pointing are used. Never publish or save this seed.
+        seed_points = project(points[:48], start, 0.0)
+        seed = t3.solve_from_centroids(seed_points, canvas, **options)
+        if (
+            not seed
+            or seed.get("RA") is None
+            or seed.get("Dec") is None
+            or (seed.get("Matches") or 0) < MIN_MATCHES
+        ):
+            diagnostics.append(f"{start:+.2f}:no_seed")
+            continue
+        fit = fit_radial_pair(
+            seed, seed_points, observed[:48], canvas, minimum=MIN_MATCHES
+        )
+        if fit is None:
+            diagnostics.append(f"{start:+.2f}:no_fit")
+            continue
+        k1, k2 = fit
+        corrected = project(points, k1, k2)
+        check = t3.solve_from_centroids(
+            corrected, canvas, match_radius=radius, **options
+        )
+        if not _solved(check, MIN_MATCHES):
+            diagnostics.append(f"{start:+.2f}:rejected")
+            continue
+        bins = _radial_bin_counts(check.get("matched_centroids", []), canvas)
+        after = float(check["RMSE"])
+        diagnostics.append(
+            f"{k1:+.4f}/{k2:+.4f}:{after:.1f}/{check['Matches']}/{bins['central']}-{bins['mid']}-{bins['edge']}"
+        )
+        if not _has_coverage(bins):
+            reason = "not_enough_field_coverage"
+            continue
+        if (
+            angular_separation_deg(seed["RA"], seed["Dec"], check["RA"], check["Dec"])
+            > 0.25
+        ):
+            reason = "corrected_coordinate_mismatch"
+            continue
+        if before is not None and after > before * (1 - MIN_RMSE_IMPROVEMENT):
+            reason = "no_rmse_improvement"
+            continue
+        measurement = DistortionFrameMeasurement(
+            k1=k1,
+            k2=k2,
+            candidates=len(points),
+            matches=int(check["Matches"]),
+            radial_bins=bins,
+            rmse_before_arcsec=before,
+            rmse_after_arcsec=after,
+            fitted_rmse_arcsec=after,
+            ra=float(check["RA"]),
+            dec=float(check["Dec"]),
+        )
+        return DistortionObservation(
+            True, "accepted", len(points), measurement, ",".join(diagnostics)
+        )
+    return DistortionObservation(
+        False, reason, len(points), diagnostics=",".join(diagnostics)
+    )
+
+
 def measure_distortion_frame(
     t3,
     centroids_yx,
@@ -117,6 +219,13 @@ def measure_distortion_frame(
     centroids = np.asarray(centroids_yx, dtype=np.float64).reshape(-1, 2)
     if len(centroids) < MIN_CANDIDATES:
         return DistortionObservation(False, "not_enough_candidates", len(centroids))
+
+    if not np.isfinite(centroids).all():
+        return DistortionObservation(False, "distortion_fit_failed", len(centroids))
+    if base_fov_degrees >= WIDE_CROP_DEG:
+        return _measure_wide(
+            t3, centroids, frame_hw, rotation_deg, crop_width_px, base_fov_degrees
+        )
 
     _, canvas = sfm.rotate_centroids(centroids, frame_hw, rotation_deg)
     fov = sfm.fov_estimate_deg(
@@ -163,11 +272,7 @@ def measure_distortion_frame(
                 f"{int(checked_candidate['Matches'])}/"
                 f"{bins['central']}-{bins['mid']}-{bins['edge']}"
             )
-            if (
-                bins["central"] >= MIN_CENTRAL_MATCHES
-                and bins["mid"] >= MIN_MID_MATCHES
-                and bins["edge"] >= MIN_EDGE_MATCHES
-            ):
+            if _has_coverage(bins):
                 replayed.append((candidate_k1, checked_candidate, bins))
             else:
                 solved_without_coverage = True
@@ -268,7 +373,13 @@ class DistortionCalibrationSession:
         values = [sample.k1 for sample in self.samples]
         median = statistics.median(values)
         mad = statistics.median(abs(value - median) for value in values)
-        return mad <= MAX_K1_MAD
+        second = [sample.k2 for sample in self.samples]
+        k2 = statistics.median(second)
+        return (
+            mad <= MAX_K1_MAD
+            and statistics.median(abs(v - k2) for v in second) <= MAX_K2_MAD
+            and (not any(second) or safe_radial_model(median, k2))
+        )
 
     def profile_values(self) -> tuple[dict[str, float], dict[str, Any]]:
         if not self.ready():
@@ -287,7 +398,7 @@ class DistortionCalibrationSession:
         }
         coefficients = {
             "k1": statistics.median(values),
-            "k2": 0.0,
+            "k2": statistics.median(s.k2 for s in samples),
             "k3": 0.0,
             "p1": 0.0,
             "p2": 0.0,
@@ -302,7 +413,12 @@ class DistortionCalibrationSession:
             "median_rmse_after_arcsec": statistics.median(after),
             "method": "brown_k1_grid_search_v1",
         }
-        if before:
+        if any(sample.k2 for sample in samples):
+            summary["method"] = "brown_k1_k2_robust_v1"
+            summary["k2_mad"] = statistics.median(
+                abs(sample.k2 - coefficients["k2"]) for sample in samples
+            )
+        if before and statistics.median(before) > 0:
             summary["median_rmse_before_arcsec"] = statistics.median(before)
             summary["rmse_improvement_fraction"] = 1.0 - (
                 summary["median_rmse_after_arcsec"]

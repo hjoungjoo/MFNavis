@@ -39,7 +39,7 @@ from PiFinder.mf_manual_lens import manual_focal_from_state, calibration_lens_ke
 from PiFinder.lens_measurement import LensMeasurement, measure_lens_frame
 from PiFinder.mf_star_only_preprocess import preprocess_geometry_fingerprint
 from PiFinder.mf_wide_calibration import CalibrationProfileStore
-from PiFinder.mf_wide_distortion import active_coefficients
+from PiFinder.mf_wide_distortion import WIDE_CROP_DEG, active_coefficients
 from PiFinder.optics import OpticalTrainResolver, build_optical_train
 from PiFinder.latest_frame_worker import LatestFrameWorker
 from PiFinder.preprocess_bias import PreprocessBiasTracker
@@ -992,6 +992,18 @@ def _build_failed_solve(
     )
 
 
+def _exclude_glare(points, frame, saturation):
+    """Reject extended clipped sources on RAW without removing compact stars."""
+    keep = []
+    for y, x in np.rint(points).astype(int):
+        patch = frame[max(0, y - 12) : y + 13, max(0, x - 12) : x + 13]
+        keep.append(
+            patch.size > 0
+            and np.count_nonzero(patch >= saturation * 0.98) < patch.size * 0.25
+        )
+    return points[keep]
+
+
 def _calibration_input_from_run(
     run,
     geometry,
@@ -1001,6 +1013,7 @@ def _calibration_input_from_run(
     previous=None,
     minimum_candidates=1,
     central_crop=False,
+    raw_frame=None,
 ):
     """Snapshot native detector coordinates from the current exposure only.
 
@@ -1015,9 +1028,24 @@ def _calibration_input_from_run(
         or run.frame_id != expected_frame_id
     ):
         return previous
-    points = np.asarray(run.detection.centroids, dtype=np.float64).reshape(-1, 2)
+    wide = geometry["base_fov_degrees"] >= WIDE_CROP_DEG
+    candidates = run.detection.centroids
+    overlay = getattr(run.detection, "overlay_centroids", None)
+    if wide and overlay is not None and len(overlay) > len(candidates):
+        # These are filtered native coordinates, before any LiveCam transforms.
+        candidates = overlay[:128]
+    points = np.asarray(candidates, dtype=np.float64).reshape(-1, 2)
     if not len(points) or not np.isfinite(points).all():
         return previous
+    if (
+        wide
+        and raw_frame is not None
+        and raw_frame.shape == run.frame_hw
+        and geometry.get("saturation_level")
+    ):
+        points = _exclude_glare(points, raw_frame, geometry["saturation_level"])
+        if not len(points):
+            return previous
     count = (
         _count_in_crop(points, run.frame_hw, geometry["crop_width_px"])
         if central_crop
@@ -1907,6 +1935,9 @@ def solver(
                                                 "frame_id"
                                             ),
                                             source="raw",
+                                            raw_frame=solver_raw_entry.get("frame")
+                                            if solver_raw_entry
+                                            else None,
                                         )
                                     )
                             sep_can_solve = bool(
@@ -2295,6 +2326,7 @@ def solver(
                                                 "frame_id"
                                             ),
                                             source="preprocessed",
+                                            raw_frame=preprocessed_run.context_frame,
                                             previous=distortion_calibration_input,
                                             minimum_candidates=(
                                                 DISTORTION_MIN_CANDIDATES
@@ -3107,13 +3139,15 @@ def solver(
                                             "required_frames": 5,
                                             "profile_id": candidate["id"],
                                             "k1": coefficients["k1"],
+                                            "k2": coefficients["k2"],
                                             "last_reason": "saved",
                                         }
                                     )
                                     logger.info(
-                                        "Distortion calibration saved: %s k1=%.6f",
+                                        "Distortion calibration saved: %s k1=%.6f k2=%.6f",
                                         candidate["id"],
                                         coefficients["k1"],
+                                        coefficients["k2"],
                                     )
                                     distortion_calibration_session = None
                                 else:

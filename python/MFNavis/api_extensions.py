@@ -1221,9 +1221,8 @@ def register_api_routes(app, server_instance, require_auth=True):
                 "max_us": camera_controls.MAX_EXPOSURE_US,
             },
             "gain": {
-                # Runtime gain lives in the camera process and is not
-                # persisted, so the applied value from frame metadata is the
-                # only reading available here.
+                # Report applied controls from the same frame. Auto(Star)
+                # can vary the multiplier while the mode stays Profile.
                 "actual": actual_gain,
                 "requested": metadata.get("gain"),
                 "mode": metadata.get("gain_mode"),
@@ -1298,8 +1297,8 @@ def register_api_routes(app, server_instance, require_auth=True):
             # when it applies the command, but that can be a while on an idle
             # unit -- it only drains the queue once per ~60 loop passes while
             # asleep -- and until then every reader would still report the old
-            # exposure. Gain is deliberately not recorded: the Camera Gain menu
-            # does not write config either (see camera_interface set_gain).
+            # exposure. Both UIs let the camera clear a saved numeric lock
+            # after it has accepted an explicit Profile selection.
             if "exposure" in applied:
                 config.Config().set_option("camera_exp", applied["exposure"])
 

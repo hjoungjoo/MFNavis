@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from PiFinder import utils, equipment, locations
-from PiFinder.board_config import A0_GPS_DEFAULTS, A0_MODE
+from PiFinder.board_config import A0_MODE, a0_default, split_board_defaults
 from PiFinder.source_version import get_source_version
 from typing import Any, Optional, Tuple
 import logging
@@ -86,9 +86,10 @@ class Config:
                 logger.info("Loading config from %s", self.config_file_path)
                 self._config_dict = json.load(config_file)
 
-        # open default default_config
         with open(self.default_file_path, "r") as config_file:
-            self._default_config_dict = json.load(config_file)
+            self._default_config_dict, self._a0_defaults = split_board_defaults(
+                json.load(config_file)
+            )
 
         # Retired tile recovery settings must not survive upgrades. Keep the
         # separately stored lens calibration used by ordinary full-frame solves.
@@ -415,9 +416,10 @@ class Config:
             self._refresh_if_file_changed()
             if (
                 self._config_dict.get("board_mode") == A0_MODE
-                and option in A0_GPS_DEFAULTS
+                and option in self._a0_defaults
+                and option not in self._config_dict
             ):
-                return self._config_dict.get(option, A0_GPS_DEFAULTS[option])
+                return a0_default(option, self._a0_defaults, self._config_dict)
             return self._config_dict.get(
                 option, self._default_config_dict.get(option, default)
             )

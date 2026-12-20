@@ -116,8 +116,53 @@ def test_new_install_uses_measured_imx462_color_optics(config_dir, config_exists
 
 
 @pytest.mark.unit
-def test_saved_camera_optics_override_new_defaults(config_dir):
+def test_mfnavis_board_uses_measured_imx678_optics(config_dir):
+    stored = {"board_mode": "MFNavis_A0"}
+    (config_dir / "config.json").write_text(json.dumps(stored))
+    cfg = config.Config()
+    assert cfg.get_option("camera_variant") == "color"
+    assert cfg.get_option("camera_lens") == "manual"
+    assert cfg.get_option("camera_lens_focal_length_mm") == 5.1017
+    assert cfg.get_option("board_defaults") is None
+    store = CalibrationProfileStore(cfg)
+    active = store.load_active(
+        "imx678_color", "manual", get_camera_profile("imx678_color")
+    )
+    assert active["verified_from_sky"] is True
+    assert active["id"] == "auto-imx678_color-manual-5.1017mm-1"
+    assert active["coefficients"] == {
+        "k1": -0.34560580899149906,
+        "k2": 0.15047408603074738,
+        "k3": 0.0,
+        "p1": 0.0,
+        "p2": 0.0,
+    }
+    assert (
+        store.load_active("imx462_color", "manual", get_camera_profile("imx462_color"))
+        is None
+    )
+    assert _on_disk(config_dir) == stored
+    cfg.set_option("camera_lens_focal_length_mm", 5.1)
+    assert (
+        store.load_active("imx678_color", "manual", get_camera_profile("imx678_color"))
+        is None
+    )
+
+
+@pytest.mark.unit
+def test_a0_named_lens_without_manual_option_uses_its_own_scale(config_dir):
+    (config_dir / "config.json").write_text(
+        json.dumps({"board_mode": "MFNavis_A0", "camera_lens": "6mm"})
+    )
+    cfg = config.Config()
+    assert cfg.get_option("camera_lens_focal_length_mm") is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("board", ["legacy", "MFNavis_A0"])
+def test_saved_camera_optics_override_new_defaults(config_dir, board):
     saved = {
+        "board_mode": board,
         "camera_variant": "mono",
         "camera_lens": "6mm",
         "camera_lens_focal_length_mm": None,

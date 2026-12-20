@@ -4,8 +4,8 @@
 
 It drives the same camera the on-device Camera Exp / Camera Gain menus do, so
 it has to behave the same way those menus do: record the exposure in config and
-queue the camera command, and leave the gain to the camera process (the Camera
-Gain menu does not persist a gain either).
+queue the camera command, and let the camera process commit Profile once
+the backend accepts the change.
 """
 
 import json
@@ -118,9 +118,7 @@ def test_gain_is_queued_but_not_recorded(client):
     _post(test_client, {"gain": 8})
 
     assert server.queued() == ["set_gain:8"]
-    # Gain is runtime-only, exactly as the Camera Gain menu leaves it: nothing
-    # is written to the user config (get_option would report the packaged
-    # default_config.json value, so check the saved file itself).
+    # A numeric trial must not replace the saved startup selection.
     assert "camera_gain" not in _saved_config()
 
 
