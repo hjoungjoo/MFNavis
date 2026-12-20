@@ -16,7 +16,7 @@ MAX_EXPANDED_BYTES = 4 * 1024**3
 MAX_MEMBERS = 10000
 
 
-def verify_payload_path(name, is_directory, archive_format):
+def verify_payload_path(name, is_directory):
     """Keep the overlay limited to INDI, including its bundled support libraries."""
     directories = {
         "rootfs",
@@ -54,25 +54,6 @@ def verify_payload_path(name, is_directory, archive_format):
     )
     if not is_directory and any(re.fullmatch(pattern, name) for pattern in patterns):
         return
-    if archive_format in {"mfnavis-indi-binary-v1", "mf-pifinder-indi-binary-v1"}:
-        site = "rootfs/usr/local/lib/python3.11/dist-packages"
-        if is_directory and name in {
-            "rootfs/usr/local",
-            "rootfs/usr/local/bin",
-            "rootfs/usr/local/lib",
-            "rootfs/usr/local/lib/python3.11",
-            site,
-        }:
-            return
-        if name == "rootfs/usr/local/bin/indi-web" and not is_directory:
-            return
-        if re.fullmatch(
-            re.escape(site)
-            + r"/(PyIndi\.py|_PyIndi\.cpython-311-aarch64-linux-gnu\.so|"
-            r"pyindi_client-[0-9.]+\.dist-info(/.*)?|indiweb(-[0-9.]+\.dist-info)?(/.*)?)",
-            name,
-        ):
-            return
     raise ValueError(f"non-INDI system path in archive: {name}")
 
 
@@ -185,29 +166,25 @@ def verify_members(archive: Path) -> dict:
         if name == "rootfs" or name.startswith("rootfs/"):
             if member.mode & 0o6000:
                 raise ValueError(f"privileged file mode in archive: {name}")
-            verify_payload_path(name, member.isdir(), info.get("archive_format"))
+            verify_payload_path(name, member.isdir())
     return info
 
 
 def verify_platform(info, codename, machine, python_version, soabi):
     archive_format = info.get("archive_format")
-    if archive_format in {"mfnavis-indi-binary-v1", "mf-pifinder-indi-binary-v1"}:
-        expected = ("bookworm", "aarch64", "3.11")
-        actual = (codename, machine, python_version)
-        if actual != expected or info.get("machine") != "aarch64":
-            raise ValueError(f"Bookworm archive requires {expected}; host is {actual}")
-    elif archive_format == "mfnavis-indi-binary-v2":
-        expected = tuple(
-            info.get(key)
-            for key in ("os_codename", "machine", "python_version", "python_soabi")
-        )
-        actual = (codename, machine, python_version, soabi)
-        if expected != actual or info.get("python_payload") != "wheels":
-            raise ValueError(
-                f"archive platform mismatch: archive={expected}, host={actual}"
-            )
-    else:
+    if archive_format != "mfnavis-indi-binary-v2":
         raise ValueError(f"unsupported archive format: {archive_format}")
+    if (codename, machine, python_version) != ("trixie", "aarch64", "3.13"):
+        raise ValueError("INDI requires Trixie/Python 3.13 on aarch64")
+    expected = tuple(
+        info.get(key)
+        for key in ("os_codename", "machine", "python_version", "python_soabi")
+    )
+    actual = (codename, machine, python_version, soabi)
+    if expected != actual or info.get("python_payload") != "wheels":
+        raise ValueError(
+            f"archive platform mismatch: archive={expected}, host={actual}"
+        )
 
 
 def host_codename():

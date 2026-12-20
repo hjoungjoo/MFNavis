@@ -25,8 +25,8 @@ Raspberry Pi Imager로 Pi 4/Pi 5/CM5의 부팅 저장장치에
 운영 Python은 3.13이며 `.venv-trixie`를 사용합니다. 자세한 구성은
 [Trixie 설치 안내](docs/mf_dev/setup_ko.md)를 참고하세요.
 
-아래 `main` 설치는 Trixie 기준입니다. 공개 태그는 해당 릴리즈의 OS 요구사항을
-따릅니다. 과거 Bookworm 릴리즈에는 그에 맞는 OS와 아카이브가 필요합니다.
+`main` 브랜치에서는 Trixie 64비트와 Python 3.13만 지원합니다.
+Bookworm 지원은 종료했습니다. 과거 릴리스에는 해당 버전의 OS와 아카이브가 필요합니다.
 
 이미지 기록과 첫 부팅의 자세한 절차는
 [Raspberry Pi 공식 OS 설치 안내](https://www.raspberrypi.com/documentation/computers/getting-started.html#install-an-operating-system)를,

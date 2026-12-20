@@ -36,7 +36,7 @@ require_file() {
 }
 
 normalize_usrmerge_path() {
-    # Bookworm uses the usrmerge layout: /lib, /bin, /sbin and /lib64 are
+    # Trixie uses the usrmerge layout: /lib, /bin, /sbin and /lib64 are
     # symlinks into /usr. Some INDI drivers install files under /lib (e.g.
     # /lib/udev/rules.d), so the manifest lists /lib/... paths. Shipping those
     # as a real ./lib in the archive would clobber the /lib -> usr/lib symlink
@@ -197,30 +197,14 @@ while IFS= read -r path; do
     copy_path_to_rootfs "${path}" "${ROOTFS}"
 done < <(find /usr/bin -maxdepth 1 -type l \( -lname indi_lx200generic -o -lname indi_tcfs_focus \) -print | sort)
 
-if [[ "${MFNAVIS_CODENAME}" == trixie ]]; then
-    "${MFNAVIS_PYTHON}" "${REPO_ROOT}/scripts/prepare_indi_archive.py" "${STAGING}"
-else
-for path in \
-    "${PYTHON_SITE}/PyIndi.py" \
-    "${PYTHON_SITE}/_PyIndi.cpython-311-aarch64-linux-gnu.so" \
-    "${PYTHON_SITE}/pyindi_client-2.1.2.dist-info" \
-    "${PYTHON_SITE}/indiweb" \
-    "${PYTHON_SITE}/indiweb-1.0.0.dist-info" \
-    /usr/local/bin/indi-web; do
-    copy_path_to_rootfs "${path}" "${ROOTFS}"
-done
-fi
+"${MFNAVIS_PYTHON}" "${REPO_ROOT}/scripts/prepare_indi_archive.py" "${STAGING}"
 
 {
-    if [[ "${MFNAVIS_CODENAME}" == trixie ]]; then
-        echo "archive_format=mfnavis-indi-binary-v2"
-        echo "os_codename=${MFNAVIS_CODENAME}"
-        echo "python_version=$("${MFNAVIS_PYTHON}" -c 'import sys; print("%s.%s" % sys.version_info[:2])')"
-        echo "python_soabi=$("${MFNAVIS_PYTHON}" -c 'import sysconfig; print(sysconfig.get_config_var("SOABI"))')"
-        echo "python_payload=wheels"
-    else
-        echo "archive_format=mfnavis-indi-binary-v1"
-    fi
+    echo "archive_format=mfnavis-indi-binary-v2"
+    echo "os_codename=${MFNAVIS_CODENAME}"
+    echo "python_version=$("${MFNAVIS_PYTHON}" -c 'import sys; print("%s.%s" % sys.version_info[:2])')"
+    echo "python_soabi=$("${MFNAVIS_PYTHON}" -c 'import sysconfig; print(sysconfig.get_config_var("SOABI"))')"
+    echo "python_payload=wheels"
     echo "created_at=$(date -Is)"
     echo "host=$(hostname)"
     echo "machine=$(uname -m)"
@@ -246,29 +230,28 @@ if [ -f "${INDI_3RDPARTY_LIBS_MANIFEST}" ]; then
         "${METADATA}/indi-3rdparty-libs-install_manifest.txt"
 fi
 
-if [[ "${MFNAVIS_CODENAME}" == trixie ]]; then
-    # Ship matching installation tools so the v2 payload is usable even when
-    # the checkout on the destination still has a Bookworm-only installer.
-    mkdir -p "${METADATA}/installer/scripts"
-    cp "${REPO_ROOT}/mfnavis_paths.sh" "${METADATA}/installer/"
-    for tool in install_indi_mount_archive.sh indi_archive_platform.sh verify_indi_archive.py indi_archive_transaction.py; do
-        cp "${REPO_ROOT}/scripts/${tool}" "${METADATA}/installer/scripts/"
-    done
-    mkdir -p "${METADATA}/licenses"
-    for license in LICENSE COPYING.BSD COPYING.GPL COPYING.LGPL; do
-        if [[ -f "${BUILD_ROOT}/indi/${license}" ]]; then
-            cp "${BUILD_ROOT}/indi/${license}" "${METADATA}/licenses/indi-${license}"
-        fi
-    done
-    cp "${BUILD_ROOT}/indi-3rdparty/LICENSE" "${METADATA}/licenses/indi-3rdparty-LICENSE"
-    cp "${REPO_ROOT}/scripts/patches/indi-v2.2.3.1-onstepx.patch" "${METADATA}/"
-    {
-        echo "indi_source=https://github.com/indilib/indi"
-        echo "indi_commit=$(git -C "${BUILD_ROOT}/indi" rev-parse HEAD)"
-        echo "indi_3rdparty_source=https://github.com/indilib/indi-3rdparty"
-        echo "indi_3rdparty_commit=$(git -C "${BUILD_ROOT}/indi-3rdparty" rev-parse HEAD)"
-    } > "${METADATA}/source_provenance.txt"
-    cat > "${METADATA}/INSTALL.txt" <<'INSTALL_EOF'
+# Ship matching installation tools so the v2 payload is usable even when
+# the checkout on the destination still has a Bookworm-only installer.
+mkdir -p "${METADATA}/installer/scripts"
+cp "${REPO_ROOT}/mfnavis_paths.sh" "${METADATA}/installer/"
+for tool in install_indi_mount_archive.sh indi_archive_platform.sh verify_indi_archive.py indi_archive_transaction.py; do
+    cp "${REPO_ROOT}/scripts/${tool}" "${METADATA}/installer/scripts/"
+done
+mkdir -p "${METADATA}/licenses"
+for license in LICENSE COPYING.BSD COPYING.GPL COPYING.LGPL; do
+    if [[ -f "${BUILD_ROOT}/indi/${license}" ]]; then
+        cp "${BUILD_ROOT}/indi/${license}" "${METADATA}/licenses/indi-${license}"
+    fi
+done
+cp "${BUILD_ROOT}/indi-3rdparty/LICENSE" "${METADATA}/licenses/indi-3rdparty-LICENSE"
+cp "${REPO_ROOT}/scripts/patches/indi-v2.2.3.1-onstepx.patch" "${METADATA}/"
+{
+    echo "indi_source=https://github.com/indilib/indi"
+    echo "indi_commit=$(git -C "${BUILD_ROOT}/indi" rev-parse HEAD)"
+    echo "indi_3rdparty_source=https://github.com/indilib/indi-3rdparty"
+    echo "indi_3rdparty_commit=$(git -C "${BUILD_ROOT}/indi-3rdparty" rev-parse HEAD)"
+} > "${METADATA}/source_provenance.txt"
+cat > "${METADATA}/INSTALL.txt" <<'INSTALL_EOF'
 Trixie/aarch64/Python 3.13 INDI archive
 
 Use the updated scripts/install_indi_mount_archive.sh in your MFNavis checkout.
@@ -288,7 +271,6 @@ For an older checkout, first verify the checksum, then extract the bundled tools
 Add --verify-only to check the checksum, archive paths and host ABI without installing.
 Bookworm archives cannot be installed on Trixie, even if the file is renamed.
 INSTALL_EOF
-fi
 
 ARCHIVE_NAME="${ARCHIVE_NAME:-mfnavis-indi-${MFNAVIS_CODENAME}-arm64-$(date +%Y%m%d-%H%M%S).tar.gz}"
 ARCHIVE_PATH="${OUT_DIR}/${ARCHIVE_NAME}"

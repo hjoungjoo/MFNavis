@@ -6,10 +6,6 @@ MFNAVIS_REPO_DIR="${MFNAVIS_REPO_DIR:-${REPO_ROOT}}"
 source "${REPO_ROOT}/mfnavis_paths.sh"
 ARCHIVE="${1:-}"
 VERIFY_ONLY="${2:-}"
-FASTAPI_VERSION="${FASTAPI_VERSION:-0.103.2}"
-STARLETTE_VERSION="${STARLETTE_VERSION:-0.27.0}"
-UVICORN_VERSION="${UVICORN_VERSION:-0.23.2}"
-ANYIO_VERSION="${ANYIO_VERSION:-3.7.1}"
 
 usage() {
     echo "Usage: $0 <mfnavis-indi-OS-arm64.tar.gz> [--verify-only]" >&2
@@ -161,61 +157,25 @@ echo "Installing INDI binary archive:"
 cat "${INDI_TMPDIR}/metadata/build_info.txt"
 echo
 
-ARCHIVE_FORMAT="$(sed -n 's/^archive_format=//p' "${INDI_TMPDIR}/metadata/build_info.txt")"
-if [[ "${ARCHIVE_FORMAT}" == mfnavis-indi-binary-v2 ]]; then
-    if [[ -z "${MFNAVIS_PYTHON:-}" ]]; then
-        if [[ -x "${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python" ]]; then
-            MFNAVIS_PYTHON="${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python"
-        else
-            python3 -m venv --system-site-packages "${MFNAVIS_REPO_DIR}/.venv-indi"
-            MFNAVIS_PYTHON="${MFNAVIS_REPO_DIR}/.venv-indi/bin/python"
-        fi
-    fi
-    "${MFNAVIS_PYTHON}" -c 'import sys; assert sys.prefix != sys.base_prefix, "Set MFNAVIS_PYTHON to a virtualenv interpreter"'
-    "${MFNAVIS_PYTHON}" "${REPO_ROOT}/scripts/verify_indi_archive.py" \
-        "${ARCHIVE}" "${ARCHIVE_REQUESTED}.sha256" --check-host
-    # Ensure the wheelhouse contains the complete pinned dependency closure
-    # before stopping either service or overwriting any native files.
-    "${MFNAVIS_PYTHON}" -m pip install --dry-run --ignore-installed --no-index \
-        --find-links "${INDI_TMPDIR}/wheels" -r "${INDI_TMPDIR}/metadata/python-requirements.txt"
-    mapfile -t RUNTIME_PACKAGES < "${INDI_TMPDIR}/metadata/runtime-packages.txt"
-    sudo apt-get update
-    sudo apt-get install -y "${RUNTIME_PACKAGES[@]}" chrony
-    INDI_WEB_EXEC="$("${MFNAVIS_PYTHON}" -c 'import sysconfig; print(sysconfig.get_path("scripts") + "/indi-web")')"
-else
-
-sudo apt update
-sudo apt install -y \
-    libev4 libgps28 libgsl27 libraw20 zlib1g libftdi1-2 \
-    libjpeg62-turbo libkrb5-3 libnova-0.16-0 libtiff6 \
-    libfftw3-double3 librtlsdr0 libcfitsio10 libgphoto2-6 \
-    libusb-1.0-0 libdc1394-25 libboost-regex1.74.0 \
-    libcurl3-gnutls libtheora0 liblimesuite22.09-1 \
-    libavcodec59 libavdevice59 libavformat59 libavutil57 \
-    libswscale6 libzmq5 libudev1 libdbus-1-3 libglib2.0-0 \
-    python3-pip python3-setuptools chrony
-
-    # Keep Web Manager dependencies out of the OS Python on Bookworm too.
-    MFNAVIS_PYTHON="${MFNAVIS_PYTHON:-python3}"
-    if ! "${MFNAVIS_PYTHON}" -c 'import sys; assert sys.prefix != sys.base_prefix'; then
+if [[ -z "${MFNAVIS_PYTHON:-}" ]]; then
+    if [[ -x "${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python" ]]; then
+        MFNAVIS_PYTHON="${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python"
+    else
         python3 -m venv --system-site-packages "${MFNAVIS_REPO_DIR}/.venv-indi"
         MFNAVIS_PYTHON="${MFNAVIS_REPO_DIR}/.venv-indi/bin/python"
     fi
-    cat > "${INDI_TMPDIR}/bookworm-requirements.txt" <<EOF
-jinja2
-fastapi==${FASTAPI_VERSION}
-starlette==${STARLETTE_VERSION}
-uvicorn==${UVICORN_VERSION}
-anyio==${ANYIO_VERSION}
-bottle==0.12.25
-psutil==6.0.0
-requests==2.32.4
-importlib_metadata==8.5.0
-EOF
-    "${MFNAVIS_PYTHON}" -m pip install --dry-run -r "${INDI_TMPDIR}/bookworm-requirements.txt"
-    INDI_WEB_EXEC="${MFNAVIS_PYTHON} /usr/local/bin/indi-web"
 fi
-
+"${MFNAVIS_PYTHON}" -c 'import sys; assert sys.prefix != sys.base_prefix, "Set MFNAVIS_PYTHON to a virtualenv interpreter"'
+"${MFNAVIS_PYTHON}" "${REPO_ROOT}/scripts/verify_indi_archive.py" \
+    "${ARCHIVE}" "${ARCHIVE_REQUESTED}.sha256" --check-host
+# Ensure the wheelhouse contains the complete pinned dependency closure
+# before stopping either service or overwriting any native files.
+"${MFNAVIS_PYTHON}" -m pip install --dry-run --ignore-installed --no-index \
+    --find-links "${INDI_TMPDIR}/wheels" -r "${INDI_TMPDIR}/metadata/python-requirements.txt"
+mapfile -t RUNTIME_PACKAGES < "${INDI_TMPDIR}/metadata/runtime-packages.txt"
+sudo apt-get update
+sudo apt-get install -y "${RUNTIME_PACKAGES[@]}" chrony
+INDI_WEB_EXEC="$("${MFNAVIS_PYTHON}" -c 'import sysconfig; print(sysconfig.get_path("scripts") + "/indi-web")')"
 VENV_DIR="$("${MFNAVIS_PYTHON}" -c 'import sys; print(sys.prefix)')"
 sudo /usr/bin/python3 "${SAFETY_TOOL}" snapshot "${INDI_TMPDIR}/rootfs" \
     "${INDI_TMPDIR}/rollback" --venv "${VENV_DIR}" --check-only
@@ -237,18 +197,12 @@ sudo /usr/bin/python3 "${SAFETY_TOOL}" snapshot "${INDI_TMPDIR}/rootfs" \
     "${INDI_TMPDIR}/rollback" --venv "${VENV_DIR}"
 TRANSACTION_READY=1
 
-if [[ "${ARCHIVE_FORMAT}" != mfnavis-indi-binary-v2 ]]; then
-    "${MFNAVIS_PYTHON}" -m pip install -r "${INDI_TMPDIR}/bookworm-requirements.txt"
-fi
-
 sudo tar -C "${INDI_TMPDIR}/rootfs" --owner=0 --group=0 --numeric-owner -cf - . \
     | sudo tar -C / --numeric-owner --keep-directory-symlink --no-overwrite-dir -xpf -
 sudo ldconfig
 
-if [[ "${ARCHIVE_FORMAT}" == mfnavis-indi-binary-v2 ]]; then
-    "${MFNAVIS_PYTHON}" -m pip install --no-index --no-deps --force-reinstall \
-        --find-links "${INDI_TMPDIR}/wheels" -r "${INDI_TMPDIR}/metadata/python-requirements.txt"
-fi
+"${MFNAVIS_PYTHON}" -m pip install --no-index --no-deps --force-reinstall \
+    --find-links "${INDI_TMPDIR}/wheels" -r "${INDI_TMPDIR}/metadata/python-requirements.txt"
 "${MFNAVIS_PYTHON}" -c 'import PyIndi, indiweb, fastapi; print("INDI Python imports OK")'
 
 # Never attempt to repair usrmerge by deleting system directories mid-install.

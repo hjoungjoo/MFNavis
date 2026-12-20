@@ -6,10 +6,8 @@ check_indi_archive_platform() {
     local architecture="$2"
     local python_version="$3"
 
-    if [[ "${architecture}" != aarch64 ]] || \
-       [[ "${codename}:${python_version}" != bookworm:3.11 && \
-          "${codename}:${python_version}" != trixie:3.13 ]]; then
-        echo "ERROR: INDI binary archives require aarch64 with Bookworm/Python 3.11 or Trixie/Python 3.13." >&2
+    if [[ "${architecture}" != aarch64 || "${codename}:${python_version}" != trixie:3.13 ]]; then
+        echo "ERROR: INDI binary archives require aarch64 with Trixie/Python 3.13." >&2
         echo "Found OS=${codename:-unknown}, machine=${architecture}, Python=${python_version}." >&2
         echo "For another OS/Python ABI, use a matching source build; renaming the archive is insufficient." >&2
         return 1

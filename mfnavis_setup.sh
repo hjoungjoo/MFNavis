@@ -24,6 +24,12 @@ if [[ -z "${MFNAVIS_HOME}" || ! -d "${MFNAVIS_HOME}" ]]; then
     exit 1
 fi
 
+# Stop before apt, checkout changes or any service installation.
+if [[ "$(. /etc/os-release; printf '%s' "${VERSION_CODENAME:-}")" != trixie ]]; then
+    echo "MFNavis requires Raspberry Pi OS Trixie 64-bit (Python 3.13)." >&2
+    exit 1
+fi
+
 # Record failures from the first apt operation onward, including after reboot.
 MFNAVIS_SETUP_LOG_DIR="${MFNAVIS_DATA_DIR:-${MFNAVIS_HOME}/MFNavis_data}/logs"
 mkdir -p "${MFNAVIS_SETUP_LOG_DIR}"

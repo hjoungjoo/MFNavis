@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize(
     "codename,architecture,python_version,expected",
     [
-        ("bookworm", "aarch64", "3.11", 0),
+        ("bookworm", "aarch64", "3.11", 1),
         ("trixie", "aarch64", "3.13", 0),
         ("trixie", "aarch64", "3.11", 1),
         ("bookworm", "aarch64", "3.13", 1),
@@ -43,7 +43,7 @@ def test_archive_platform_compatibility(
     )
     assert result.returncode == expected
     if expected:
-        assert "Bookworm/Python 3.11 or Trixie/Python 3.13" in result.stderr
+        assert "Trixie/Python 3.13" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -70,5 +70,5 @@ def test_scripts_reject_platform_before_build_or_install(tmp_path, script, args)
         check=False,
     )
     assert result.returncode == 1
-    assert "Bookworm/Python 3.11 or Trixie/Python 3.13" in result.stderr
+    assert "Trixie/Python 3.13" in result.stderr
     assert "unexpected mutation" not in result.stderr

@@ -168,7 +168,7 @@ def test_renaming_bookworm_archive_cannot_bypass_host_check():
     import pytest
 
     info = {"archive_format": "mf-pifinder-indi-binary-v1", "machine": "aarch64"}
-    with pytest.raises(ValueError, match="Bookworm archive requires"):
+    with pytest.raises(ValueError, match="unsupported archive format"):
         verification_module().verify_platform(
             info, "trixie", "aarch64", "3.13", "cpython-313-aarch64-linux-gnu"
         )

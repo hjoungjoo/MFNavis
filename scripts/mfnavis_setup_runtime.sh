@@ -3,14 +3,11 @@
 
 mfnavis_select_setup_python() {
     MFNAVIS_OS_CODENAME="$(. /etc/os-release; printf '%s' "${VERSION_CODENAME:-}")"
-    case "${MFNAVIS_OS_CODENAME}" in
-        bookworm) MFNAVIS_PYTHON="${MFNAVIS_PYTHON:-/usr/bin/python3}" ;;
-        trixie) MFNAVIS_PYTHON="${MFNAVIS_PYTHON:-${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python}" ;;
-        *)
-            echo "Unsupported setup OS: ${MFNAVIS_OS_CODENAME:-unknown}" >&2
-            return 1
-            ;;
-    esac
+    if [[ "${MFNAVIS_OS_CODENAME}" != trixie ]]; then
+        echo "Unsupported setup OS: ${MFNAVIS_OS_CODENAME:-unknown}. Trixie is required." >&2
+        return 1
+    fi
+    MFNAVIS_PYTHON="${MFNAVIS_PYTHON:-${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python}"
     export MFNAVIS_PYTHON
 }
 
@@ -67,26 +64,22 @@ mfnavis_prepare_indi_archive() {
 }
 
 mfnavis_install_setup_python() {
-    if [[ "${MFNAVIS_OS_CODENAME}" == trixie ]]; then
-        if [[ "${MFNAVIS_PYTHON}" == "${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python" && ! -x "${MFNAVIS_PYTHON}" ]]; then
-            python3 -m venv --system-site-packages "${MFNAVIS_REPO_DIR}/.venv-trixie" || return
-        fi
-        "${MFNAVIS_PYTHON}" -c 'import sys; assert sys.prefix != sys.base_prefix, "Trixie setup requires a virtual environment"' || return
-        # PyPI only has an old sdist using imp, removed in Python 3.12.
-        # Install the pinned piwheels wheel before resolving app requirements.
-        PIP_CONFIG_FILE=/dev/null "${MFNAVIS_PYTHON}" -m pip install \
-            --index-url https://www.piwheels.org/simple --only-binary=:all: --no-deps \
-            "python-libinput==0.3.0a0" || return
-        PIP_CONFIG_FILE=/dev/null "${MFNAVIS_PYTHON}" -m pip install \
-            -r "${MFNAVIS_REPO_DIR}/python/requirements-trixie.txt" || return
-        if [[ "$(mfnavis_board_profile)" == pi5_class ]]; then
-            # Blinka pulls in classic RPi.GPIO, which shadows the working OS shim.
-            "${MFNAVIS_PYTHON}" -m pip uninstall -y RPi.GPIO || return
-            sudo apt-get install -y python3-rpi-lgpio || return
-        fi
-    else
-        sudo "${MFNAVIS_PYTHON}" -m pip install --break-system-packages \
-            -r "${MFNAVIS_REPO_DIR}/python/requirements.txt" || return
+    [[ "${MFNAVIS_OS_CODENAME}" == trixie ]] || return 1
+    if [[ "${MFNAVIS_PYTHON}" == "${MFNAVIS_REPO_DIR}/.venv-trixie/bin/python" && ! -x "${MFNAVIS_PYTHON}" ]]; then
+        python3 -m venv --system-site-packages "${MFNAVIS_REPO_DIR}/.venv-trixie" || return
+    fi
+    "${MFNAVIS_PYTHON}" -c 'import sys; assert sys.version_info[:2] == (3, 13) and sys.prefix != sys.base_prefix, "Trixie setup requires a Python 3.13 virtual environment"' || return
+    # PyPI only has an old sdist using imp, removed in Python 3.12.
+    # Install the pinned piwheels wheel before resolving app requirements.
+    PIP_CONFIG_FILE=/dev/null "${MFNAVIS_PYTHON}" -m pip install \
+        --index-url https://www.piwheels.org/simple --only-binary=:all: --no-deps \
+        "python-libinput==0.3.0a0" || return
+    PIP_CONFIG_FILE=/dev/null "${MFNAVIS_PYTHON}" -m pip install \
+        -r "${MFNAVIS_REPO_DIR}/python/requirements-trixie.txt" || return
+    if [[ "$(mfnavis_board_profile)" == pi5_class ]]; then
+        # Blinka pulls in classic RPi.GPIO, which shadows the working OS shim.
+        "${MFNAVIS_PYTHON}" -m pip uninstall -y RPi.GPIO || return
+        sudo apt-get install -y python3-rpi-lgpio || return
     fi
     mfnavis_verify_imu_dependencies
 }

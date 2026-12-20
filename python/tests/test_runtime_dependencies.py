@@ -79,3 +79,14 @@ def test_shared_dependency_checks_every_version_constraint(tmp_path):
     assert check(tmp_path, "app==1\n", packages) == [
         "left requires shared>=2: installed 1"
     ]
+
+
+@pytest.mark.parametrize("version, expected", [((3, 11), 1), ((3, 13), 0)])
+def test_update_requires_trixie_python(tmp_path, monkeypatch, version, expected):
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python/requirements-trixie.txt").write_text("")
+    monkeypatch.setattr(
+        checker.sys, "argv", ["check_runtime_dependencies.py", "--repo", str(tmp_path)]
+    )
+    monkeypatch.setattr(checker.sys, "version_info", version)
+    assert checker.main() == expected

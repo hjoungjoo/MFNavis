@@ -54,9 +54,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)
     args = parser.parse_args()
-    filename = (
-        "requirements-trixie.txt" if sys.version_info >= (3, 13) else "requirements.txt"
-    )
+    if sys.version_info[:2] != (3, 13):
+        print("MFNavis updates require Trixie with Python 3.13.", file=sys.stderr)
+        return 1
+    filename = "requirements-trixie.txt"
     problems = check_requirements(args.repo / "python" / filename)
     if problems:
         print(f"Runtime dependencies failed in {sys.executable}:", file=sys.stderr)

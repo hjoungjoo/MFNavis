@@ -28,9 +28,9 @@ Choose Trixie explicitly for this installation. The runtime uses Python 3.13
 in `.venv-trixie`; the detailed [Trixie installation guide](docs/mf_dev/setup_en.md)
 explains the runtime, INDI archive, and development setup.
 
-The `main` installation below uses Trixie. For a published tag, follow its
-stated OS requirements; older Bookworm releases require their matching OS
-and archive.
+The `main` branch supports Trixie 64-bit with Python 3.13 only.
+Bookworm support has ended. Historical releases retain their original OS and
+archive requirements.
 
 See the [Raspberry Pi OS installation instructions](https://www.raspberrypi.com/documentation/computers/getting-started.html#install-an-operating-system)
 for imaging and first boot, and the [board compatibility guide](docs/mf_dev/setup_ko.md)

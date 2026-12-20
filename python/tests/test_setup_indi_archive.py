@@ -60,10 +60,21 @@ def archive(repo, codename="trixie", version="2.2.3.1", suffix=""):
     return path
 
 
-@pytest.mark.parametrize("codename", ["bookworm", "trixie"])
-def test_selects_only_current_os(installation, codename):
+def test_setup_rejects_bookworm_before_installation(installation):
+    script = HELPER.read_text().replace(
+        "/etc/os-release", '"$MFNAVIS_REPO_DIR/os-release"'
+    )
+    (installation / "os-release").write_text("VERSION_CODENAME=bookworm\n")
+    result = run_helper(installation, script + "\nmfnavis_select_setup_python")
+    assert result.returncode != 0
+    assert "Trixie is required" in result.stderr
+    assert not (installation / "calls.log").exists()
+
+
+def test_selects_only_current_os(installation):
+    codename = "trixie"
     chosen = archive(installation, codename)
-    archive(installation, "bookworm" if codename == "trixie" else "trixie", "99")
+    archive(installation, "bookworm", "99")
     result = run_helper(
         installation, "find_mfnavis_indi_archive", MFNAVIS_OS_CODENAME=codename
     )
@@ -154,8 +165,7 @@ def test_install_failure_propagates(installation):
     assert "unexpected" not in result.stdout
 
 
-@pytest.mark.parametrize("codename", ["bookworm", "trixie"])
-def test_service_units_use_app_python(installation, codename):
+def test_service_units_use_app_python(installation):
     # Capture sudo tee inputs in the temporary repository, with no host writes.
     script = """
 sudo() {
@@ -169,17 +179,8 @@ sudo() {
 }
 mfnavis_configure_python_services
 """
-    interpreter = (
-        "/usr/bin/python3"
-        if codename == "bookworm"
-        else str(installation / ".venv-trixie/bin/python")
-    )
-    result = run_helper(
-        installation,
-        script,
-        MFNAVIS_PYTHON=interpreter,
-        MFNAVIS_OS_CODENAME=codename,
-    )
+    interpreter = str(installation / ".venv-trixie/bin/python")
+    result = run_helper(installation, script)
     assert result.returncode == 0, result.stderr
     for filename, module in [("main.conf", "main"), ("splash.conf", "splash")]:
         assert (installation / filename).read_text() == (
@@ -187,8 +188,7 @@ mfnavis_configure_python_services
         )
 
 
-@pytest.mark.parametrize("codename", ["bookworm", "trixie"])
-def test_python_dependencies_follow_os_and_gpio_needs(installation, codename):
+def test_python_dependencies_follow_os_and_gpio_needs(installation):
     interpreter = installation / "app-venv/bin/python"
     interpreter.parent.mkdir(parents=True)
     interpreter.write_text('#!/bin/bash\nprintf "python %s\\n" "$*" >> "$CALLS"\n')
@@ -204,24 +204,17 @@ mfnavis_install_setup_python
     result = run_helper(
         installation,
         script,
-        MFNAVIS_OS_CODENAME=codename,
         MFNAVIS_PYTHON=str(interpreter),
     )
     assert result.returncode == 0, result.stderr
     calls = (installation / "calls.log").read_text()
-    if codename == "trixie":
-        wheel_install = calls.index("--index-url https://www.piwheels.org/simple")
-        assert wheel_install < calls.index("requirements-trixie.txt")
-        assert "--only-binary=:all: --no-deps python-libinput==0.3.0a0" in calls
-        assert "requirements-trixie.txt" in calls
-        assert "-m pip uninstall -y RPi.GPIO" in calls
-        assert "sudo apt-get install -y python3-rpi-lgpio" in calls
-        assert "--break-system-packages" not in calls
-    else:
-        assert "--break-system-packages" in calls
-        assert "requirements.txt" in calls
-        assert "pip uninstall" not in calls
-        assert "piwheels" not in calls
+    wheel_install = calls.index("--index-url https://www.piwheels.org/simple")
+    assert wheel_install < calls.index("requirements-trixie.txt")
+    assert "--only-binary=:all: --no-deps python-libinput==0.3.0a0" in calls
+    assert "requirements-trixie.txt" in calls
+    assert "-m pip uninstall -y RPi.GPIO" in calls
+    assert "sudo apt-get install -y python3-rpi-lgpio" in calls
+    assert "--break-system-packages" not in calls
 
 
 def test_libinput_wheel_failure_stops_before_app_dependencies(installation):
@@ -297,11 +290,9 @@ def test_imu_verification_never_imports_gpio_driver(installation, installed, suc
         assert "adafruit-circuitpython-bno08x" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "codename,code_only", [("trixie", False), ("bookworm", False), ("trixie", True)]
-)
+@pytest.mark.parametrize("code_only", [False, True])
 def test_post_update_uses_shared_runtime_or_exits_without_installing(
-    tmp_path, codename, code_only
+    tmp_path, code_only
 ):
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
@@ -351,7 +342,7 @@ sudo() {
             "MFNAVIS_REPO_DIR": str(repo),
             "MFNAVIS_DATA_DIR": str(repo / "data"),
             "MFNAVIS_PYTHON": str(interpreter),
-            "MFNAVIS_OS_CODENAME": codename,
+            "MFNAVIS_OS_CODENAME": "trixie",
             "MFNAVIS_CODE_UPDATE": "1" if code_only else "0",
             "BASH_ENV": str(shell_env),
             "CALLS": str(calls),
@@ -363,9 +354,7 @@ sudo() {
         assert "app-python" not in log and "sudo" not in log
         assert "i2c\n" not in log
     else:
-        assert (
-            "requirements-trixie.txt" if codename == "trixie" else "requirements.txt"
-        ) in log
+        assert "requirements-trixie.txt" in log
         assert "system-python -m pip" not in log
         assert "app-python -\n" in log
         assert "sudo systemctl daemon-reload" in log
