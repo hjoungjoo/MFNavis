@@ -29,7 +29,7 @@ def measure_lens_frame(t3, payload, camera_type) -> dict[str, Any]:
     wide = WIDE_CROP_DEG <= base < 120
     # Keep wide searches bounded. The last attempt never depends on the old lens.
     sides = (full // 2, 2 * full // 3, full) if wide else (full,)
-    result = {"reason": "not_enough_candidates", "candidates": 0}
+    result: dict[str, Any] = {"reason": "not_enough_candidates", "candidates": 0}
     for side in sides:
         points = centres - (offset - side / 2)
         points = points[np.all((points >= 0) & (points < side), axis=1)]

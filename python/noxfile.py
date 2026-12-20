@@ -12,33 +12,27 @@ nox.options.sessions = [
     "ui_tests",
 ]
 
-# Keep the Bookworm CI default; an active Python 3.13 uses the Trixie setup.
-_PYTHON = os.environ.get("NOX_PYTHON") or (
-    "3.13" if sys.version_info[:2] == (3, 13) else "3.11"
-)
-_TRIXIE = _PYTHON == "3.13"
-_DEV_REQUIREMENTS = "requirements_dev-trixie.txt" if _TRIXIE else "requirements_dev.txt"
-_DOC_REQUIREMENTS = (
-    "requirements_docs-trixie.txt" if _TRIXIE else "../docs/source/requirements.txt"
-)
-_VENV_PARAMS = ["--system-site-packages"] if _TRIXIE else []
+_PYTHON = "3.13"
+_DEV_REQUIREMENTS = "requirements_dev-trixie.txt"
+_DOC_REQUIREMENTS = "requirements_docs-trixie.txt"
+_VENV_PARAMS = ["--system-site-packages"]
 
 
 def _install(session: nox.Session, *args: str) -> None:
     if not session.virtualenv.is_sandboxed:
         if sys.prefix == sys.base_prefix:
             session.error("Activate the development venv before using --no-venv")
+        if sys.version_info[:2] != (3, 13):
+            session.error("Use Python 3.13 for Trixie development")
         session.log("Using packages from the active development environment")
         return
     session.install(*args)
 
 
 def _install_development(session: nox.Session) -> None:
-    # Both developer requirement files include their matching runtime file.
     _install(session, "-r", _DEV_REQUIREMENTS)
     if (
         session.virtualenv.is_sandboxed
-        and _TRIXIE
         and os.environ.get("MFNAVIS_DEV_USE_OS_GPIO") == "1"
     ):
         session.run("python", "-m", "pip", "uninstall", "-y", "RPi.GPIO")

@@ -1,0 +1,22 @@
+name: Set up Python 3.13 tests
+description: Install the shared Trixie test stack without the board's arm64 INDI wheels
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.13"
+        cache: pip
+        cache-dependency-path: |
+          python/requirements-trixie.txt
+          python/requirements_dev.txt
+          python/requirements_docs-trixie.txt
+    - name: Install development dependencies
+      shell: bash
+      working-directory: ${{ github.workspace }}/python
+      run: |
+        python -m venv .venv
+        # The old PyPI source imports imp. Use the same pure Python wheel as the Pi installer.
+        .venv/bin/python -m pip install --only-binary=python-libinput \
+          --find-links https://www.piwheels.org/simple/python-libinput/ -r requirements_dev.txt
+        echo "$PWD/.venv/bin" >> "$GITHUB_PATH"

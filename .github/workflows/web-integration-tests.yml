@@ -19,19 +19,8 @@ jobs:
       - name: Install pinned MFDS release
         uses: ./.github/actions/install-mfds
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-
-      - name: Create virtual environment and install dependencies
-        working-directory: python
-        run: |
-          python -m venv .venv
-          source .venv/bin/activate
-          pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -r requirements_dev.txt
+      - name: Prepare Python 3.13 test environment
+        uses: ./.github/actions/setup-test-python
 
       - name: Use webserver log configuration
         working-directory: python

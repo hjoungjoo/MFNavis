@@ -114,7 +114,7 @@ priority.
 
 **Installation and full updates:** normal setup and the full-update path in
 `mfnavis_post_update.sh` share Python dependency installation. Trixie uses the
-runtime `.venv-trixie`; Bookworm uses the selected runtime Python. Both IMU drivers
+runtime `.venv-trixie` for both IMU drivers. The packages
 are verified through package metadata without importing GPIO drivers or requiring
 connected sensors. A shared helper normalizes Pi 5/CM5 I2C1 to 400 kHz and retains
 software I2C3 on earlier Pis. Full updates apply this and the GPIO12 AW9523 reset
@@ -366,10 +366,15 @@ data/runtime directories, then changes to `python/`. Use
 GPIO handling, debugging, and isolated Nox sessions.
 
 The default Nox run includes lint, formatting, type checks, smoke tests, the full
-unit suite, and UI integration tests. Run it before pushing; a selected pytest
-subset does not cover type errors or incompatible test doubles elsewhere.
-GitHub's `Bookworm compatibility (Python 3.11)` job retains compatibility checks
-and exposes each check as a separate step so the actual failure is visible.
+unit suite, and UI integration tests. Run it before pushing. The update tests
+need over 512 MiB of free space for a temporary checkout. On a Pi with a small
+`/tmp`, set `TMPDIR` to a writable directory on the home filesystem.
+GitHub runs type checks, smoke, unit and UI tests on Python 3.13 for pushes to `main` and `release`
+and for pull requests. A second job checks formatting, lint, the documentation
+build and the INDI installer. The application and manual Selenium workflows
+share `requirements_dev.txt`. On the Pi, `requirements_dev-trixie.txt` adds
+the arm64 INDI wheels. Camera, GPIO and mount operation require separate
+board tests. Bookworm and Python 3.11 support has ended.
 
 ### Validation scope
 

@@ -128,8 +128,8 @@ FRAM/config.json에 저장하지 않는다. A0에서는 저장된 `imu_use_magne
 RA/Dec를 계산하고, 별 솔빙이나 사용자 정렬 결과가 생기면 그 좌표를 우선한다.
 
 **설치·전체 업데이트 반영**: 기본 설치와 `mfnavis_post_update.sh`의 전체 업데이트는
-동일한 Python 설치 함수를 사용한다. Trixie는 운영 `.venv-trixie`, Bookworm은
-선택한 운영 Python에 두 IMU 드라이버를 설치하고 패키지 메타데이터로 확인한다.
+동일한 Python 설치 함수를 사용한다. Trixie 운영 환경 `.venv-trixie`에
+두 IMU 드라이버를 설치하고 패키지 메타데이터로 확인한다.
 확인 과정은 GPIO/I2C를 열지 않으므로 센서를 연결하지 않아도 설치할 수 있다.
 Pi 5/CM5의 I2C1 400 kHz와 이전 Pi의 소프트웨어 I2C3 설정도 공통 함수로
 정규화한다. 전체 업데이트는 오래된 마이그레이션이 끝난 뒤 이 설정과 GPIO12
@@ -482,9 +482,9 @@ Nox Python 3.13 선택, 개발용 데이터·runtime 디렉터리도 설정한�
 - Node.js 22.23.2, npm 10.9.8, Graft 0.18.0.
 - ripgrep 14.1.1, ShellCheck 0.10.0.
 
-Bookworm의 `requirements_dev.txt`는 Bookworm 런타임을 포함하므로 이 환경에서는
-`requirements_dev-trixie.txt`를 사용한다. Sphinx와 pytest/mypy도 Python 3.13에
-맞는 버전을 지정했다. pandas 타입 stubs는 실행 버전 2.3.3과 맞췄다.
+`requirements_dev.txt`는 Python 3.13용 공통 개발 의존성을 포함한다.
+보드에서는 이 파일에 arm64 INDI 패키지를 추가하는 `requirements_dev-trixie.txt`를
+사용한다. pandas 타입 stubs는 실행 버전 2.3.3과 맞췄다.
 
 개발 설치 스크립트는 INDI 아카이브의 checksum·OS·SOABI를 먼저 검증하고,
 PyIndi와 커스텀 INDI Web Manager wheel을 가상환경에 설치한다. 전체 tarball과
@@ -509,6 +509,14 @@ nox --no-venv
 
 기본 세션은 lint·format·type_hints·smoke_tests·unit_tests·ui_tests다.
 `--no-venv`는 준비된 개발 가상환경을 재사용하며, 운영 서비스는 재시작하지 않는다.
+업데이트 테스트는 임시 체크아웃에 512MiB 이상의 여유 공간이 필요하다.
+보드의 `/tmp`가 작으면 홈 디스크에 임시 디렉터리를 만들어 검사할 수 있다.
+
+```bash
+mkdir -p "$HOME/.cache/mfnavis-tests"
+TMPDIR="$HOME/.cache/mfnavis-tests" nox --no-venv
+```
+
 아래 명령은 문제를 좁히기 위한 개별 검사다.
 
 ```bash
@@ -544,18 +552,15 @@ Selenium 브라우저 검증에는 저장소 테스트 안내의 별도 Selenium
 
 ### CI 검사 범위
 
-`main` push와 PR에서 Python 3.13의 lint·format·Sphinx 문서 빌드 및
-INDI 아카이브 플랫폼·검증·설치 선택 테스트를 실행한다. 이 검사는 arm64
-wheel이나 Pi 장비 없이 실행할 수 있는 범위다. 전체 앱 회귀는 설치된
-Trixie 개발 환경에서 실행하며, 기존 Python 3.11 CI는 Bookworm 호환성을
-확인한다. 수동 실행하는 Selenium workflow도 기존 Python 3.11 환경이다.
+`main`과 `release` 푸시 및 PR에서 Python 3.13으로 두 작업을 실행한다.
 
-GitHub의 `Bookworm compatibility (Python 3.11)`은 호환성 작업 이름이며,
-그 작업이 실패했다고 Python 3.11 설치가 실패한 것은 아니다. 펼쳐진
-`Type checking`, `Unit tests`, `UI integration tests` 등 실제 실패 단계를
-확인한다. 2026-10-11 실패는 테스트용 마운트 객체의 누락 속성이 원인이었고,
-후속 복귀 오차 변수의 `Optional[float]` 선언 누락도 타입 검사에서 발견해
-수정했다. 검사 생략이나 `continue-on-error`로 실패를 숨기지 않는다.
+- `Trixie Python 3.13 application tests`는 타입 검사, 스모크·단위·UI 통합 테스트를 실행한다.
+- `Trixie Python 3.13 quality and installer checks`는 Ruff, Sphinx 문서 빌드와
+  INDI 아카이브 플랫폼·검증·설치 선택 테스트를 실행한다.
+
+수동 Selenium 테스트도 같은 Python 3.13 개발 의존성을 사용한다. GitHub의
+Ubuntu 실행 환경에서는 장치 전용 INDI wheel을 제외한다. 실제 카메라, GPIO,
+마운트 동작은 Trixie 보드에서 별도로 확인한다. Bookworm과 Python 3.11 지원은 종료했다.
 
 Pi 장비의 테스트 수집에서도 실제 GPIO를 열지 않도록 IMU 하드웨어 드라이버는
 `Imu` 생성 시 불러온다. 순수 상태·오류 처리 함수 import는 GPIO 접근 권한이나

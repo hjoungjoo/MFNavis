@@ -12,7 +12,6 @@ fi
 export PATH="${HOME}/.local/bin:${PATH}"
 source "${_mfnavis_dev_repo}/.venv-dev-trixie/bin/activate"
 export PYTHONPATH="${_mfnavis_dev_repo}/python${PYTHONPATH:+:${PYTHONPATH}}"
-export NOX_PYTHON=3.13
 export PIP_CONFIG_FILE=/dev/null
 export MFNAVIS_PYTHON="${_mfnavis_dev_repo}/.venv-dev-trixie/bin/python"
 if [[ "$(bash -c 'source "$1/mfnavis_paths.sh"; mfnavis_board_profile' dev "${_mfnavis_dev_repo}")" == pi5_class ]]; then

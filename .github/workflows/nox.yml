@@ -11,21 +11,13 @@ on:
       - release
   pull_request:
 jobs:
-  nox:
-    name: Bookworm compatibility (Python ${{ matrix.python-version }})
+  trixie-tests:
+    name: Trixie Python 3.13 application tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # Retain the full Bookworm compatibility suite. Trixie checks run below;
-        # its hardware runtime requires the arm64 INDI archive and OS packages.
-        python-version: ["3.11"]
     defaults:
       run:
         working-directory: ./python
-    env:
-      NOX_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -38,40 +30,16 @@ jobs:
         run: python3 ../scripts/check_cedar_free.py --repo ..
       - name: Verify installed MFDS package
         run: bash ../scripts/setup_mfds.sh
-      - uses: actions/setup-python@v6
-        with:
-          # Do not rely on the runner's preinstalled Python: its version can
-          # change independently of this workflow.
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: |
-            python/requirements.txt
-            python/requirements_dev.txt
-      - name: Install pinned Nox
-        run: python -m pip install --disable-pip-version-check nox==2024.4.15
-      - name: Lint and formatting
-        # Keep the interpreter-specific environment directory explicit so a
-        # runner image update cannot reuse an incompatible virtual environment.
-        run: >-
-          python -m nox --error-on-missing-interpreters
-          --envdir .nox-${{ matrix.python-version }}
-          -s lint format
+      - name: Prepare Python 3.13 test environment
+        uses: ./.github/actions/setup-test-python
       - name: Type checking
-        run: >-
-          python -m nox --error-on-missing-interpreters
-          --envdir .nox-${{ matrix.python-version }} -s type_hints
+        run: .venv/bin/python -m nox --no-venv -s type_hints
       - name: Smoke tests
-        run: >-
-          python -m nox --error-on-missing-interpreters
-          --envdir .nox-${{ matrix.python-version }} -s smoke_tests
+        run: .venv/bin/python -m nox --no-venv -s smoke_tests
       - name: Unit tests
-        run: >-
-          python -m nox --error-on-missing-interpreters
-          --envdir .nox-${{ matrix.python-version }} -s unit_tests
+        run: .venv/bin/python -m nox --no-venv -s unit_tests
       - name: UI integration tests
-        run: >-
-          python -m nox --error-on-missing-interpreters
-          --envdir .nox-${{ matrix.python-version }} -s ui_tests
+        run: .venv/bin/python -m nox --no-venv -s ui_tests
 
   trixie-checks:
     name: Trixie Python 3.13 quality and installer checks
@@ -98,8 +66,6 @@ jobs:
       - name: Install pinned check tools
         run: python -m pip install --disable-pip-version-check nox==2024.4.15 pytest==8.4.2
       - name: Check code and build Trixie documentation
-        env:
-          NOX_PYTHON: "3.13"
         run: >-
           python -m nox --error-on-missing-interpreters
           --envdir .nox-3.13 -s lint format docs

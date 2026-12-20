@@ -1,15 +1,12 @@
-# dev requirements
-# Keep a standalone developer install runnable as well as testable.  Nox also
-# installs this file after the runtime requirements; pip safely de-duplicates
-# the entries in that case.
--r requirements.txt
+# Python 3.13 development and CI dependencies shared with Raspberry Pi OS Trixie.
+-r requirements-trixie.txt
 
 luma.emulator==1.5.0
 PyHotKey==1.5.2
 ruff==0.4.8
 nox==2024.4.15
-mypy==1.10.0
-pytest==8.2.2
+mypy==1.15.0
+pytest==8.4.2
 pygame==2.6.1
 pre-commit==3.7.1
 Babel==2.16.0
@@ -22,13 +19,12 @@ types-requests==2.28.2
 types-pyserial
 types-aiofiles
 types-tqdm==4.65.0
-pandas-stubs
+pandas-stubs==2.3.3.260113
 types-waitress
-# Test-only: drift guard for the .pifinder JSON Schema (test_pifinder_schema.py)
 jsonschema==4.23.0
-# Sphinx toolchain for building the user manual locally (`nox -s docs`).
-# Pulled in by reference rather than re-pinned here so there is one source of
-# truth with the Read the Docs build, which installs the same file.
--r ../docs/source/requirements.txt
-# Pin to avoid pyobjc 12.0 which has macOS 15 build issues
+wheel==0.46.1
+packaging==25.0
+debugpy==1.8.16
+-r requirements_docs-trixie.txt
+# Keep the macOS development pin for PyObjC 12 build compatibility.
 pyobjc-framework-Quartz==11.1; sys_platform == "darwin"
