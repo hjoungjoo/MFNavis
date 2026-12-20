@@ -202,3 +202,20 @@ def test_close_cleans_up_without_any_frame():
     worker.close()
     worker.close()
     assert calls == [1]
+
+
+def test_drain_timeout_does_not_transfer_active_processor():
+    release = threading.Event()
+    seen = []
+
+    def process(frame):
+        seen.append(frame)
+        release.wait(2)
+
+    with LatestFrameWorker(process) as worker:
+        worker.exchange(1)
+        worker.exchange(2)
+        assert not worker.drain(timeout=0)
+        release.set()
+        assert worker.drain(timeout=1)
+    assert seen == [1]

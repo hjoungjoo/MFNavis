@@ -29,9 +29,16 @@ class SolverSchedulingPolicy:
         self.execution = "sync"
         self.reason = reason
 
-    def choose(self, *, raw_solved: bool, forced_sync: bool = False) -> str:
+    def choose(
+        self, *, raw_solved: bool, forced_sync: bool = False, roi_solved: bool = False
+    ) -> str:
         if forced_sync:
             self.reset("alignment_or_calibration")
+            return self.execution
+        if roi_solved and self.mode == "auto":
+            self.raw_success_streak = 0
+            self.execution = "async"
+            self.reason = "roi_with_mfds"
             return self.execution
         if not raw_solved:
             self.reset("raw_failed_same_frame_recovery")

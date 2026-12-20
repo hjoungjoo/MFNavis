@@ -157,6 +157,7 @@ class SolveContinuityGate:
         *,
         stationary: bool = False,
         prefer_preprocessed: bool = False,
+        field_mode: str = "unknown",
     ) -> SolveAcceptanceDecision:
         coords = self._coordinates(solution)
         if coords is None or not math.isfinite(timestamp):
@@ -184,9 +185,10 @@ class SolveContinuityGate:
                     and (self._trusted_path or "").startswith("preprocessed_")
                     and not solve_path.startswith("preprocessed_")
                 )
-                within_stationary_allowance = (
-                    not stationary
-                    or separation <= self._stationary_allowance(timestamp)
+                # The allowed sidereal travel is directional. A long outage
+                # must not buy an equally large error in any direction.
+                within_stationary_allowance = not stationary or self._consistent(
+                    self._trusted, self._trusted_time, coords, timestamp, field_mode
                 )
                 if within_stationary_allowance and not raw_fallback_transition:
                     self._accept(coords, solve_path, timestamp)
@@ -197,6 +199,7 @@ class SolveContinuityGate:
                     solve_path,
                     timestamp,
                     kind="stationary",
+                    field_mode=field_mode,
                 )
                 if confirmed is not None:
                     return confirmed
@@ -216,6 +219,7 @@ class SolveContinuityGate:
                 solve_path,
                 timestamp,
                 kind="stationary",
+                field_mode=field_mode,
             )
             if confirmed is not None:
                 return confirmed
@@ -241,20 +245,25 @@ class SolveContinuityGate:
         )
         return SolveAcceptanceDecision(False, reason, separation)
 
-    def _stationary_allowance(self, timestamp: float) -> float:
-        if self._trusted_time is None:
-            return self.stationary_base_allowance_deg
-        age = max(0.0, float(timestamp) - self._trusted_time)
-        return self.stationary_base_allowance_deg + (
-            SIDEREAL_RATE_DEG_PER_SECOND * STATIONARY_RATE_MARGIN * age
-        )
-
-    def _pending_agreement(self, timestamp: float, kind: str) -> float:
-        if kind != "stationary" or self._pending is None:
-            return self.confirm_agreement_deg
-        age = max(0.0, float(timestamp) - self._pending[2])
-        return self.stationary_base_allowance_deg + (
-            SIDEREAL_RATE_DEG_PER_SECOND * STATIONARY_RATE_MARGIN * age
+    def _consistent(self, previous, stamp, coords, timestamp, field_mode):
+        if stamp is None or timestamp <= stamp:
+            return False
+        elapsed = timestamp - stamp
+        if field_mode not in {"fixed", "tracking"}:
+            # A missing readback does not establish either type of movement.
+            return angular_separation_deg(*previous, *coords) <= (
+                self.stationary_base_allowance_deg
+                + SIDEREAL_RATE_DEG_PER_SECOND * STATIONARY_RATE_MARGIN * elapsed
+            )
+        if elapsed > 2 * self.confirm_max_age_s:
+            return False
+        ra, dec = previous
+        if field_mode == "fixed":
+            ra = (ra + elapsed * SIDEREAL_RATE_DEG_PER_SECOND) % 360
+        # Once the mode is known, use one arcminute of residual scatter
+        # after predicting the sky rotation, not a growing radial allowance.
+        return angular_separation_deg(ra, dec, *coords) <= min(
+            self.stationary_base_allowance_deg, 1.0 / 60.0
         )
 
     def _confirm_pending(
@@ -264,16 +273,21 @@ class SolveContinuityGate:
         timestamp: float,
         *,
         kind: str,
+        field_mode: str = "unknown",
     ) -> SolveAcceptanceDecision | None:
         if self._pending is None or self._pending_kind != kind:
             return None
         pending_ra, pending_dec, pending_time = self._pending
         age = float(timestamp) - pending_time
         agreement = angular_separation_deg(*coords, pending_ra, pending_dec)
-        if (
-            0.0 <= age <= self.confirm_max_age_s
-            and agreement <= self._pending_agreement(timestamp, kind)
-        ):
+        consistent = (
+            self._consistent(
+                (pending_ra, pending_dec), pending_time, coords, timestamp, field_mode
+            )
+            if kind == "stationary"
+            else agreement <= self.confirm_agreement_deg
+        )
+        if 0.0 < age <= self.confirm_max_age_s and consistent:
             self._accept(coords, solve_path, timestamp)
             reason = (
                 "confirmed_stationary_change"

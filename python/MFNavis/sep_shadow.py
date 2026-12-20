@@ -30,6 +30,7 @@ saved.
 
 import csv
 import logging
+import math
 import os
 import time
 from dataclasses import dataclass, replace
@@ -57,6 +58,7 @@ from PiFinder.mf_wide_distortion import (
     undistort_global_centroids,
 )
 from PiFinder.sep_detect import SepDetection
+from PiFinder.solver_epoch import anchor_solution
 from PiFinder.solve_acceptance import solution_quality_decision
 from PiFinder.sqm.camera_profiles import get_camera_profile
 
@@ -146,6 +148,8 @@ class PreprocessedRun:
     frame_hw: tuple[int, int]
     frame_id: Optional[int]
     context_frame: Optional[np.ndarray] = None
+    exposure_times: tuple[float, ...] = ()
+    field_mode: str = "unknown"
 
 
 def _preprocess_backend_options(cfg) -> dict[str, str]:
@@ -217,6 +221,7 @@ class SepShadowRunner:
         # Test branch contract: scale calculations remain parallel even when
         # RAW failure/alignment requires waiting for this frame's result.
         self.preprocess_scale_workers = max(2, min(4, int(preprocess_scale_workers)))
+        self._exposure_times: tuple[float, ...] = ()
         self._star_only = MFStarOnlyAccumulator(
             MFStarOnlyConfig(
                 parallel_scale_workers=self.preprocess_scale_workers,
@@ -450,10 +455,23 @@ class SepShadowRunner:
             logger.exception("SEP shadow detect failed")
             return None
 
+    def swap_preprocessor(self, other):
+        """Transfer the warm MFDS window between idle foreground and clone runners."""
+        for attr in (
+            "_star_only",
+            "_exposure_times",
+            "_preprocess_status",
+            "_last_preprocess_backends",
+        ):
+            mine = getattr(self, attr)
+            setattr(self, attr, getattr(other, attr))
+            setattr(other, attr, mine)
+
     def reset_preprocessor(self, reason: str = "reset") -> None:
         """Discard temporal evidence after motion or when the UI switch is off."""
 
         self._star_only.reset()
+        self._exposure_times = ()
         self._preprocess_status = {
             "state": reason,
             "frame_count": 0,
@@ -500,6 +518,8 @@ class SepShadowRunner:
         *,
         fingerprint,
         frame_id: Optional[int] = None,
+        exposure_end: Optional[float] = None,
+        field_mode: str = "unknown",
     ) -> Optional[PreprocessedRun]:
         """Build a star-only frame and detect stars in unchanged RAW coordinates.
 
@@ -510,13 +530,22 @@ class SepShadowRunner:
 
         try:
             arr = np.asarray(frame)
+            stamp = float(exposure_end or 0)
+            if self._exposure_times and not 0 < stamp - self._exposure_times[-1] <= 15:
+                self.reset_preprocessor("exposure_gap")
             result = self._star_only.add(
                 arr,
                 saturation_level=float(
                     self.saturation_level or np.iinfo(arr.dtype).max
                 ),
-                fingerprint=fingerprint,
+                fingerprint=(fingerprint, field_mode),
             )
+            # Count only actual additions, including warm-up and failed detection.
+            count = result.diagnostics.frame_count
+            if math.isfinite(stamp) and stamp > 0:
+                self._exposure_times = (*self._exposure_times, stamp)[-count:]
+            else:
+                self._exposure_times = ()
             self._preprocess_status = {
                 "state": ("warming" if result.diagnostics.frame_count < 2 else "ready"),
                 "frame_count": result.diagnostics.frame_count,
@@ -554,9 +583,14 @@ class SepShadowRunner:
                 frame_hw=(int(arr.shape[0]), int(arr.shape[1])),
                 frame_id=frame_id,
                 context_frame=arr,
+                exposure_times=self._exposure_times
+                if len(self._exposure_times) == count
+                else (),
+                field_mode=field_mode,
             )
         except Exception as exc:
             logger.exception("Star-only solver preprocessing failed")
+            self._exposure_times = ()
             self._star_only.reset()
             self._preprocess_status = {
                 "state": "error",
@@ -669,8 +703,9 @@ class SepShadowRunner:
             cents, canvas = sfm.rotate_centroids(
                 source, run.frame_hw, self.rotation_deg
             )
+            target_512 = shared_state.target_pixel()
             target_pixel = sfm.map_target_pixel_to_frame(
-                shared_state.target_pixel(), canvas, self.crop_width_px
+                target_512, canvas, self.crop_width_px
             )
             fov = sfm.fov_estimate_deg(
                 canvas[1],
@@ -722,6 +757,15 @@ class SepShadowRunner:
                 )
                 solution["y_target"], solution["x_target"] = ty, tx
             solution["_alignment_frame"] = (*canvas, self.crop_width_px)
+            if isinstance(run, PreprocessedRun) and run.exposure_times:
+                solution = anchor_solution(
+                    solution,
+                    run,
+                    self.rotation_deg,
+                    self.distortion_coefficients,
+                    target_pixel=target_512,
+                    target_sky_coord=target_sky_coord,
+                )
             self._attach_matched_overlay(solution)
             return solution
         except Exception:
@@ -786,6 +830,22 @@ class SepShadowRunner:
             overlay["matched"] = unrot.tolist()
         except Exception:
             logger.exception("SEP matched-overlay attach failed")
+
+    def use_roi_overlay(self, frame_id, frame_hw, solution):
+        """Keep background MFDS positions out of the current RAW overlay."""
+        self._last_overlay = {
+            "frame_id": frame_id,
+            "frame_hw": list(frame_hw),
+            "timestamp": time.time(),
+            "detector_backend": "roi",
+            "centroids": [],
+            "solver_centroids": solution["Matches"],
+            "masked": 0,
+            "saturated": 0,
+            "sigma": self.sigma,
+        }
+        self._attach_matched_overlay(solution)
+        self._last_overlay["centroids"] = self._last_overlay.get("matched", [])
 
     def attach_canvas_matched(self, matched_centroids) -> None:
         """Overlay hook for the full-frame cedar primary path.

@@ -12,7 +12,7 @@ off the synchronous path.
 
 from __future__ import annotations
 
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 import threading
 import time
@@ -177,6 +177,20 @@ class LatestFrameWorker(Generic[InputT, OutputT]):
             self._pending = None
             self._skipped += 1
             return True
+
+    def drain(self, timeout: float) -> bool:
+        """Discard pending work and wait a bounded time for exclusive processor access.
+
+        Called by the sole submitting thread before retiring this worker.
+        On timeout the processor still belongs to the worker until close.
+        """
+        self.clear_pending()
+        with self._lock:
+            future = self._future
+        if future is None:
+            return True
+        done, _ = wait([future], timeout=timeout)
+        return bool(done)
 
     def close(self, *, wait: bool = True) -> None:
         """Release frames and clean up on the worker after any active task.

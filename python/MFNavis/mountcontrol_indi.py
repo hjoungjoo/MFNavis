@@ -756,6 +756,7 @@ class MountControlIndi(
         ] = None
         self._guide_rearm_intervals: deque[float] = deque(maxlen=5)
         self._guide_rearm_last_observation = 0.0
+        self._guide_rearm_recovering = False
         self._guide_mount_type = "Alt/Az"
         self._guide_correction_next_at = 0.0
         self._guide_correction_observation: dict[str, Any] = {}
@@ -4181,6 +4182,7 @@ class MountControlIndi(
             self._guide_rearm_candidate = None
             self._guide_rearm_intervals.clear()
             self._guide_rearm_last_observation = 0.0
+            self._guide_rearm_recovering = False
             self._guide_holdover.reset()
             self._guide_continue_on_solve_loss = False
             for controller in self._guide_pid.values():
@@ -4222,6 +4224,7 @@ class MountControlIndi(
         self._guide_rearm_candidate = None
         self._guide_rearm_intervals.clear()
         self._guide_rearm_last_observation = 0.0
+        self._guide_rearm_recovering = False
         if target_changed or reset_convergence or not self._guide_correction_enabled:
             self._guide_holdover.reset()
         self._guide_continue_on_solve_loss = continue_on_solve_loss
@@ -4272,23 +4275,26 @@ class MountControlIndi(
         """Separate a persistent offset from transient tracking scatter.
 
         Only re-entry after centering is gated. Initial approach, active
-        correction and a departure beyond twice the accuracy stay immediate.
+        correction and large departures during continuous solves stay immediate.
         Use distinct exposure times, never repeated reads or wall-clock waits.
         """
         # Learn cadence from accepted observations, not fixed camera settings.
         # Judge this gap using earlier intervals so one missing frame cannot
         # grant itself a longer confirmation window. Long gaps reset evidence.
         max_gap = min(
-            6.0,
+            GUIDE_CORRECTION_MAX_SOLVE_AGE_SECONDS,
             max(2.0, 2 * median(self._guide_rearm_intervals))
             if self._guide_rearm_intervals
             else 2.0,
         )
         if self._guide_rearm_last_observation:
             gap = solve_time - self._guide_rearm_last_observation
-            if 0 < gap <= 6.0:
+            if 0 < gap <= GUIDE_CORRECTION_MAX_SOLVE_AGE_SECONDS:
                 self._guide_rearm_intervals.append(gap)
             else:
+                # A rebuilt optical window can temporarily report a large
+                # residual. Require another exposure before restarting pulses.
+                self._guide_rearm_recovering = True
                 self._guide_rearm_intervals.clear()
                 self._guide_rearm_candidate = None
         self._guide_rearm_last_observation = solve_time
@@ -4297,10 +4303,13 @@ class MountControlIndi(
             not self._guide_continue_on_solve_loss
             or self._guide_centering_active
             or error <= accuracy
-            or error > 2 * accuracy
+            or (error > 2 * accuracy and not self._guide_rearm_recovering)
         ):
             self._guide_rearm_candidate = None
+            self._guide_rearm_recovering = False
             return True
+        if self._guide_rearm_recovering:
+            max_gap = GUIDE_CORRECTION_MAX_SOLVE_AGE_SECONDS
         # Once centered, do not chase persistent offsets inside the accepted
         # accuracy. Outside it, require a sustained direction before re-entry.
         small_bias = False
@@ -4323,6 +4332,7 @@ class MountControlIndi(
                     and count + 1 >= required_samples
                 ):
                     self._guide_rearm_candidate = None
+                    self._guide_rearm_recovering = False
                     self._guide_centering_active = True
                     return True
                 self._guide_rearm_candidate = (

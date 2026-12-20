@@ -5882,3 +5882,24 @@ def test_large_residual_renews_near_pulse_end_without_camera_rate_spam(monkeypat
     mount._check_guide_correction()
     assert len(mount.client.numbers) == 2
     assert mount._guide_pulse_until == pytest.approx(1011.1)
+
+
+def test_slow_solver_can_confirm_persistent_drift(monkeypatch):
+    mount, _, observe = _wind_tracking_mount(monkeypatch)
+    observe(0.2, 7)
+    observe(1.3, 7)
+    assert not mount.client.numbers
+    observe(1.4, 7)
+    assert mount.client.numbers
+
+
+def test_first_large_post_outage_offset_requires_consistent_direction(monkeypatch):
+    mount, _, observe = _wind_tracking_mount(monkeypatch)
+    observe(3, 19)
+    assert not mount.client.numbers
+    mount._check_guide_correction()
+    assert not mount.client.numbers
+    observe(-3, 7)
+    assert not mount.client.numbers
+    observe(-2.5, 7)
+    assert mount.client.numbers
