@@ -38,7 +38,7 @@ print_policy() {
         printf '%s ALL=(root) NOPASSWD: %s/switch-%s.sh ""\n' \
             "${MFNAVIS_USER}" "${REPO_DIR}" "${mode}"
     done
-    # Argument regexes require sudo >= 1.9.10 (Bookworm and Trixie).
+    # Argument regexes require sudo >= 1.9.10 (Trixie).
     printf '%s ALL=(root) NOPASSWD: /usr/bin/hostnamectl ^set-hostname [a-zA-Z0-9][a-zA-Z0-9.-]*$\n' "${MFNAVIS_USER}"
     printf '%s ALL=(root) NOPASSWD: /usr/sbin/shutdown -r now\n' "${MFNAVIS_USER}"
     printf '%s ALL=(root) NOPASSWD: /usr/sbin/shutdown now\n' "${MFNAVIS_USER}"
