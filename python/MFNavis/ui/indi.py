@@ -597,6 +597,9 @@ class UIIndiGuide(UIIndiBase):
 
 
 class UIIndiMultiPointAlign(UIIndiGuide):
+    image_output = True
+    needs_camera = True
+
     __title__ = "MULTI ALIGN"
     _STAGE_POINTS = "points"
     _STAGE_MODE = "mode"

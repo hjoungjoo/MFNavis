@@ -109,16 +109,40 @@ def integrator(
         applied_target_pixel = None
 
         was_replaying = False
+        power_epoch = None
+        recording = False
+
+        def publish_estimate():
+            if power_epoch is None or telemetry.replaying:
+                shared_state.set_solution(copy.deepcopy(estimate))
+            else:
+                shared_state.set_observed_solution(copy.deepcopy(estimate), power_epoch)
+
         telemetry = TelemetryManager(
             cfg, shared_state, console_queue, camera_command_queue
         )
 
         while True:
-            state_utils.sleep_for_framerate(shared_state)
+            idle, epoch = state_utils.observation_cycle(shared_state)
             field_capture.poll()
             capture_published_ns = None
 
             telemetry.poll_commands(command_queue)
+            if epoch is not None:
+                busy = telemetry.replaying or telemetry.recording
+                if recording != busy:
+                    shared_state.power_event("telemetry", busy)
+                    recording = busy
+                if power_epoch != epoch:
+                    power_epoch = epoch
+                    if epoch:
+                        estimate = PointingEstimate()
+                        idr.reset()
+                        applied_target_pixel = None
+                        last_published_time = last_published_imu_time = 0.0
+                if idle and not telemetry.replaying:
+                    _drain_queue(solver_queue)
+                    continue
 
             pointing_updated = False
 
@@ -151,7 +175,11 @@ def integrator(
                     last_published_imu_time = 0.0
                     logger.info("Replay ended, integrator state reset")
                 try:
-                    solve_result = solver_queue.get(block=False)
+                    item = solver_queue.get(block=False)
+                    if power_epoch is None:
+                        solve_result = item
+                    elif isinstance(item, tuple) and item[0] == power_epoch:
+                        solve_result = item[1]
                 except queue.Empty:
                     pass
 
@@ -173,7 +201,7 @@ def integrator(
                 # cells are preserved, so once anchored this keeps solve_state
                 # True and the last pointing visible; the IMU advance below
                 # progresses it when motion exceeds the deadband.
-                shared_state.set_solution(copy.deepcopy(estimate))
+                publish_estimate()
                 capture_published_ns = time.monotonic_ns()
 
             if not telemetry.replaying and hasattr(shared_state, "smooth_tracking"):
@@ -257,7 +285,7 @@ def integrator(
                     shared_state.datetime(),
                 )
 
-                shared_state.set_solution(copy.deepcopy(estimate))
+                publish_estimate()
                 capture_published_ns = time.monotonic_ns()
                 last_published_time = estimate.estimate_time
                 last_published_imu_time = imu_observed_time

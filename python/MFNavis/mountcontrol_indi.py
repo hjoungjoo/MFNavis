@@ -1172,6 +1172,21 @@ class MountControlIndi(
             payload = self._status_fields(state, **extra)
             self._last_controller_status = dict(state=state, message=message, **payload)
             _write_status(**self._last_controller_status)
+        from PiFinder.power import notify
+
+        motion = payload.get("mount_motion_type")
+        mode = (
+            "manual"
+            if motion == "manual"
+            else "slew"
+            if motion in ("goto", "align_goto", "goto_refine_settle", "backlash_auto")
+            else "tracking"
+            if payload.get("guide_correction_enabled")
+            else ""
+        )
+        if mode != getattr(self, "_power_motion", None):
+            notify(getattr(self, "shared_state", None), "motion", mode)
+            self._power_motion = mode
 
     def refresh_alignment_limits(
         self, client_generation: int, values: Optional[dict[str, Any]] = None

@@ -350,11 +350,18 @@ At confirmation, press `□` to start collection; press `□` again after comple
 |---|---|---|
 | Key Bright | −4–3 | Keypad lighting. For LCD brightness, hold □ and press + / − |
 | Sleep Time | Off, 10s, 20s, 30s, 1m, 2m | Idle time before sleep |
+| Screen Off (A0) | Off, 30s, 1m, 5m (default), 10m, 30m | Time from dimming until the OLED turns off |
 | Menu Anim | Off, Fast, Medium, Slow | Menu transition speed |
 | Scroll Speed | Off, Fast, Medium, Slow | Scrolling speed for long text |
 | Search Input | Multi-Tap, T9 | Text-entry method for name search |
 | Az Arrows | Default, Reverse | Azimuth arrow direction in movement guidance |
 | Language | English, German, French, Spanish, Korean, Chinese | LCD UI language; select English for English |
+
+**Two-stage sleep on MFNavis_A0** helps reduce OLED burn-in. By default, the display and keypad LEDs dim after one minute of inactivity. Five minutes later, the OLED turns off. The keypad LEDs stay dimly lit to show the unit is still running. For example, if your last input was at 21:00, the panel dims at 21:01 and turns off at 21:06.
+
+Set the delay after dimming in Settings → User Pref... → **Screen Off**. Select Off to keep the display dim. Setting Sleep Time to Off disables both stages. Press a key once to wake the display, then press again to operate it. Mount Stop works on the first press.
+
+During a GoTo slew the display stays bright. Fine tracking, remote connections, regular polling and LiveCam keep observations active even with the display off. After Stop, an open remote connection keeps observations active. When fully idle, capture, plate solving and coordinate integration pause at the first stage.
 
 ### 8.2 Chart...: chart display
 

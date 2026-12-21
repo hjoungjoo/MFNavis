@@ -174,6 +174,15 @@ class WS2812Keypad:
         )
         self._render()
 
+    @property
+    def button_level(self) -> int | None:
+        """Red channel of a regular button in the last frame sent to the strip."""
+        return self._frame[1] if self._frame is not None else None
+
+    def set_power_mode(self, screen):
+        self._screen = screen
+        self._render()
+
     def set_numeric_mode(self, enabled: bool):
         if self._pin is None or self._numeric_mode == enabled:
             return
@@ -206,7 +215,10 @@ class WS2812Keypad:
         mode_red = (self.MODE_LED - 1) * 3 + 1
         status_red = (self.STATUS_LED - 1) * 3 + 1
         frame[mode_red] = self._level if self._numeric_mode else 0
-        frame[status_red] = self.STATUS_LEVEL if self._status_on else 0
+        status_level = self.STATUS_LEVEL
+        if getattr(self, "_screen", "on") in ("dim", "off"):
+            status_level //= 4
+        frame[status_red] = status_level if self._status_on else 0
         if frame != self._frame:
             self._write(self._pin, frame)
             # Let the chain latch before another frame or GPIO release.

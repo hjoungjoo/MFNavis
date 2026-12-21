@@ -135,6 +135,9 @@ def align_on_radec(
 
 
 class UIAlign(UIModule):
+    image_output = True
+    needs_camera = True
+
     # NOTE: This is very similar to UIChart.update. Can we encapsulate the common parts?
     __title__ = "ALIGN"
     __help_name__ = "align"

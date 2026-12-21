@@ -2035,6 +2035,10 @@ msgstr "키 밝기"
 msgid "Sleep Time"
 msgstr "절전 시간"
 
+#: PiFinder/ui/text_menu.py:38
+msgid "Screen Off"
+msgstr "화면 끄기"
+
 #: PiFinder/ui/menu_structure.py:668 PiFinder/ui/menu_structure.py:700
 #: PiFinder/ui/menu_structure.py:724 PiFinder/ui/menu_structure.py:847
 #: PiFinder/ui/menu_structure.py:871 PiFinder/ui/menu_structure.py:895

@@ -65,6 +65,8 @@ class GuideKeyMixin:
     INDI guide movement when mount control is enabled.
     """
 
+    zero_is_stop = True
+
     if TYPE_CHECKING:
         # Provided by the host class (UIModule); declared for the type
         # checker only.

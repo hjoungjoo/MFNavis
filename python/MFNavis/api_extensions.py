@@ -202,6 +202,10 @@ def register_api_routes(app, server_instance, require_auth=True):
         def wrapper(*args, **kwargs):
             if not _check_auth():
                 return _json_response({"error": "Unauthorized"}, 401)
+            if not session.get("authenticated"):
+                from PiFinder.power import notify
+
+                notify(getattr(server_instance, "shared_state", None), "remote")
             return func(*args, **kwargs)
 
         return wrapper
@@ -290,6 +294,7 @@ def register_api_routes(app, server_instance, require_auth=True):
 
             data = {
                 "power_state": ss.power_state(),
+                "power": getattr(ss, "power_status", lambda: None)(),
                 "solve_state": ss.solve_state(),
                 "camera_type": ss.camera_type(),
                 "location": loc.to_dict() if loc else None,

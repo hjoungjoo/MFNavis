@@ -44,6 +44,7 @@ from PiFinder.optics import OpticalTrainResolver, build_optical_train
 from PiFinder.latest_frame_worker import LatestFrameWorker
 from PiFinder.preprocess_bias import PreprocessBiasTracker
 from PiFinder.solver_scheduling import SolverSchedulingPolicy
+from PiFinder.solver_cadence import SolverCadence
 from PiFinder.solver_roi import FieldTracker, MAX_BACKGROUND_SECONDS, ROI_PATH
 from PiFinder.solver_motion import (
     SolverMotionGate,
@@ -140,12 +141,13 @@ def _mount_status_reports_motion(status: object, *, now: float | None = None) ->
 
 
 def _mount_snapshot() -> dict:
-    """Read the mount status from tmpfs without coupling solver processes."""
+    return _runtime_snapshot("mount_control_status.json")
 
+
+def _runtime_snapshot(filename: str) -> dict:
+    """Read an atomic status snapshot, falling back to unrestricted solving."""
     try:
-        with (utils.runtime_dir / "mount_control_status.json").open(
-            "r", encoding="utf-8"
-        ) as status_file:
+        with (utils.runtime_dir / filename).open("r", encoding="utf-8") as status_file:
             status = json.load(status_file)
             return status if isinstance(status, dict) else {}
     except (OSError, ValueError, TypeError):
@@ -1421,6 +1423,19 @@ def solver(
     align_dec = 0
     last_solve_attempt: float = 0.0
     focus_paused = False
+    power_epoch = None
+    cadence = SolverCadence()
+    last_inspected = 0.0
+
+    def publish_solve(result):
+        # Carry the capture generation through the asynchronous queue. A solve
+        # finishing after a stop/wake cycle must not re-anchor the integrator.
+        solver_queue.put(result if power_epoch is None else (power_epoch, result))
+        if isinstance(result, SuccessfulSolve):
+            cadence.observe(result, time.monotonic(), time.time())
+        else:
+            cadence.reset("failed")
+
     last_solve_success = None  # exposure_end of most recent successful solve
     solve_continuity = SolveContinuityGate()
     solve_motion = SolverMotionGate()
@@ -1630,12 +1645,21 @@ def solver(
                             command,
                         )
 
-                state_utils.sleep_for_framerate(shared_state)
+                idle, epoch = state_utils.observation_cycle(shared_state)
+                generation_changed = epoch != power_epoch
+                power_epoch = epoch
+                if generation_changed:
+                    cadence.reset()
+                    previous_field = None
+                    last_solve_success = None
+                    solve_continuity = SolveContinuityGate()
+                    solve_motion = SolverMotionGate()
                 field_capture.poll()
 
                 focus_getter = getattr(shared_state, "focus_active", lambda: False)
-                if focus_getter() is True:
+                if idle or (generation_changed and epoch) or focus_getter() is True:
                     if not focus_paused:
+                        cadence.reset()
                         roi_tracker.reset("focus")
                         if async_preprocess_worker is not None:
                             async_preprocess_worker.close(wait=False)
@@ -1657,7 +1681,7 @@ def solver(
                                 "frame_count": 0,
                             }
                         )
-                        logger.info("Solver paused for Focus")
+                        logger.info("Solver paused for Focus or idle")
                     focus_paused = True
                     time.sleep(0.2)
                     continue
@@ -1677,9 +1701,16 @@ def solver(
                     if callable(solver_frame_getter):
                         solver_frame_entry, solver_raw_entry = (
                             _read_matching_solver_inputs(
-                                shared_state, newer_than=last_solve_attempt
+                                shared_state,
+                                newer_than=max(last_solve_attempt, last_inspected),
                             )
                         )
+                    if power_epoch is not None and (
+                        solver_frame_entry is None
+                        or solver_frame_entry["metadata"].get("power_epoch")
+                        != power_epoch
+                    ):
+                        continue
                     if solver_frame_entry is not None:
                         last_image_metadata = solver_frame_entry["metadata"]
                     else:
@@ -1750,10 +1781,8 @@ def solver(
                         img = img.convert(mode="L")
                         np_image = np.asarray(img, dtype=np.uint8)
 
-                    capture_token = field_capture.begin(last_image_metadata)
                     capture_candidate = None
                     capture_continuity = None
-                    capture_stages = [] if capture_token is not None else None
                     capture_counts = {}
                     preprocess_ms = 0.0
                     preprocess_context = None
@@ -1762,14 +1791,10 @@ def solver(
                     completed_preprocess = None
                     preprocessed_run = None
 
-                    # Mark that we're attempting a solve - use image exposure_end timestamp.
-                    # This is more accurate than wall clock and ties the attempt to the
-                    # actual image so the integrator can dedupe.
-                    last_solve_attempt = last_image_metadata["exposure_end"]
-
                     solver_preprocess_enabled = _solver_preprocess_enabled(shared_state)
                     target_pixel_key = tuple(shared_state.target_pixel())
                     if target_pixel_key != preprocess_target_pixel:
+                        cadence.reset()
                         roi_tracker.reset("target_pixel")
                         preprocess_target_pixel = target_pixel_key
                         async_preprocess_generation += 1
@@ -1784,6 +1809,7 @@ def solver(
                     mode = mount_key[0]
                     field = (mount_key, last_image_metadata.get("capture_epoch"))
                     if previous_field is not None and previous_field != field:
+                        cadence.reset()
                         roi_tracker.reset("field_changed")
                         solve_motion = SolverMotionGate()
                         solve_continuity = SolveContinuityGate()
@@ -1802,6 +1828,46 @@ def solver(
                         mount_moving=_mount_status_reports_motion(mount),
                         tracking=mode == "tracking",
                     )
+                    # Only gate the start of a new optical solve. Camera/SQM,
+                    # command polling and motion detection continue per frame.
+                    if power_epoch is not None:
+                        activity = shared_state.power_status() or {}
+                        guide = (
+                            _runtime_snapshot("indi_goto_guide_status.json")
+                            if activity.get("guide") == "tracking"
+                            else {}
+                        )
+                        priority = bool(
+                            frame_moving
+                            or align_ra
+                            or align_dec
+                            or lens_measurement.active
+                            or distortion_calibration_session is not None
+                            or field_capture.request
+                            or (
+                                imu_sample
+                                and imu_sample.moving
+                                and imu_sample.is_usable(
+                                    now=last_image_metadata["exposure_end"]
+                                )
+                            )
+                        )
+                        if not cadence.due(
+                            time.monotonic(),
+                            time.time(),
+                            activity=activity,
+                            mount=mount,
+                            guide=guide,
+                            priority=priority,
+                            mode=_sep_cfg.get_option("solver_cadence_mode", "auto"),
+                        ):
+                            # Never turn a skipped frame into a failed solve.
+                            last_inspected = last_image_metadata["exposure_end"]
+                            continue
+
+                    last_solve_attempt = last_image_metadata["exposure_end"]
+                    capture_token = field_capture.begin(last_image_metadata)
+                    capture_stages = [] if capture_token is not None else None
                     if frame_moving:
                         if not async_motion_seen:
                             async_preprocess_generation += 1
@@ -2930,6 +2996,7 @@ def solver(
                     _publish_solver_scheduling_status(
                         {
                             **solve_scheduling.status(),
+                            "cadence": cadence.status(time.monotonic()),
                             "updated": time.time(),
                             "frame_id": last_image_metadata.get("frame_id"),
                             "exposure_end": last_solve_attempt,
@@ -3168,7 +3235,7 @@ def solver(
                             # the result has been consumed.
                             solve_result.alignment = AlignmentResult()
 
-                        solver_queue.put(solve_result)
+                        publish_solve(solve_result)
                     else:
                         if solution:
                             solve_fail_streak += 1
@@ -3179,7 +3246,7 @@ def solver(
                                     f"({'full-frame native FOV' if used_fullframe else 'FOV est: 12.0°, max err: 4.0°'}) "
                                     f"(logged once per failure streak)"
                                 )
-                        solver_queue.put(
+                        publish_solve(
                             _build_failed_solve(
                                 last_solve_attempt=last_solve_attempt,
                                 last_solve_success=last_solve_success,
@@ -3474,7 +3541,7 @@ def solver(
                     )
                     logger.exception(e)
                     last_solve_attempt = last_image_metadata["exposure_end"]
-                    solver_queue.put(
+                    publish_solve(
                         _build_failed_solve(
                             last_solve_attempt=last_solve_attempt,
                             last_solve_success=last_solve_success,

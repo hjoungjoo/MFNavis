@@ -281,3 +281,24 @@ def test_legacy_pwm_channel_remains_one(monkeypatch):
     pwm.change_duty_cycle.assert_called_once_with(12.75)
     driver.close()
     pwm.stop.assert_called_once()
+
+
+def test_oled_off_keeps_dimmed_keys_and_status_until_shutdown(ws2812_hardware):
+    _, _, writer = ws2812_hardware
+    driver = keypad_led.WS2812Keypad()
+    driver.set_brightness(63 * 0.05)
+    driver.set_numeric_mode(True)
+    driver.update_location_time(False, True, 10.0)
+    driver.set_power_mode("dim")
+    assert driver.button_level == 8
+    assert tuple(writer.call_args.args[1][40:44:3]) == (8, 4)
+    count = writer.call_count
+    driver.set_power_mode("off")
+    assert writer.call_count == count
+    driver.update_location_time(False, True, 11.5)
+    assert driver.button_level == 8
+    assert tuple(writer.call_args.args[1][40:44:3]) == (8, 0)
+    driver.update_location_time(False, True, 13.0)
+    assert tuple(writer.call_args.args[1][40:44:3]) == (8, 4)
+    driver.close()
+    assert writer.call_args.args[1] == bytearray(48)

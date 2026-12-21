@@ -336,6 +336,13 @@ class CameraPI(CameraInterface):
         self.camera.start()
         self._camera_started = True
 
+    def resume_idle_camera(self):
+        if self._native_ae_enabled:
+            self.camera.set_controls({"AeEnable": True})
+        else:
+            self._default_controls()
+        self.start_camera()
+
     def stop_camera(self) -> None:
         self.camera.stop()
         self._camera_started = False
@@ -801,7 +808,7 @@ class CameraPI(CameraInterface):
         )
 
         # Start camera if it's not already running
-        if not self._camera_started:
+        if not self._camera_started and not self._idle_stopped:
             self.start_camera()
         return exposure_time, gain
 
@@ -812,7 +819,7 @@ class CameraPI(CameraInterface):
         daylight exposure automatically. Returns True (Pi cameras support it).
         """
         self.camera.set_controls({"AeEnable": enabled})
-        if not self._camera_started:
+        if not self._camera_started and not self._idle_stopped:
             self.start_camera()
         return True
 

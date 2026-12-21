@@ -385,6 +385,15 @@ class MenuManager:
         self.update_screen(marking_menu_image)
         time.sleep(0.15)
 
+    adaptive_output = False
+    output_idle = False
+    _last_pixels = None
+    _next_output = 0.0
+
+    def invalidate_output(self):
+        self._last_pixels = None
+        self._next_output = 0.0
+
     def update(self) -> None:
         if self.error_dialog is not None:
             self.error_dialog.update()
@@ -401,6 +410,18 @@ class MenuManager:
             # We are displaying a marking menu... chill
             return
 
+        if self.adaptive_output:
+            page = self.stack[-1]
+            now = time.monotonic()
+            if page is not getattr(self, "_last_page", None):
+                self.invalidate_output()
+                self._last_page = page
+            if self._stack_anim_counter <= time.time():
+                if now < self._next_output:
+                    return
+                # Never gate input dispatch or guide keepalives on a render.
+                interval = 0 if getattr(page, "image_output", False) else 0.1
+                self._next_output = now + (0.5 if self.output_idle else interval)
         # Business as usual, update the module at the top of the stack
         self.stack[-1].update()
         self.stack[-1]._guide_send_motion_keepalive()
@@ -449,8 +470,14 @@ class MenuManager:
             self.shared_state.set_current_ui_state(self.serialize_current_ui_state())
 
         if time.time() < self.ui_state.message_timeout():
+            self.invalidate_output()
             return None
 
+        if self.adaptive_output:
+            pixels = screen_to_display.tobytes()
+            if pixels == self._last_pixels:
+                return
+            self._last_pixels = pixels
         self.display_class.device.display(screen_to_display)
 
         if self.shared_state:

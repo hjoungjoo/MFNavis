@@ -80,6 +80,8 @@ def dso_mag_limit(fov: float) -> float:
 
 
 class UIChart(UIModule):
+    image_output = True
+
     __title__ = "CHART"
     __help_name__ = "chart"
 

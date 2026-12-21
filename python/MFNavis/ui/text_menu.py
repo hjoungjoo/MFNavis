@@ -27,6 +27,24 @@ class UITextMenu(GuideKeyMixin, UIModule):
     ):
         super().__init__(*args, **kwargs)
         self._current_item_index = self.item_definition.get("start_index", 0)
+        items = self.item_definition["items"]
+        if any(x.get("config_option") == "sleep_timeout" for x in items):
+            from PiFinder.board_config import A0_MODE
+            from PiFinder.power import BLANK
+
+            if self.config_object.get_option("board_mode") == A0_MODE:
+                # Append so that all existing menu indices remain unchanged.
+                blank = {
+                    "name": _("Screen Off"),
+                    "class": UITextMenu,
+                    "select": "single",
+                    "config_option": "screen_off_timeout",
+                    "items": [
+                        {"name": _("Off") if key == "Off" else key, "value": key}
+                        for key in BLANK
+                    ],
+                }
+                self.item_definition = dict(self.item_definition, items=[*items, blank])
         self._menu_items = [x["name"] for x in self.item_definition["items"]]
         self._menu_type = self.item_definition["select"]
 

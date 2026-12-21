@@ -46,6 +46,8 @@
     },
     "board_defaults": {
         "MFNavis_A0": {
+            "sleep_timeout": "1m",
+            "screen_off_timeout": "5m",
             "camera_variant": "color",
             "camera_lens": "manual",
             "camera_lens_focal_length_mm": 5.1017,

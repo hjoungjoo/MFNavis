@@ -53,6 +53,9 @@ class PAState(Enum):
 
 
 class UIPolarAlign(UIModule):
+    image_output = True
+    needs_camera = True
+
     """
     Polar alignment wizard for equatorial platforms.
 

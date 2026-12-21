@@ -1976,7 +1976,9 @@ def handle_frame(frame: str, shared_state) -> Optional[str]:
     return None if payload is None else _format_lx200_response(payload).decode()
 
 
-def handle_client(client_socket, shared_state, client_host: Optional[str] = None):
+def handle_client(
+    client_socket, shared_state, client_host: Optional[str] = None, *, listener=None
+):
     global _lx200_target_host, _lx200_target_last_seen
     # SkySafari can send Sr, Sd and MS/CM on separate TCP connections. Retain
     # its target across those connections, including intervening GR/GD polls.
@@ -1990,12 +1992,45 @@ def handle_client(client_socket, shared_state, client_host: Optional[str] = None
     _lx200_target_host = client_host
     input_buffer = ""
     try:
+        from PiFinder.power import notify
+
+        notify(shared_state, "connect", "lx200")
         client_socket.settimeout(60)
         client_socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if (
+            listener is not None
+            and getattr(shared_state, "power_status", lambda: None)()
+        ):
+            # Detect stale Wi-Fi peers even when no further LX200 traffic arrives.
+            for option, seconds in (
+                ("TCP_KEEPIDLE", 30),
+                ("TCP_KEEPINTVL", 10),
+                ("TCP_KEEPCNT", 3),
+            ):
+                if hasattr(socket, option):
+                    try:
+                        client_socket.setsockopt(
+                            socket.IPPROTO_TCP, getattr(socket, option), seconds
+                        )
+                    except OSError:
+                        logger.debug("TCP keepalive tuning unavailable")
         while True:
             # LX200 is byte-oriented; an unexpected high byte must not crash
             # the entire position server. Command validators reject bad data.
-            in_data = client_socket.recv(1024).decode("latin-1")
+            try:
+                in_data = client_socket.recv(1024).decode("latin-1")
+            except socket.timeout:
+                # Preserve an idle A0 session without starving the next client
+                # of this sequential LX200 server. SO_KEEPALIVE detects lost peers.
+                import select
+
+                if (
+                    listener is None
+                    or not getattr(shared_state, "power_status", lambda: None)()
+                    or select.select([listener], [], [], 0)[0]
+                ):
+                    raise
+                continue
             if not in_data:
                 break
             _lx200_target_last_seen = time.monotonic()
@@ -2027,6 +2062,7 @@ def handle_client(client_socket, shared_state, client_host: Optional[str] = None
         # motion/keepalive state across sockets; Q/Qn/... and the existing
         # lease/max-hold safeguards own the stop, not a socket close.
         _reset_lx200_session(preserve_target=client_host is not None)
+        notify(shared_state, "disconnect", "lx200")
         client_socket.close()
 
 
@@ -2062,7 +2098,9 @@ def run_server(
                 while True:
                     client_socket, address = server_socket.accept()
                     logger.debug("New connection from %s", address)
-                    handle_client(client_socket, shared_state, address[0])
+                    handle_client(
+                        client_socket, shared_state, address[0], listener=server_socket
+                    )
         except Exception:
             logger.exception("Unexpected server error")
             logger.info("Attempting to restart server in 5 seconds...")

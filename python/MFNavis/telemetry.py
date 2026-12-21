@@ -601,6 +601,10 @@ class TelemetryManager:
             self._recorder.start(cfg, shared_state)
 
     @property
+    def recording(self):
+        return self._recorder.enabled
+
+    @property
     def replaying(self):
         return self._player is not None
 

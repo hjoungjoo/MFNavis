@@ -18,6 +18,9 @@ sys_utils = utils.get_sys_utils()
 
 
 class UISQM(UIModule):
+    image_output = True
+    needs_camera = True
+
     """
     Displays various status information
     """

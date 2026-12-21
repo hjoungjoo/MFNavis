@@ -132,6 +132,9 @@ def focus_crop_size(
 
 
 class UIPreview(GuideKeyMixin, UIModule):
+    image_output = True
+    needs_camera = True
+
     from PiFinder import tetra3
 
     __title__ = "CAMERA"
@@ -197,6 +200,7 @@ class UIPreview(GuideKeyMixin, UIModule):
         self._focus_frame_hw = (512, 512)
         self._close_focus_worker()
         self._reset_focus_cache()
+        self._observation_priority = False
         self._begin_exposure_hold()
         setter = getattr(self.shared_state, "set_focus_active", None)
         if callable(setter):
@@ -214,6 +218,19 @@ class UIPreview(GuideKeyMixin, UIModule):
             return
         self._exposure_hold_active = False
         self.command_queues["camera"].put(f"focus_end:{self._focus_hold_token}")
+
+    def set_observation_priority(self, required):
+        # Camera controls and motion-critical solve requests must not compete
+        # with a Focus exposure hold. Continue displaying the latest image.
+        if required and self._exposure_hold_active:
+            self.shared_state.set_focus_active(False)
+            self._exposure_hold_active = False
+            self.command_queues["camera"].put(f"focus_end:{self._focus_hold_token}")
+            self._observation_priority = True
+        elif not required and getattr(self, "_observation_priority", False):
+            self._observation_priority = False
+            self._begin_exposure_hold()
+            self.shared_state.set_focus_active(True)
 
     def covered(self):
         """Release when another screen covers or discards Focus."""

@@ -169,11 +169,17 @@ class UIGPSStatus(GuideKeyMixin, UIModule):
 
     def active(self):
         self._update_version_menu()
-        self.command_queues["camera"].put("stop")
+        if not getattr(
+            getattr(self, "shared_state", None), "power_status", lambda: None
+        )():
+            self.command_queues["camera"].put("stop")
 
     def inactive(self):
         self._guide_stop_motion_if_active()
-        self.command_queues["camera"].put("start")
+        if not getattr(
+            getattr(self, "shared_state", None), "power_status", lambda: None
+        )():
+            self.command_queues["camera"].put("start")
 
     def update(self, force=False):
         self.clear_screen()

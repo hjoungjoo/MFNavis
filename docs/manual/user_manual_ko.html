@@ -595,6 +595,11 @@ button { border: 0; border-radius: 5px; background: #982d3b; color: white; paddi
 <td>입력이 없을 때 절전까지의 대기 시간</td>
 </tr>
 <tr>
+<td>Screen Off(화면 끄기, A0)</td>
+<td>Off(꺼짐), 30s, 1m, 5m(기본), 10m, 30m</td>
+<td>화면이 어두워진 뒤 OLED만 끌 때까지의 시간</td>
+</tr>
+<tr>
 <td>Menu Anim(메뉴 효과)</td>
 <td>Off(꺼짐), Fast(빠름), Medium(보통), Slow(느림)</td>
 <td>메뉴 이동 애니메이션 속도</td>
@@ -621,6 +626,9 @@ button { border: 0; border-radius: 5px; background: #982d3b; color: white; paddi
 </tr>
 </tbody>
 </table>
+<p><strong>MFNavis_A0의 2단계 절전</strong>은 OLED 번인 위험을 줄이기 위한 기능입니다. 기본값으로는 마지막 조작 1분 뒤에 화면과 버튼 LED가 어두워집니다. 5분이 더 지나면 OLED만 꺼집니다. 장비가 작동 중임을 알 수 있도록 버튼 LED는 낮은 밝기로 계속 켜집니다. 예를 들어 21시 정각에 조작을 마치면 21시 1분에 감광하고 21시 6분에 소등합니다.</p>
+<p>설정 → 사용자... → <strong>화면 끄기</strong>에서 감광 후 시간을 선택하세요. 화면 끄기만 Off로 설정하면 감광을 유지합니다. 절전 시간을 Off로 설정하면 두 단계 모두 해제됩니다. 일반 키는 첫 입력으로 화면을 깨우고 다음 입력부터 조작합니다. 마운트 정지 키는 처음부터 동작합니다.</p>
+<p>GoTo 이동 중에는 정상 밝기를 유지합니다. 도착 후 미세보정 추적, 원격 연결·주기적 조회, LiveCam 사용 중에는 화면이 꺼져도 관측을 계속합니다. 정지 후에도 원격 연결이 남아 있으면 관측을 유지합니다. 다른 작업이 없는 단순 대기에서는 1단계부터 촬영·솔빙·좌표 통합을 멈춥니다.</p>
 <h3 id="82-chart">8.2 Chart...(성도...) 성도 표시</h3>
 <p><strong>경로:</strong> <code>Settings(설정) → Chart...(성도...) → 항목 → 값 선택 → →</code></p>
 <table>
@@ -1639,6 +1647,7 @@ button { border: 0; border-radius: 5px; background: #982d3b; color: white; paddi
 </table>
 <p>값을 바꾼 뒤 <strong>Apply GoTo / Guide Settings(자동 도입 / Guide 설정 적용)</strong>를 누르고 결과를 확인합니다. <strong>Pause Guide(가이드 일시정지)</strong>는 보정을 잠시 멈추고, 다시 사용하려면 화면에 나타나는 재개 버튼을 누릅니다. 아래 GoTo / Guide Status(자동 도입 / Guide 상태)에서 목표·이동 단계·오차·보정 상태를 확인합니다.</p>
 <p>솔빙이 실패한 동안은 마운트 자체의 GoTo·추적을 이어가며, 정지 후 새 솔빙을 얻으면 다시 정밀 도입을 시작할 수 있습니다. Tracking Guide를 끈 경우에도 새 솔빙에 따른 도입 정밀화가 이루어질 수 있습니다.</p>
+<p>최초 솔빙·SkySafari Align 전에도 시작 시 자북 기준을 확보한 IMU의 유효한 최신 좌표가 있으면 MFNavis GoTo를 사용할 수 있습니다. IMU 좌표로 마운트를 Sync한 뒤 대략적인 GoTo를 수행하고, 도착 후 솔빙이 성공하면 정밀 보정합니다. 초기 방향은 임시 기준이므로 정확도는 초기 자북 오차에 영향을 받습니다. 자북 기준을 확보하지 못한 상대 방향 IMU는 위 실내 테스트 옵션 또는 SkySafari Align이 필요합니다. Align (Day)는 카메라 영상의 접안 중심을 저장하는 기능이며, 하늘 방향 기준을 설정하지 않습니다.</p>
 <p><strong>SkySafari Mount Mode(SkySafari 가대 모드)</strong>에서 가대 코드와 Sync·행성 추적 관련 선택을 바꾸고 <strong>Apply SkySafari Settings(SkySafari 설정 적용)</strong>를 누릅니다. 표시되는 MFNavis 가대 종류가 실제 장비와 맞는지 먼저 확인합니다. 같은 INDI 페이지의 <strong>Smooth optical tracking(부드러운 영상 추적 보정)</strong> 영역에서는 모드·목표와 검증된 장비 프로필을 설정한 뒤 저장·중심 확인·보정 시작·정지를 수행합니다. 응답 측정과 보정 시작은 실제 마운트 동작을 수반할 수 있습니다.</p>
 <section class="screen-intro"><h3 id="148-locations-gps-settingsgps">14.8 Locations(관측지)와 GPS Settings(GPS 설정)</h3>
 <p><strong>경로:</strong> 웹 <code>Locations(관측지)</code> · 현재 위치·시간 편집은 Home(홈)의 GPS 편집 아이콘(<code>/gps</code>)</p>

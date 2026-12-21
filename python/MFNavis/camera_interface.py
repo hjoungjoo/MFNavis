@@ -501,6 +501,46 @@ class CameraInterface:
     def stop_camera(self) -> None:
         pass
 
+    _idle_stopped = False
+    _idle_failures = 0
+    _idle_retry_at = 0.0
+
+    def _sync_idle_stream(self, idle, shared_state, console_queue):
+        """Only stop from the capture owner, at a frame boundary. Explicit
+        camera stops (replay) are never undone by a power transition."""
+        if idle == self._idle_stopped or (idle and not self._camera_started):
+            return
+        if self._capture_thread is not None and self._capture_thread.is_alive():
+            shared_state.power_event("stream", "blocked")
+            return
+        if time.monotonic() < self._idle_retry_at:
+            return
+        try:
+            if idle:
+                if not shared_state.power_work()[0]:
+                    return
+                self.stop_camera()
+                self._idle_stopped = True
+                shared_state.power_event("stream", "stopped")
+            else:
+                shared_state.power_event("stream", "starting")
+                self.resume_idle_camera()
+                self._idle_stopped = False
+            self._idle_failures = 0
+            logger.info("Idle camera stream %s", "stopped" if idle else "restarted")
+        except Exception:
+            self._idle_failures += 1
+            self._idle_retry_at = time.monotonic() + min(
+                30, 2 ** min(5, self._idle_failures)
+            )
+            shared_state.power_event("stream", "failed")
+            if self._idle_failures == 1:
+                logger.exception("Camera power transition failed")
+                console_queue.put("CAM ERROR: Power transition failed")
+
+    def resume_idle_camera(self):
+        self.start_camera()
+
     def get_image_loop(
         self, shared_state, camera_image, command_queue, console_queue, cfg
     ):
@@ -586,24 +626,23 @@ class CameraInterface:
                 root_dir, "test_images", "pifinder_debug_02.png"
             )
 
-            was_sleeping = False
+            power_work = getattr(shared_state, "power_work", lambda: None)
+            last_epoch = 0
             while True:
-                sleeping = shared_state.power_state() <= 0
-                if sleeping and not was_sleeping:
-                    # Display/UI sleep must not stop the sensor stream.  The
-                    # next exposure continues while this frame is processed;
-                    # processing overload is handled by latest-wins drops.
-                    logger.info(
-                        "Display sleep active; camera capture remains continuous"
-                    )
-                    was_sleeping = True
-                elif not sleeping and was_sleeping:
-                    logger.info("Display sleep ended; camera remained active")
-                    was_sleeping = False
+                work = power_work()
+                managed = isinstance(work, tuple)
+                idle, power_epoch = work if managed else (False, None)
+                if managed:
+                    self._sync_idle_stream(idle, shared_state, console_queue)
+                    if power_epoch != last_epoch:
+                        last_epoch = power_epoch
+                        capture_epoch = uuid.uuid4().hex
+                        capture_sequence = 0
+                        tracking_clock = CaptureClock()
 
                 imu_start = shared_state.imu()
                 image_start_time = time.time()
-                if self._camera_started:
+                if self._camera_started and not idle:
                     capture_succeeded = True
                     if not test_mode_on:
                         base_image = self._capture_with_timeout()
@@ -677,6 +716,7 @@ class CameraInterface:
                     image_metadata = {
                         "frame_id": frame_id,
                         "capture_epoch": capture_epoch,
+                        "power_epoch": power_epoch,
                         "camera_type": shared_state.camera_type(),
                         "capture_backend": f"{type(self).__module__}.{type(self).__qualname__}",
                         "capture_sequence": capture_sequence,
@@ -980,7 +1020,9 @@ class CameraInterface:
                         # its timeout is a fixed tax on the frame period (0.1
                         # cost ~8% of the achievable rate at short exposures).
                         # Commands queued mid-frame are picked up next pass.
-                        command = command_queue.get(block=True, timeout=0.01)
+                        command = command_queue.get(
+                            block=True, timeout=0.1 if idle else 0.01
+                        )
                     except queue.Empty:
                         command = ""
                         continue
@@ -988,6 +1030,13 @@ class CameraInterface:
                         logger.error(f"CameraInterface: Command error: {e}")
 
                     try:
+                        if managed and command.startswith(
+                            ("capture", "save:", "save_stages", "focus_begin:")
+                        ):
+                            shared_state.power_event("input")
+                            self._sync_idle_stream(False, shared_state, console_queue)
+                            if not self._camera_started:
+                                raise RuntimeError("Camera not ready for capture")
                         if self._handle_focus_exposure_command(command):
                             continue
                         if command == "debug":
@@ -1501,10 +1550,14 @@ class CameraInterface:
                             )
 
                         if command.startswith("stop"):
-                            self.stop_camera()
+                            if self._camera_started:
+                                self.stop_camera()
+                            self._idle_stopped = False
                             console_queue.put("CAM: Stopped camera")
                         if command.startswith("start"):
-                            self.start_camera()
+                            if not self._camera_started:
+                                self.start_camera()
+                            self._idle_stopped = False
                             console_queue.put("CAM: Started camera")
                     except ValueError as e:
                         logger.error(

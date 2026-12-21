@@ -132,6 +132,7 @@ class UIObjectDetails(UIModule):
     Shows details about an object
     """
 
+    zero_is_stop = True
     __help_name__ = "object_details"
     __title__ = "OBJECT"
     __ACTIVATION_TIMEOUT = 10

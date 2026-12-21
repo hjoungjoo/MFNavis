@@ -94,6 +94,9 @@ def display_to_native(selector, resolution, native_res=CAMERA_NATIVE_RES):
 
 
 class UIAlignDaytime(UIModule):
+    image_output = True
+    needs_camera = True
+
     __title__ = "ALIGN DAY"
     __help_name__ = ""
 

@@ -89,8 +89,7 @@ def _power_manager(shared_state, sleep_timeout="30s"):
 
 
 def test_livecam_processing_holds_the_unit_awake():
-    # The camera loop captures once per 30 s while asleep, which makes LiveCam
-    # unusable; web activity never registers as user activity.
+    # The legacy display still stays awake during LiveCam.
     shared_state = _PowerSharedState({"processing_enabled": True}, power_state=0)
     manager = _power_manager(shared_state)
 

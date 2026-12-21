@@ -39,7 +39,7 @@ import PiFinder.i18n  # noqa: F401
 from PiFinder import solver
 from PiFinder import config
 from PiFinder import pos_server
-from PiFinder import utils
+from PiFinder import utils, power
 from PiFinder import server
 from PiFinder import timez
 from PiFinder import keyboard_interface
@@ -241,7 +241,11 @@ def set_brightness(level, cfg):
     """
     global display_device
     display_device.set_brightness(level)
+    set_keypad_from_display_level(level, cfg)
 
+
+def set_keypad_from_display_level(level, cfg):
+    """Apply the user's key brightness offset without waking the OLED."""
     if keypad_led:
         # determine offset for keypad
         keypad_offsets = {
@@ -329,11 +333,8 @@ class PowerManager:
         """
         True while LiveCam processing is on.
 
-        The camera loop drops to one capture per 30 s in sleep mode, so a
-        sleeping PiFinder makes LiveCam unusable: enabling processing shows
-        nothing for up to half a minute, and the preview then updates that
-        slowly. Web activity does not count as user activity, so a session
-        driven purely from the web UI would always sleep.
+        Legacy hardware keeps the UI awake for LiveCam. A0 independently
+        tracks display activity and observation requirements.
         """
         if not hasattr(self.shared_state, "livecam_settings"):
             return False
@@ -439,6 +440,116 @@ class PowerManager:
         screen_brightness = self.cfg.get_option("display_brightness")
         set_brightness(int(screen_brightness / 4), self.cfg)
         self.display_device.device.show()
+
+
+class BoardPowerManager:
+    """Apply manager decisions on the UI thread, the sole owner of the panel."""
+
+    def __init__(self, cfg, shared_state, display_device):
+        self.cfg, self.shared_state, self.display = cfg, shared_state, display_device
+        self.keys = power.WakeKeys()
+        self.screen = "on"
+        self.next_check = self.next_log = 0.0
+        self.capture = False
+        self.applied = None
+        self.previous = None
+
+    def register_activity(self):
+        self.shared_state.power_event("input")
+        return False
+
+    def filter_input(self, key, menu):
+        if menu.error_dialog is not None:
+            # The dialog owns releases while visible. Never retain a held
+            # key after dismissal, or the board would stay awake forever.
+            self.keys.down.clear()
+            self.keys.consumed.clear()
+            return key
+        if key is None:
+            return None
+        suppress = self.keys.suppress(
+            key,
+            self.screen != "on",
+            zero_is_stop=getattr(menu.stack[-1], "zero_is_stop", False),
+        )
+        if suppress:
+            self.register_activity()
+            return None
+        return key
+
+    def update(self, menu):
+        from PiFinder import solver_capture
+
+        now = time.monotonic()
+        page = menu.stack[-1]
+        local = bool(
+            menu.error_dialog or self.keys.down or getattr(page, "needs_camera", False)
+        )
+        if now >= self.next_check:
+            self.capture = solver_capture.capture_status()["requested_active"]
+            self.next_check = now + 0.5
+        status = self.shared_state.power_tick(
+            self.cfg.get_option("sleep_timeout"),
+            self.cfg.get_option("screen_off_timeout"),
+            local,
+            self.capture,
+        )
+        if status is None:
+            return
+        reasons = status["reasons"]
+        if hasattr(page, "set_observation_priority"):
+            page.set_observation_priority(
+                any(
+                    r in reasons
+                    for r in (
+                        "slew",
+                        "waiting",
+                        "tracking",
+                        "manual",
+                        "remote",
+                        "capture",
+                    )
+                )
+            )
+        screen = status["screen"]
+        brightness = self.cfg.get_option("display_brightness")
+        settings = (screen, brightness, self.cfg.get_option("keypad_brightness"))
+        if self.applied != settings:
+            if keypad_led is not None and hasattr(keypad_led, "set_power_mode"):
+                keypad_led.set_power_mode(screen)
+            level = (
+                max(1, brightness // 4)
+                if screen in ("dim", "off") and brightness
+                else brightness
+            )
+            if screen == "off":
+                # Only the OLED blanks. Keep the keys visible at stage-one brightness.
+                set_keypad_from_display_level(level, self.cfg)
+                self.display.device.hide()
+            else:
+                set_brightness(level, self.cfg)
+                self.display.device.show()
+            self.applied = settings
+            self.screen = screen
+            menu.invalidate_output()
+        menu.output_idle = status["idle"]
+        summary = (screen, status["idle"], status["camera"], reasons)
+        if summary != self.previous or now >= self.next_log:
+            if self.previous != summary:
+                logger.info("Power screen=%s idle=%s camera=%s reasons=%s", *summary)
+            self.previous = summary
+            self.next_log = now + 2
+            path = Path(utils.runtime_dir, "power_status.json")
+            try:
+                tmp = path.with_suffix(".tmp")
+                report = dict(status, updated=time.time())
+                key_level = getattr(keypad_led, "button_level", None)
+                if isinstance(key_level, int):
+                    report["keypad_level"] = key_level
+                tmp.write_text(json.dumps(report))
+                tmp.replace(path)
+            except OSError:
+                logger.warning("Power diagnostics unavailable")
 
 
 def start_profiling():
@@ -702,6 +813,8 @@ def main(
 
     with StateManager() as manager:
         shared_state = manager.SharedState()  # type: ignore[attr-defined]
+        if _detected_board_mode == A0_MODE:
+            shared_state.enable_power_policy()
         location = shared_state.location()
         ui_state = manager.UIState()  # type: ignore[attr-defined]
         ui_state.set_show_fps(show_fps)
@@ -979,7 +1092,16 @@ def main(
         )
 
         # Initialize power manager
-        power_manager = PowerManager(cfg, shared_state, display_device)
+        power_manager: BoardPowerManager | PowerManager
+        board_power = _detected_board_mode == A0_MODE
+        if board_power:
+            power_manager = BoardPowerManager(cfg, shared_state, display_device)
+            menu_manager.adaptive_output = True
+            shared_state.power_event("input")
+            if "joystick_input" in locals():
+                joystick_input.manager().power_state = shared_state
+        else:
+            power_manager = PowerManager(cfg, shared_state, display_device)
 
         # Start main event loop
         console.write("   Event Loop")
@@ -1040,6 +1162,8 @@ def main(
                         "mount_ready",
                     }:
                         if console_msg.get("type") == "operation_error":
+                            if board_power:
+                                shared_state.power_event("alert")
                             console.write(
                                 f"{console_msg['source']}: {console_msg['message']}"
                             )
@@ -1064,7 +1188,7 @@ def main(
                 except queue.Empty:
                     # Frame-rate-limit the main loop; sleep_for_framerate also
                     # handles power-save by sleeping longer when asleep.
-                    sleep_for_framerate(shared_state)
+                    sleep_for_framerate(shared_state, ui=board_power)
 
                 gps_time_monitor.poll()
 
@@ -1231,6 +1355,8 @@ def main(
                     keyboard_mapping_manager.suspend_for_error()
                 else:
                     keyboard_mapping_manager.tick()
+                if isinstance(power_manager, BoardPowerManager):
+                    keycode = power_manager.filter_input(keycode, menu_manager)
                 keyboard_activity = keycode is not None
                 if keyboard_mapping.is_keyboard_event(keycode):
                     update_keypad_mode(keycode)
@@ -1419,8 +1545,11 @@ def main(
                         elif keycode == keyboard_base.RIGHT:
                             menu_manager.key_right()
 
+                if isinstance(power_manager, BoardPowerManager):
+                    power_manager.update(menu_manager)
                 menu_manager.update()
-                power_manager.update()
+                if isinstance(power_manager, PowerManager):
+                    power_manager.update()
 
                 if (
                     mountcontrol_enabled

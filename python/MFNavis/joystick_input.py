@@ -128,10 +128,17 @@ class JoystickDispatcher:
                 inverted[str(button)] = action
         self.button_actions = inverted
 
+    power_state = None
+
     def handle_button(self, button_id: str, pressed: bool, now: float) -> None:
         action = self.button_actions.get(button_id)
         if action is None:
             return
+        if self.power_state is not None and pressed and action in _MOUNT_DIRECTIONS:
+            asleep = self.power_state.power_state() == 0
+            self.power_state.power_event("input")
+            if asleep:
+                return
         if action in _KEYPAD_KEYCODES:
             if pressed:
                 self.keyboard_queue.put(_KEYPAD_KEYCODES[action])
@@ -234,6 +241,15 @@ class JoystickManager:
         self._captured: Optional[str] = None
 
     # -- UI side -----------------------------------------------------------
+
+    @property
+    def power_state(self):
+        return self._dispatcher.power_state if self._dispatcher else None
+
+    @power_state.setter
+    def power_state(self, state):
+        if self._dispatcher:
+            self._dispatcher.power_state = state
 
     def start_capture(self) -> None:
         with self._lock:

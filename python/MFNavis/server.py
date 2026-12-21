@@ -402,6 +402,13 @@ class Server:
             os.path.join(os.path.dirname(__file__), "..", "locale")
         )
 
+        @app.before_request
+        def observe_web_session():
+            if session.get("authenticated") and request.endpoint != "static":
+                from PiFinder.power import notify
+
+                notify(self.shared_state, "remote")
+
         @app.after_request
         def vary_web_language(response):
             if response.mimetype == "text/html":

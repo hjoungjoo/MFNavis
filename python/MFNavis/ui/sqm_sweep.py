@@ -31,6 +31,9 @@ class SweepState(Enum):
 
 
 class UISQMSweep(UIModule):
+    image_output = True
+    needs_camera = True
+
     """
     SQM Sweep Wizard
 

@@ -565,6 +565,9 @@ class IndiGotoGuideService:
             self.phase = "idle"
             self.wait_reason = ""
             self.last_action = "stop_movement"
+            from PiFinder.power import notify
+
+            notify(self.shared_state, "stop")
             self._write_status(force=True)
             return True
 
@@ -617,6 +620,10 @@ class IndiGotoGuideService:
             )
             return
 
+        from PiFinder.power import notify
+
+        notify(self.shared_state, "goto")
+        self._power_mode = "slew"
         self._user_goto_pending = True
         self._resume_legacy_ownership()
         if self.tracking_guide_suspended:
@@ -3741,6 +3748,14 @@ class IndiGotoGuideService:
 
         utils.create_path(utils.runtime_dir)
         payload = self._status_payload()
+        from PiFinder.power import guide_mode, notify
+
+        mode = guide_mode(
+            dict(payload, initial_pending=self.initial_goto_deadline is not None)
+        )
+        if mode != getattr(self, "_power_mode", None):
+            notify(self.shared_state, "guide", mode)
+            self._power_mode = mode
         tmp_path = STATUS_FILE.with_name(f"{STATUS_FILE.name}.{os.getpid()}.tmp")
         with open(tmp_path, "w", encoding="utf-8") as status_out:
             json.dump(payload, status_out, indent=2, sort_keys=True)

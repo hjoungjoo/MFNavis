@@ -54,6 +54,9 @@ class CalibrationState(Enum):
 
 
 class UISQMCalibration(UIModule):
+    image_output = True
+    needs_camera = True
+
     """
     SQM Calibration Wizard UI Module
 

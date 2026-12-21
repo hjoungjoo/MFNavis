@@ -12,6 +12,7 @@ import pytz
 import threading
 import uuid
 from PiFinder import config
+from PiFinder.power import PowerPolicy
 import logging
 from typing import Any, List
 from PiFinder.composite_object import CompositeObject
@@ -287,6 +288,8 @@ class Location:
 
 class SharedStateObj:
     _alignment_lock = threading.Lock()
+    _power_lock = threading.RLock()
+    _power: Optional[PowerPolicy] = None
 
     def __init__(self) -> None:
         self.__power_state = 1  # 0 = sleep state, 1 = awake state
@@ -466,6 +469,68 @@ class SharedStateObj:
                 raise ValueError("Active telescope changed during alignment")
             self.__target_pixel = coords
 
+    def enable_power_policy(self):
+        # Only the main process enables this after physical A0 detection.
+        self._power = PowerPolicy(time.monotonic())
+
+    def power_event(self, source, value=True):
+        with self._power_lock:
+            if self._power is not None:
+                self._power.event(source, value, time.monotonic())
+
+    def power_status(self):
+        with self._power_lock:
+            return self._power.snapshot(time.monotonic()) if self._power else None
+
+    def power_work(self):
+        with self._power_lock:
+            return (self._power.idle, self._power.epoch) if self._power else None
+
+    def power_tick(self, sleep, blank, local, capture):
+        with self._power_lock:
+            policy = self._power
+            if policy is None:
+                return None
+            now = time.monotonic()
+            imu = self.__imu
+            jobs = []
+            if self.__livecam_settings.get("processing_enabled"):
+                jobs.append("livecam")
+            if self.__smooth_tracking.request:
+                jobs.append("tracking")
+            if capture:
+                jobs.append("capture")
+            if any(
+                v.get("state")
+                in ("requested", "waiting_stars", "measuring", "collecting")
+                for v in (
+                    self.__distortion_calibration_status,
+                    self.__lens_measurement_status,
+                )
+            ):
+                local = True
+            previous = policy.epoch
+            status = policy.evaluate(
+                now,
+                sleep,
+                blank,
+                local=local or self.__camera_align,
+                moving=bool(imu and imu.is_usable() and imu.moving),
+                jobs=jobs,
+            )
+            self.__power_state = int(status["screen"] == "on")
+            if previous != policy.epoch:
+                # Never publish a retained pointing or buffer as a new observation.
+                self.__solver_frame = self.__solver_raw = (
+                    self.__solver_preprocessed_frame
+                ) = None
+                self._camera_raw_reference = self.__cam_raw = self.__raw_live_frame = (
+                    None
+                )
+                self.__solution = PointingEstimate()
+                self.__solve_state = False
+            return status
+
     def power_state(self):
         return self.__power_state
 
@@ -538,6 +603,15 @@ class SharedStateObj:
 
     def solution(self) -> PointingEstimate:
         return self.__solution
+
+    def set_observed_solution(self, v, epoch):
+        with self._power_lock:
+            if (
+                self._power is not None
+                and not self._power.idle
+                and self._power.epoch == epoch
+            ):
+                self.set_solution(v)
 
     def set_solution(self, v: PointingEstimate):
         self.__solution = v
@@ -785,7 +859,17 @@ class SharedStateObj:
                 and raw.get("frame_id") == frame_id
                 else None,
             }
-        self.__solver_frame = v
+        with self._power_lock:
+            if self._power is not None and isinstance(v, dict):
+                if (
+                    self._power.idle
+                    or v["metadata"].get("power_epoch") != self._power.epoch
+                ):
+                    return
+                if not v["metadata"].get("synthetic"):
+                    self._power.last_frame = time.monotonic()
+                    self._power.event("stream", "running", self._power.last_frame)
+            self.__solver_frame = v
 
     def solver_raw(self):
         from PiFinder.raw_frame_transport import materialize_raw
@@ -857,6 +941,8 @@ class SharedStateObj:
 
     def set_livecam_settings(self, v):
         self.__livecam_settings = dict(v or {})
+        if self.__livecam_settings.get("processing_enabled"):
+            self.power_event("remote")
 
     def ui_state(self):
         return self.__ui_state

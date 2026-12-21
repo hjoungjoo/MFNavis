@@ -118,6 +118,12 @@ class UIStatus(GuideKeyMixin, UIModule):
         """
         Updates all the status dict values
         """
+        power_status = getattr(self.shared_state, "power_status", lambda: None)()
+        if isinstance(power_status, dict):
+            self.status_dict["POWER"] = power_status["screen"]
+            self.status_dict["CAMERA"] = power_status["camera"]
+            self.status_dict["AWAKE"] = ",".join(power_status["reasons"]) or "--"
+            self.status_dict["REMOTE"] = str(power_status["connections"])
         if self.shared_state.solve_state():
             solution = self.shared_state.solution()
 
