@@ -554,3 +554,44 @@ def test_imu_finder_can_use_saved_observing_site_without_gps_lock(imu_only, mode
     assert finder._chart_pointing_source == "imu"
     assert finder.serialize_ui_state()["goto_center"] is not None
     assert finder.shared_state.location() is None
+
+
+def test_horizontal_chart_uses_imu_epoch_without_gps(imu_only):
+    finder = imu_only
+    finder.shared_state.location = lambda: None
+    finder.shared_state.datetime = lambda: None
+    finder.test_settings.update(chart_coord_sys="horiz", board_mode="MFNavis_A0")
+    finder.test_settings["locations.default"] = SimpleNamespace(
+        latitude=37.5, longitude=127.0, height=30.0
+    )
+    finder.test_imu = replace(
+        finder.test_imu,
+        quat=quaternion.quaternion(0.0165, -0.8067, -0.5908, -0.0045).normalized(),
+    )
+    finder._imu_coordinates.imu_sample = Mock(wraps=finder._imu_coordinates.imu_sample)
+    finder._draw_orientation_indicator = Mock()
+    finder.key_square()
+    epoch = finder._imu_coordinates.imu_sample.call_args.args[1]
+    ra, dec = finder._chart_center
+    angle = -chart_module.calc_utils.sf_utils.radec_to_pa(ra, dec, epoch)
+    assert 45 < angle < 60
+    finder._draw_orientation_indicator.assert_called_with(
+        chart_module.ChartOrientation(angle, "Zenith", False)
+    )
+    assert finder.shared_state.datetime() is None
+    assert finder.shared_state.location() is None
+
+
+@pytest.mark.parametrize("trusted", [False, True])
+def test_recovered_solve_does_not_reuse_imu_epoch(imu_only, monkeypatch, trusted):
+    finder = imu_only
+    finder.test_settings["chart_coord_sys"] = "horiz"
+    finder.shared_state.datetime = lambda: None
+    monkeypatch.setattr(chart_module.gps_time_sync, "clock_is_trusted", lambda: trusted)
+    finder._draw_orientation_indicator = Mock()
+    finder.key_square()
+    finder.shared_state.solution = lambda: solution()
+    finder.update()
+    orientation = finder._draw_orientation_indicator.call_args.args[0]
+    assert orientation.up_label == ("Zenith" if trusted else "NCP")
+    assert orientation.is_fallback is not trusted

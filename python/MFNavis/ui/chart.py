@@ -22,7 +22,7 @@ from PiFinder.ui.camera_guidance import draw_reticle
 from PiFinder.obj_types import OBJ_TYPE_MARKERS
 from PiFinder import plot
 from PiFinder.ui.base import UIModule
-from PiFinder import calc_utils
+from PiFinder import calc_utils, gps_time_sync, timez
 from PiFinder.composite_object import MagnitudeObject
 from PiFinder.nearby import ClosestObjectsFinder
 from PiFinder.ui.center_object import (
@@ -618,6 +618,7 @@ class UIChart(UIModule):
         calibrated IMU orientation using the observing site and current time.
         This synthetic estimate is for this screen only.
         """
+        self._chart_imu_epoch = None
         solution = self.shared_state.solution()
         if solution is not None and solution.has_pointing():
             aligned = solution.pointing.aligned.estimate
@@ -636,9 +637,7 @@ class UIChart(UIModule):
                 return solution
 
         self._chart_pointing_source = None
-        dt = self.shared_state.datetime() or datetime.datetime.now(
-            datetime.timezone.utc
-        )
+        dt = self.shared_state.datetime() or timez.utc_now()
         sample = self._imu_coordinates.imu_sample(
             self.shared_state,
             dt,
@@ -654,6 +653,9 @@ class UIChart(UIModule):
         if radec is None or valid_radec(*radec) is None:
             return None
         self._chart_pointing_source = "imu"
+        # The horizontal rotation must use the same epoch as the IMU
+        # Alt/Az -> RA/Dec projection, even before the first GPS time.
+        self._chart_imu_epoch = dt
         pointing = Pointing(*radec, 0.0)
         return PointingEstimate(
             pointing=PointingMatrix(
@@ -693,13 +695,15 @@ class UIChart(UIModule):
                 or frame_key != self._chart_frame_key
                 or self.solution_is_new(last_estimate_time)
             ):
-                # Solution is new so plot the updated chart
+                chart_dt = self._chart_imu_epoch or self.shared_state.datetime()
+                if chart_dt is None and gps_time_sync.clock_is_trusted():
+                    chart_dt = timez.utc_now()
                 orientation = get_chart_rotation_angle(
                     aligned.RA,
                     aligned.Dec,
                     chart_coord_sys=self.config_object.get_option("chart_coord_sys"),
                     location=self._chart_observer_location(),
-                    dt=self.shared_state.datetime(),
+                    dt=chart_dt,
                 )
                 chart_rot_angle = orientation.rot_deg if orientation else None
                 # This needs to be called first to set RA/DEC/chart_rot_angle
