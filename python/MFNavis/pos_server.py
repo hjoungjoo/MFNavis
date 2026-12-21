@@ -11,6 +11,7 @@ coordinate receipt separate from GoTo/Align and routes motor control via INDI.
 """
 
 import socket
+import queue
 import copy
 import logging
 import math
@@ -51,6 +52,7 @@ goto_guide_queue: Optional[Queue] = None
 align_command_queue: Optional[Queue] = None
 align_response_queue: Optional[Queue] = None
 console_queue: Optional[Queue] = None
+keypad_align_queue: Optional[Queue] = None
 is_stellarium = False
 # Client site echoes are session-local, never applied to GPS or the mount.
 stellarium_latitude = ""
@@ -752,6 +754,7 @@ def _coordinate_service_loop(shared_state, stop_event: threading.Event) -> None:
     logger.info("Pointing coordinate service loop started")
     while not stop_event.is_set():
         try:
+            _poll_keypad_alignment(shared_state)
             _handle_pointing_reset_request(shared_state)
             _sync_mount_location_on_change(shared_state)
             _resync_mount_on_clock_events()
@@ -1457,14 +1460,72 @@ def handle_sync_command(shared_state, _input_str: str):
         logger.warning("SkySafari sync ignored; no target coordinates")
         return "No target."
 
+    return _sync_target(
+        shared_state,
+        target,
+        target_source,
+        request_id,
+        str(_get_config_option("indi_goto_method", "mfnavis")),
+        catalog=is_stellarium,
+    )
+
+
+def _last_stop():
+    epoch = getattr(mountcontrol_queue, "stop_epoch", None)
+    return epoch.value if epoch is not None else 0
+
+
+def _poll_keypad_alignment(shared_state):
+    """Execute in the POS process so IMU alignment and optical state have one owner."""
+    if keypad_align_queue is None:
+        return
+    try:
+        token, target, method, epoch, deadline = keypad_align_queue.get_nowait()
+    except queue.Empty:
+        return
+    from PiFinder.tracking_commands import control_epoch
+
+    result = "Alignment cancelled."
+    stop_epoch = _last_stop()
+    try:
+        if time.monotonic() <= deadline and epoch == control_epoch(mountcontrol_queue):
+            result = _sync_target(
+                shared_state,
+                target,
+                "keypad",
+                shared_state.begin_skysafari_alignment(),
+                method,
+                catalog=True,
+                stop_epoch=stop_epoch,
+            )
+    except Exception:
+        logger.exception("Keypad alignment failed")
+        result = "Alignment unavailable."
+    ui_queue.put(("keypad_align", token, result))
+
+
+def _sync_target(
+    shared_state,
+    target,
+    target_source,
+    request_id,
+    goto_method,
+    *,
+    catalog,
+    stop_epoch=None,
+):
+    """Apply SkySafari alignment semantics without modifying LX200 client coordinates."""
     ra_deg, dec_deg = target
     if _queue_multipoint_align_confirm_if_active(ra_deg, dec_deg):
         return "Coordinates matched."
 
-    goto_method = str(_get_config_option("indi_goto_method", "mfnavis"))
+    guide_queue = goto_guide_queue
+    if target_source == "keypad" and not _mount_control_enabled():
+        # No guide worker runs when mount control is off.
+        guide_queue = None
     if (
         goto_method == "mfnavis"
-        and goto_guide_queue is not None
+        and guide_queue is not None
         and _get_config_option("skysafari_pifinder_align", True)
         and _get_config_option("smooth_tracking_target_integration_enabled", False)
     ):
@@ -1473,11 +1534,11 @@ def handle_sync_command(shared_state, _input_str: str):
         command = alignment_command(
             ra_deg,
             dec_deg,
-            frame="catalog" if is_stellarium else "of_date",
+            frame="catalog" if catalog else "of_date",
             origin="skysafari",
         )
         command["skysafari_request_id"] = request_id
-        goto_guide_queue.put(command)
+        guide_queue.put(command)
         return "Alignment requested."
     has_solved_pointing = _has_solved_pointing(shared_state)
     pifinder_aligned = False
@@ -1490,7 +1551,9 @@ def handle_sync_command(shared_state, _input_str: str):
         # indi_mount mode only the mount sync goes out; the PiFinder align
         # (target_pixel) changes through the LCD menu alone.
         if goto_method == "mfnavis":
-            ra_deg, dec_deg = _catalog_target(shared_state, ra_deg, dec_deg)
+            ra_deg, dec_deg = (
+                target if catalog else _catalog_target(shared_state, ra_deg, dec_deg)
+            )
             try:
                 pifinder_aligned = _align_pifinder_if_enabled(
                     shared_state, ra_deg, dec_deg, request_id
@@ -1507,7 +1570,7 @@ def handle_sync_command(shared_state, _input_str: str):
                 from PiFinder.goto_arrival import queue_unsolved_arrival
 
                 if queue_unsolved_arrival(
-                    goto_guide_queue,
+                    guide_queue,
                     shared_state,
                     ra_deg,
                     dec_deg,
@@ -1524,9 +1587,13 @@ def handle_sync_command(shared_state, _input_str: str):
             from PiFinder.goto_arrival import queue_unsolved_arrival
 
             if queue_unsolved_arrival(
-                goto_guide_queue,
+                guide_queue,
                 shared_state,
-                *_catalog_target(shared_state, ra_deg, dec_deg),
+                *(
+                    target
+                    if catalog
+                    else _catalog_target(shared_state, ra_deg, dec_deg)
+                ),
                 skysafari_request_id=request_id,
             ):
                 return "Alignment requested."
@@ -1537,18 +1604,20 @@ def handle_sync_command(shared_state, _input_str: str):
                 mirror_alignment(
                     ra_deg,
                     dec_deg,
-                    frame="catalog" if is_stellarium else "of_date",
+                    frame="catalog" if catalog else "of_date",
                 )
             except Exception:
                 logger.exception("Visual shadow alignment unavailable")
         imu_aligned = _set_imu_alignment_from_target_if_no_solve(
             shared_state, ra_deg, dec_deg
         )
+    if stop_epoch is not None and stop_epoch != _last_stop():
+        return "Alignment cancelled."
     indi_synced = _queue_indi_sync_if_enabled(ra_deg, dec_deg)
     tracking_target_set = False
     if (
         goto_method == "mfnavis"
-        and goto_guide_queue is not None
+        and guide_queue is not None
         and (pifinder_aligned or imu_aligned or indi_synced)
     ):
         tracking_command = {"type": "set_tracking_target", "ra": ra_deg, "dec": dec_deg}
@@ -1556,9 +1625,13 @@ def handle_sync_command(shared_state, _input_str: str):
             tracking_command["alignment_target_pixel"] = list(
                 shared_state.target_pixel()
             )
-        goto_guide_queue.put(tracking_command)
+        guide_queue.put(tracking_command)
         tracking_target_set = True
-    if pifinder_aligned:
+    if target_source == "keypad" and not (
+        pifinder_aligned or imu_aligned or indi_synced
+    ):
+        return "Alignment unavailable."
+    if pifinder_aligned and target_source != "keypad":
         _publish_push_target(shared_state, ra_deg, dec_deg, preserve_name=True)
     logger.info(
         "SkySafari sync handled: target_source=%s goto_method=%s "
@@ -2075,6 +2148,7 @@ def run_server(
     p_align_command_queue=None,
     p_align_response_queue=None,
     p_console_queue=None,
+    p_keypad_align_queue=None,
 ):
     MultiprocLogging.configurer(log_queue)
     global ui_queue, mountcontrol_queue, goto_guide_queue, pos_server_config
@@ -2085,6 +2159,8 @@ def run_server(
     goto_guide_queue = p_goto_guide_queue
     align_command_queue = p_align_command_queue
     align_response_queue = p_align_response_queue
+    global keypad_align_queue
+    keypad_align_queue = p_keypad_align_queue
     console_queue = p_console_queue
     pos_server_config = config.Config()
     _config_last_loaded = time.monotonic()

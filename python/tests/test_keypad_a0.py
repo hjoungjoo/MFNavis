@@ -30,27 +30,27 @@ def tap(index):
 @pytest.mark.parametrize(
     "index,name,code,number,release",
     [
-        (0, "SW1_DOWN", 3, 2, 0),
+        (0, "SW1_DOWN", 3, None, 0),
         (1, "SW2_DOWN", 108, None, K.DOWN),
         (2, "SW3", 373, None, 0),
         (3, "F0", 11, None, 0),
         (4, "SW11", 28, None, K.SQUARE),
-        (5, "SW1_RIGHT", 7, 6, 0),
+        (5, "SW1_RIGHT", 7, None, 0),
         (6, "SW2_RIGHT", 106, None, K.RIGHT),
         (7, "F1", 2, None, 0),
         (8, "F2", 3, None, 0),
         (9, "SW12", 4, None, K.MINUS),
-        (10, "SW1_LEFT", 5, 4, 0),
+        (10, "SW1_LEFT", 5, None, 0),
         (11, "SW2_LEFT", 105, None, K.LEFT),
         (12, "F4", 5, None, 0),
         (13, "F5", 6, None, 0),
         (14, "SW13", 7, None, K.PLUS),
-        (15, "SW1_CENTER", 6, 5, 0),
+        (15, "SW1_CENTER", 6, None, 0),
         (16, "SW2_CENTER", 256, None, 0),
         (17, "F7", 8, None, 0),
         (18, "F8", 9, None, 0),
         (19, "F9", 10, None, 0),
-        (20, "SW1_UP", 9, 8, 0),
+        (20, "SW1_UP", 9, None, 0),
         (21, "SW2_UP", 103, None, K.UP),
     ],
 )
@@ -147,9 +147,11 @@ def test_arrow_repeat_does_not_duplicate_action_on_release():
 
 def test_number_hold_keeps_single_press_and_a_real_release():
     pad = A0Keypad(matrix_keys())
-    (press,) = settle(pad, {0}, 0)
+    settle(pad, {MODE}, -1)
+    settle(pad, set(), -0.9)
+    (press,) = settle(pad, {8}, 0)
     assert press["keycode"] == K.number_press_key(2)
-    assert pad.update({0}, 4) == []
+    assert pad.update({8}, 4) == []
     assert settle(pad, set(), 5)[0]["keycode"] == K.number_release_key(2)
 
 

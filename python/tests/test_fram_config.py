@@ -479,3 +479,67 @@ def test_unknown_filesystem_version_is_not_overwritten(store, paths):
         fc.startup_sync(*paths, store=store)
     assert bytes(store.bus.memory) == original
     assert paths[0].read_bytes() == local
+
+
+def test_ui_five_second_batch_preserves_external_updates(live_config, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    from PiFinder import ui_tasks
+
+    external, store, paths = live_config
+    now = 10.0
+    monkeypatch.setattr(ui_tasks, "time", SimpleNamespace(monotonic=lambda: now))
+    cfg = ui_tasks.UIConfig()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        cfg.enable_deferred_saves(pool)
+        cfg.set_option("display_brightness", 100)
+        now += 4.9
+        cfg.set_option("display_brightness", 120)
+        cfg.set_option("sleep_timeout", "30s")
+        cfg.set_option("session.indi_goto_method", "off")
+        external.set_option("gps_baud_rate", 4800)
+        before = store.latest()["generation"]
+        cfg.load_config()
+        now += 4.99
+        assert cfg.poll_saves() and cfg._save is None
+        assert cfg.get_option("display_brightness") == 120
+        assert store.latest()["generation"] == before
+        now += 0.02
+        assert cfg.poll_saves()
+        cfg._save.result(timeout=3)
+        assert cfg.poll_saves()
+        assert store.latest()["generation"] == before + 1
+        assert cfg.get_option("display_brightness") == 120
+        data = fc.read_settings(fc.open_filesystem(paths[2], store))
+        assert data["display_brightness"] == 120 and data["sleep_timeout"] == "30s"
+        assert data["gps_baud_rate"] == 4800
+        assert "session.indi_goto_method" not in data
+        cfg.set_option("display_brightness", 120)
+        cfg.flush_saves()
+        assert store.latest()["generation"] == before + 1
+
+
+def test_ui_recovers_failed_save_and_flushes_newer_value_on_exit(live_config):
+    from concurrent.futures import ThreadPoolExecutor
+    from PiFinder.ui_tasks import UIConfig
+
+    _, store, paths = live_config
+    cfg = UIConfig()
+    original = paths[0].read_bytes()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        cfg.enable_deferred_saves(pool)
+        cfg.set_option("display_brightness", 110)
+        cfg.set_option("screen_off_timeout", "10m")
+        cfg._due = 0
+        store.bus.fail_at = store.bus.writes + 2
+        cfg.poll_saves()
+        cfg.set_option("display_brightness", 130)
+        with pytest.raises(OSError):
+            cfg._save.result(timeout=3)
+        assert cfg.poll_saves() is False
+        assert cfg.get_option("display_brightness") == 130
+        assert paths[0].read_bytes() == original
+        cfg.flush_saves()
+    saved = fc.read_settings(fc.open_filesystem(paths[2], store))
+    assert saved["display_brightness"] == 130
+    assert saved["screen_off_timeout"] == "10m"

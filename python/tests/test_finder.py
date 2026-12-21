@@ -595,3 +595,23 @@ def test_recovered_solve_does_not_reuse_imu_epoch(imu_only, monkeypatch, trusted
     orientation = finder._draw_orientation_indicator.call_args.args[0]
     assert orientation.up_label == ("Zenith" if trusted else "NCP")
     assert orientation.is_fallback is not trusted
+
+
+def test_remote_stop_cancels_pending_finder_goto(finder):
+    epoch = SimpleNamespace(value=3)
+    finder.command_queues["mountcontrol"].stop_epoch = epoch
+    finder.update()
+    finder.key_goto()
+    epoch.value = 4
+    advance(finder, 1.1)
+    assert finder.command_queues["goto_guide"].empty()
+
+
+def test_function_goto_requires_solve_after_settling(finder):
+    finder.update()
+    finder.key_goto()
+    current = solution()
+    current.solve_source = SolveSource.IMU
+    finder.shared_state.solution = lambda: current
+    advance(finder, 1.1)
+    assert finder.command_queues["goto_guide"].empty()

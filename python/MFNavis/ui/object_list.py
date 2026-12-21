@@ -132,6 +132,8 @@ class UIObjectList(UITextMenu):
     Displayes a list of objects
     """
 
+    zero_is_stop = False  # Digits select catalog entries, including 0.
+
     __help_name__ = "object_list"
     __title__ = "OBJECTS"
     checkmark = "󰄵"

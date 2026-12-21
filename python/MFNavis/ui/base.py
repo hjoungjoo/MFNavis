@@ -166,6 +166,7 @@ class RotatingInfoDisplay:
 
 
 class UIModule:
+    show_overlay: Callable[[Image.Image, float], None] | None = None
     __title__ = "BASE"
     __help_name__ = ""
     allow_object_details = True
@@ -376,10 +377,9 @@ class UIModule:
         )
 
     def message(self, message, timeout: float = 2, size=None):
-        """
-        Creates a box with text in the center of the screen.
-        Waits timeout in seconds
-        """
+        """Draw a temporary overlay without changing the page's pixels."""
+        layer = Image.new("RGBA", self.screen.size)
+        draw = ImageDraw.Draw(layer)
         if size is None:
             # Centre the popup box on the screen, deriving from the display
             # resolution (was hardcoded to 128: (5, 44, 123, 84)).
@@ -390,30 +390,33 @@ class UIModule:
             size = (x0, y0, x0 + box_w, y0 + box_h)
 
         # shadow
-        self.draw.rectangle(
+        draw.rectangle(
             (size[0] + 5, size[1] + 5, size[2] + 5, size[3] + 5),
             fill=self.colors.get(0),
             outline=self.colors.get(0),
         )
-        self.draw.rectangle(size, fill=self.colors.get(0), outline=self.colors.get(128))
+        draw.rectangle(size, fill=self.colors.get(0), outline=self.colors.get(128))
 
         line_length = int((size[2] - size[0]) / self.fonts.bold.width)
         message = " " * int((line_length - len(message)) / 2) + message
 
-        self.draw.text(
+        draw.text(
             (size[0] + 4, size[1] + 5),
             message,
             font=self.fonts.bold.font,
             fill=self.colors.get(255),
         )
-        screen_to_display = self.screen.convert(self.display.mode)
+        show = getattr(self, "show_overlay", None)
+        if show is not None:
+            show(layer, timeout)
+            return
+        # Standalone pages (e.g. startup) have no MenuManager.
+        frame = self.screen.copy()
+        frame.paste(layer, mask=layer)
+        screen_to_display = frame.convert(self.display.mode)
         self.display.display(screen_to_display)
-
-        # Update shared state so web interface shows the popup message
         if self.shared_state:
             self.shared_state.set_screen(screen_to_display)
-
-        self.ui_state.set_message_timeout(timeout + time.time())
 
     def _draw_titlebar_rotating_info(self, x, y, fg):
         """Draw rotating constellation/SQM in title bar (dark text on gray bg)."""
@@ -544,10 +547,6 @@ class UIModule:
         writes to display
         """
         self._guide_send_motion_keepalive()
-
-        # Don't redraw screen if message popup is active
-        if time.time() < self.ui_state.message_timeout():
-            return None
 
         if title_bar:
             fg = self.colors.get(0)
@@ -948,7 +947,7 @@ class UIModule:
             # target (plain menus / status) the key is unused.
             if target is None:
                 return False
-            if self.config_object.get_option("indi_goto_method", "mfnavis") == "off":
+            if self._effective_goto_method() == "off":
                 self.message(_("GoTo Off"), 1)
                 return True
             command = {

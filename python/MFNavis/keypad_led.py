@@ -137,6 +137,8 @@ class WS2812Keypad:
     """Red keypad illumination and location/time status using RP1 PIO."""
 
     LED_COUNT = 16
+    BUTTON_LEDS = range(1, 13)  # SW3..SW14, including Mode and Square
+    UNAVAILABLE_RATIO = 0.20
     MODE_LED = 14
     STATUS_LED = 15  # Schematic LED numbers are one-based in the GRB chain.
     STATUS_LEVEL = 16
@@ -152,6 +154,8 @@ class WS2812Keypad:
         self._pin = digitalio.DigitalInOut(board.D12)
         self._level = 0
         self._numeric_mode = False
+        self._indicators: dict[int, str] = {}
+        self._blink_on = True
         self._status = (False, False)
         self._status_since = 0.0
         self._status_on = False
@@ -179,6 +183,11 @@ class WS2812Keypad:
         """Red channel of a regular button in the last frame sent to the strip."""
         return self._frame[1] if self._frame is not None else None
 
+    @property
+    def red_levels(self):
+        """Last transmitted levels in schematic order LED1..LED16."""
+        return list(self._frame[1::3]) if self._frame is not None else []
+
     def set_power_mode(self, screen):
         self._screen = screen
         self._render()
@@ -188,6 +197,18 @@ class WS2812Keypad:
             return
         self._numeric_mode = enabled
         self._render()
+
+    @property
+    def numeric_mode(self):
+        return self._numeric_mode
+
+    def update_indicators(self, states, now):
+        # One second period. Never wake the OLED or alter the user's brightness.
+        blink_on = now % 1.0 < 0.5
+        if self._indicators != states or self._blink_on != blink_on:
+            self._indicators = states
+            self._blink_on = blink_on
+            self._render()
 
     def update_location_time(self, location_ready: bool, time_ready: bool, now: float):
         if self._pin is None:
@@ -212,6 +233,21 @@ class WS2812Keypad:
 
     def _render(self):
         frame = bytearray((0, self._level, 0)) * self.LED_COUNT
+        levels = {
+            "off": 0,
+            "on": self._level,
+            # Keep unavailable keys distinct from unassigned keys even in sleep.
+            "dim": max(1, round(self._level * self.UNAVAILABLE_RATIO))
+            if self._level
+            else 0,
+            "blink": self._level if self._blink_on else 0,
+        }
+        for number, state in self._indicators.items():
+            # Switch all button LEDs in the same frame as the mode pixel.
+            # Keep the current function states for immediate restoration.
+            if self._numeric_mode and number in self.BUTTON_LEDS:
+                continue
+            frame[(number - 1) * 3 + 1] = levels[state]
         mode_red = (self.MODE_LED - 1) * 3 + 1
         status_red = (self.STATUS_LED - 1) * 3 + 1
         frame[mode_red] = self._level if self._numeric_mode else 0

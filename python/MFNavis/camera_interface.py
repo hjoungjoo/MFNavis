@@ -1046,6 +1046,10 @@ class CameraInterface:
                             transient_exposure = command.startswith(
                                 "set_exp_transient:"
                             )
+                            persist_exposure = (
+                                not transient_exposure
+                                and not command.startswith("set_exp_ui:")
+                            )
                             exp_value = command.split(":")[1]
                             if exp_value in ("auto", "auto_star"):
                                 # Enable auto-exposure mode. "auto" runs the
@@ -1077,7 +1081,7 @@ class CameraInterface:
                                     self.reset_framewise_auto_star(
                                         gain_locked=self._gain_mode == "manual"
                                     )
-                                if not transient_exposure:
+                                if persist_exposure:
                                     cfg.set_option("camera_exp", exp_value)
                                 if exp_value == "auto_star":
                                     console_queue.put("CAM: Auto-Exp (Star)")
@@ -1120,7 +1124,7 @@ class CameraInterface:
                                 # Calibration uses transient manual exposures;
                                 # never persist those over the user's saved
                                 # auto/manual choice.
-                                if not transient_exposure:
+                                if persist_exposure:
                                     cfg.set_option("camera_exp", self.exposure_time)
                                 console_queue.put("CAM: Exp=" + str(self.exposure_time))
                                 logger.info(

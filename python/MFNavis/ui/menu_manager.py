@@ -214,13 +214,10 @@ class MenuManager:
         dyn_menu_indi(self.config_object)
         self.preload_modules()
 
-    def screengrab(self):
+    def screenshot_path(self):
         self.ss_count += 1
         filename = f"{self.stack[-1].__uuid__}_{self.ss_count :0>3}_{self.stack[-1].title.replace('/','-')}"
-        ss_imagepath = self.ss_path + f"/{filename}.png"
-        ss = self.shared_state.screen().copy()
-        ss.save(ss_imagepath)
-        print(ss_imagepath)
+        return os.path.join(self.ss_path, filename + ".png")
 
     def remove_from_stack(self) -> None:
         if len(self.stack) > 1:
@@ -283,6 +280,7 @@ class MenuManager:
             if item.get("stateful", False):
                 item["state"] = self.stack[-1]
 
+        self.stack[-1].show_overlay = self.show_overlay
         self.stack[-1].active()
         if len(self.stack) > 1:
             self._stack_anim_counter = time.time() + self.config_object.get_option(
@@ -292,6 +290,42 @@ class MenuManager:
 
     def message(self, message: str, timeout: float) -> None:
         self.stack[-1].message(message, timeout)
+
+    _overlay: Image.Image | None = None
+    _overlay_until = 0.0
+
+    @property
+    def overlay_active(self):
+        return self._overlay is not None or self.error_dialog is not None
+
+    def show_overlay(self, layer: Image.Image, timeout: float) -> None:
+        if self.error_dialog is not None:
+            return
+        self._overlay = layer
+        self._overlay_until = time.monotonic() + timeout
+        self.ui_state.set_message_timeout(time.time() + timeout)
+        self.invalidate_output()
+        self._redraw_overlay()
+
+    def _redraw_overlay(self):
+        if self.help_images is not None:
+            self.update_screen(self.help_images[self.help_image_index])
+        elif self.marking_menu_stack:
+            self.display_marking_menu()
+        else:
+            self.update_screen(self.stack[-1].screen)
+
+    def dismiss_overlay(self):
+        if self._overlay is None:
+            return
+        self._overlay = None
+        self.ui_state.set_message_timeout(0)
+        self.invalidate_output()
+        # Help and marking menus don't have a regular redraw loop.
+        if self.error_dialog is None and (
+            self.help_images is not None or self.marking_menu_stack
+        ):
+            self._redraw_overlay()
 
     def show_error(self, error) -> None:
         if not requires_error_dialog(error):
@@ -308,7 +342,7 @@ class MenuManager:
             )
         self.error_dialog.add_error(error)
         # Errors outrank transient speed/settings messages.
-        self.ui_state.set_message_timeout(0)
+        self.dismiss_overlay()
 
     def consume_error_key(self, keycode) -> bool:
         if self.error_dialog is None:
@@ -383,7 +417,9 @@ class MenuManager:
             option,
         )
         self.update_screen(marking_menu_image)
-        time.sleep(0.15)
+        # Hold this frame until the next menu refresh, without blocking keys
+        # or motion keepalives. A page change invalidates the deadline.
+        self._next_output = time.monotonic() + 0.15
 
     adaptive_output = False
     output_idle = False
@@ -395,6 +431,8 @@ class MenuManager:
         self._next_output = 0.0
 
     def update(self) -> None:
+        if self._overlay is not None and time.monotonic() >= self._overlay_until:
+            self.dismiss_overlay()
         if self.error_dialog is not None:
             self.error_dialog.update()
             self.ui_state.set_message_timeout(0)
@@ -462,16 +500,15 @@ class MenuManager:
         """
         Put an image on the display
         """
+        if self._overlay is not None and self.error_dialog is None:
+            screen_image = screen_image.copy()
+            screen_image.paste(self._overlay, mask=self._overlay)
         screen_to_display = screen_image.convert(self.display_class.device.mode)
 
         # Always update the logical UI state so the API reflects the current stack top,
         # even while a visual message popup is displayed.
         if self.shared_state:
             self.shared_state.set_current_ui_state(self.serialize_current_ui_state())
-
-        if time.time() < self.ui_state.message_timeout():
-            self.invalidate_output()
-            return None
 
         if self.adaptive_output:
             pixels = screen_to_display.tobytes()

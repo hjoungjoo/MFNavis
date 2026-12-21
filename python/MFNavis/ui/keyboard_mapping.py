@@ -45,7 +45,7 @@ class UIKeyboardMapping(UITextMenu):
             and self._config.get_option("board_mode") == A0_MODE
         ):
             items.append({"name": _("F Keys"), "value": "__functions__"})
-        for action, label in keyboard_mapping.ACTIONS:
+        for action, label in keyboard_mapping.available_actions(self._config):
             identifier = mapping.get(action, "")
             display = keyboard_mapping.key_label(identifier) if identifier else "-"
             items.append({"name": f"{_(label)}: {display}", "value": action})
@@ -59,7 +59,7 @@ class UIKeyboardMapping(UITextMenu):
             self._current_item_index = max(0, len(self._menu_items) - 1)
 
     def _action_label(self, action: str) -> str:
-        for candidate, label in keyboard_mapping.ACTIONS:
+        for candidate, label in keyboard_mapping.available_actions(self._config):
             if candidate == action:
                 return _(label)
         return action
@@ -109,7 +109,7 @@ class UIKeyboardMapping(UITextMenu):
 
     def _open_function_actions(self, _menu, *, identifier: str):
         choices = [(None, _("Off"))] + [
-            (action, _(label)) for action, label in keyboard_mapping.ACTIONS
+            (action, _(label)) for action, label in keyboard_mapping.A0_ACTIONS
         ]
         self.add_to_stack(
             {

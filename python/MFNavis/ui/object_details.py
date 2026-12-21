@@ -769,9 +769,7 @@ class UIObjectDetails(UIModule):
     def _push_guidance_coordinates(self):
         """Select display coordinates only; never change control or tracking."""
         status = getattr(self, "_push_pointing_status", {})
-        mount_mode = (
-            self.config_object.get_option("indi_goto_method", "mfnavis") == "indi_mount"
-        )
+        mount_mode = self._effective_goto_method() == "indi_mount"
         keys = ("mount",) if mount_mode else ("display", "solved", "imu")
         sources = {
             "solve": "S",

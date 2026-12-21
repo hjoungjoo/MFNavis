@@ -3701,6 +3701,9 @@ class IndiGotoGuideService:
             "final_sync_sent": self.final_sync_sent,
             "optical_arrival_confirmed": self.optical_arrival_confirmed,
             "pulse_alignment_unreliable": self.pulse_alignment_unreliable,
+            "alignment_pending": bool(
+                getattr(getattr(self, "alignment_dispatcher", None), "pending", None)
+            ),
             "user_arrival_pending": self.user_arrival_pending,
             "tracking_target_ra": self.tracking_target_ra,
             "tracking_target_dec": self.tracking_target_dec,

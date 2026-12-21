@@ -88,6 +88,32 @@ def _power_manager(shared_state, sleep_timeout="30s"):
     return manager
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "start,steps",
+    [
+        (100, [(True, 120), (True, 144), (False, 130)]),
+        (250, [(True, 255), (True, 255)]),
+        (1, [(False, 0), (False, 0), (True, 2)]),
+    ],
+)
+def test_brightness_shortcuts_show_latest_applied_level(monkeypatch, start, steps):
+    from unittest.mock import Mock
+
+    apply, menu = Mock(), Mock()
+    monkeypatch.setattr(main, "set_brightness", apply)
+    cfg = _Cfg({"display_brightness": start})
+    level = start
+    for increase, expected in steps:
+        level = main.adjust_screen_brightness(
+            level, increase=increase, cfg=cfg, menu=menu
+        )
+        assert level == cfg.get_option("display_brightness") == expected
+        apply.assert_called_with(expected, cfg)
+        menu.message.assert_called_with(f"OLED {expected}/255", timeout=1.5)
+    assert menu.message.call_count == len(steps)
+
+
 def test_livecam_processing_holds_the_unit_awake():
     # The legacy display still stays awake during LiveCam.
     shared_state = _PowerSharedState({"processing_enabled": True}, power_state=0)

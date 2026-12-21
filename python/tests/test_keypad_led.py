@@ -1,6 +1,6 @@
 """A0 register protocol, safe failure, and legacy board selection."""
 
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -302,3 +302,84 @@ def test_oled_off_keeps_dimmed_keys_and_status_until_shutdown(ws2812_hardware):
     assert tuple(writer.call_args.args[1][40:44:3]) == (8, 4)
     driver.close()
     assert writer.call_args.args[1] == bytearray(48)
+
+
+def test_individual_key_states_survive_sleep_and_mode_changes(ws2812_hardware):
+    _, _, writer = ws2812_hardware
+    driver = keypad_led.WS2812Keypad()
+    driver.set_brightness(12.75)
+    states = {3: "off", 4: "dim", 7: "blink", 5: "on", 16: "dim"}
+    driver.update_indicators(states, 1.1)
+
+    def red():
+        return list(writer.call_args.args[1][1::3])
+
+    assert red() == [33, 33, 0, 7, 33, 33, 33, 33, 33, 33, 33, 33, 33, 0, 0, 7]
+    driver.set_brightness(3.15)
+    driver.set_power_mode("off")
+    driver.set_numeric_mode(True)
+    assert red() == [8] * 14 + [0, 2]
+    driver.update_indicators(states, 1.6)
+    assert red() == [8] * 14 + [0, 2]
+    driver.set_numeric_mode(False)
+    assert red() == [8, 8, 0, 2, 8, 8, 0, 8, 8, 8, 8, 8, 8, 0, 0, 2]
+    driver.update_indicators(states, 2.1)
+    assert red()[6] == 8
+    driver.set_brightness(0)
+    assert not any(red())
+
+
+@pytest.mark.parametrize(
+    "screen,level", [("on", 20), ("dim", 5), ("off", 5), ("on", 0)]
+)
+def test_numeric_mode_lights_all_buttons_and_restores_latest_states(
+    ws2812_hardware, screen, level
+):
+    from PiFinder import main
+    from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
+
+    driver = keypad_led.WS2812Keypad()
+    driver.set_power_mode(screen)
+    driver.set_brightness(level * 100 / 255)
+    driver.update_location_time(True, True, 1.0)
+    driver.update_indicators({**dict.fromkeys(range(1, 13), "off"), 16: "dim"}, 1.0)
+    status = driver.red_levels[14]
+    pad = A0Keypad(matrix_keys())
+
+    def toggle(t):
+        for i, keys in enumerate(({MODE}, set())):
+            now = t + i * 0.1
+            pad.update(keys, now)
+            for event in pad.update(keys, now + 0.04):
+                main.update_keypad_mode(event)
+
+    with patch.object(main, "keypad_led", driver):
+        toggle(1)
+        assert driver.red_levels == [level] * 14 + [status, level // 5]
+        states = {3: "off", 6: "off", 7: "blink", 8: "dim", 13: "on", 16: "blink"}
+        for now in (1.6, 2.1, 2.6):
+            driver.update_indicators(states, now)
+            assert driver.red_levels[:12] == [level] * 12
+        assert driver.red_levels[12:] == [level, level, status, 0]
+        toggle(3)
+        assert driver.red_levels[13] == 0
+        assert driver.red_levels[2] == driver.red_levels[5] == driver.red_levels[6] == 0
+        assert driver.red_levels[7] == level // 5
+
+
+@pytest.mark.parametrize(
+    "screen,level,unavailable",
+    [("on", 20, 4), ("dim", 5, 1), ("off", 5, 1), ("off", 2, 1), ("on", 0, 0)],
+)
+def test_unavailable_mount_keys_contrast(ws2812_hardware, screen, level, unavailable):
+    driver = keypad_led.WS2812Keypad()
+    driver.set_power_mode(screen)
+    driver.set_brightness(level * 100 / 255)
+    mount_leds = (8, 12, 7, 5)  # <, >, G, X
+    driver.update_indicators(
+        {1: "on", 3: "off", 6: "off", **dict.fromkeys(mount_leds, "dim")}, 1.0
+    )
+    frame = driver.red_levels
+    assert frame[0] == level
+    assert frame[2] == frame[5] == 0
+    assert all(frame[number - 1] == unavailable for number in mount_leds)

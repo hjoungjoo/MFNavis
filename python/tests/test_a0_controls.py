@@ -1,0 +1,366 @@
+"""Exercise actual A0 events, UI routing and the PCB's one-based LED order."""
+
+from queue import Queue
+from types import SimpleNamespace
+from unittest.mock import Mock
+import time
+
+import pytest
+
+import PiFinder.i18n  # noqa: F401
+from PiFinder import a0_controls, keyboard_mapping, pos_server
+from PiFinder.board_config import A0_MODE
+from PiFinder.keyboard_interface import KeyboardInterface as K
+from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
+from PiFinder.ui.finder import UIFinder
+from PiFinder.ui.indi import UIIndiGuide, UIIndiMultiPointAlign
+from PiFinder.ui.object_details import UIObjectDetails
+from PiFinder.ui.object_list import UIObjectList
+from PiFinder.ui.radec_entry import UIRADecEntry
+from PiFinder.ui.text_menu import UITextMenu
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture
+def rig(monkeypatch):
+    values = dict(board_mode=A0_MODE, mount_control=True, indi_goto_method="mfnavis")
+    config = SimpleNamespace(get_option=values.get, set_option=values.__setitem__)
+    queues = {k: Queue() for k in ("mountcontrol", "goto_guide")}
+    menu = SimpleNamespace(
+        stack=[],
+        help_images=None,
+        error_dialog=None,
+        marking_menu_stack=[],
+        message=Mock(),
+        key_goto=Mock(),
+    )
+    mount = dict(state="connected", connection_established=True)
+    guide = {}
+    monkeypatch.setattr(
+        a0_controls,
+        "recent_status",
+        lambda name: mount if name.startswith("mount") else guide,
+    )
+    controls = a0_controls.A0Controls(menu, config, queues, Queue())
+    manager = keyboard_mapping.KeyboardMappingManager()
+    manager.start(Queue(), queues["mountcontrol"], config)
+    manager.attach_controls(controls)
+    pad = A0Keypad(matrix_keys())
+    now = 0.0
+
+    def press(*indices):
+        nonlocal now
+        now += 0.2
+        pad.update(set(indices), now)
+        return [
+            manager.handle_event(e, now) for e in pad.update(set(indices), now + 0.04)
+        ]
+
+    def tap(index):
+        return press(index) + press()
+
+    def screen(cls):
+        page = cls.__new__(cls)
+        if cls is UIObjectDetails:
+            page.object = SimpleNamespace(ra=42, dec=0)
+        if cls is UIFinder:
+            page._goto_due_at = None
+            page._displayed_center = None
+        page.config_object = config
+        page.command_queues = queues
+        page.message = Mock()
+        menu.stack = [page]
+        return page
+
+    screen(UITextMenu)
+    return SimpleNamespace(
+        controls=controls,
+        menu=menu,
+        screen=screen,
+        values=values,
+        press=press,
+        tap=tap,
+        mount=mount,
+        guide=guide,
+        manager=manager,
+        leds=lambda: controls.function_led_states(manager.bindings),
+        commands=queues["mountcontrol"],
+        goto=queues["goto_guide"],
+    )
+
+
+@pytest.mark.parametrize(
+    "index,direction", [(0, "south"), (5, "east"), (10, "west"), (20, "north")]
+)
+def test_left_stick_is_independent_of_input_page_and_mode(rig, index, direction):
+    rig.screen(UIObjectList)
+    assert rig.tap(15) == [None, None]
+    for _ in range(2):
+        assert rig.tap(index) == [None, None]
+        assert rig.commands.get_nowait()["direction"] == direction
+        assert rig.commands.get_nowait() == {"type": "stop_movement"}
+        rig.tap(MODE)
+    rig.mount["connection_established"] = False
+    rig.tap(index)
+    assert rig.commands.empty()
+
+
+def test_loss_during_jog_stops_keepalives_and_does_not_restart(rig):
+    rig.press(20)
+    rig.commands.get_nowait()
+    rig.mount["state"] = "disconnected"
+    rig.manager.tick(1)
+    rig.mount["state"] = "connected"
+    rig.manager.tick(20)
+    rig.press()
+    assert rig.commands.get_nowait() == {"type": "stop_movement"}
+    assert rig.commands.empty()
+
+
+def test_corner_keys_only_block_mount_shortcuts(rig):
+    rig.tap(MODE)
+    for index, digit in [(17, 7), (19, 9), (7, 1), (9, 3)]:
+        for cls in (UIObjectDetails, UITextMenu, UIIndiGuide, UIFinder):
+            rig.screen(cls)
+            assert rig.tap(index) == [None, None]
+        for cls in (UIObjectList, UIRADecEntry):
+            rig.screen(cls)
+            assert rig.tap(index) == [
+                K.number_press_key(digit),
+                K.number_release_key(digit),
+            ]
+        page = rig.screen(UIIndiMultiPointAlign)
+        page._stage = page._STAGE_POINTS
+        assert rig.tap(index)[0] == K.number_press_key(digit)
+        page._stage = page._STAGE_ADJUST
+        assert rig.tap(index) == [None, None]
+    rig.screen(UITextMenu)
+    assert rig.manager.handle_event(
+        keyboard_mapping.make_event(2, True, K.number_press_key(1))
+    ) == K.number_press_key(1)
+    for index, digit in [(18, 8), (12, 4), (13, 5), (14, 6), (8, 2), (3, 0)]:
+        assert rig.tap(index)[0] == K.number_press_key(digit)
+
+
+def test_method_switch_and_led_locations(rig):
+    for expected in ["off", "indi_mount", "mfnavis"]:
+        rig.tap(7)
+        assert rig.values["session.indi_goto_method"] == expected
+        assert rig.values["indi_goto_method"] == "mfnavis"
+        assert rig.goto.get_nowait() == dict(
+            type="set_goto_method", goto_method=expected
+        )
+    rig.tap(18)
+    rig.tap(19)
+    assert [rig.commands.get_nowait()["type"] for _ in range(2)] == [
+        "reduce_slew_rate",
+        "increase_slew_rate",
+    ]
+    assert rig.leds() == {
+        1: "on",
+        2: "on",
+        3: "off",
+        4: "dim",
+        5: "dim",
+        6: "off",
+        7: "dim",
+        8: "on",
+        9: "on",
+        10: "dim",
+        11: "dim",
+        12: "on",
+        13: "on",
+        16: "on",
+    }
+
+
+def test_alignment_and_goto_follow_target_and_connection(rig):
+    page = rig.screen(UIObjectDetails)
+    page.object = SimpleNamespace(ra=12.0, dec=0.0)
+    rig.guide.update(phase="pifinder_goto", active_target_ra=3, active_target_dec=4)
+    assert rig.leds()[7] == "blink" and rig.leds()[5] == "on"
+    rig.values["mount_control"] = False
+    rig.tap(17)
+    assert rig.controls.align_queue.get_nowait()[1] == (12, 0)
+    for i in [5, 7, 8, 12, 16]:
+        assert rig.leds()[i] == "dim"
+    assert rig.leds()[4] == "blink"
+    rig.controls.alignment_result(1, "Coordinates matched.")
+    assert rig.leds()[4] == "on"
+    rig.values["mount_control"] = True
+    rig.screen(UITextMenu)
+    rig.tap(17)
+    assert rig.controls.align_queue.get_nowait()[1] == (3, 4)
+    rig.guide.update(
+        phase="native_tracking", tracking_target_ra=33, tracking_target_dec=44
+    )
+    assert rig.controls.alignment_target() == (33, 44)
+    assert rig.leds()[7] == "blink" and rig.leds()[5] == "on"
+    rig.mount.update(state="usb_absent")
+    assert all(rig.leds()[i] == "dim" for i in [5, 7, 8, 12])
+    rig.mount.update(state="connected")
+    rig.guide.clear()
+    assert rig.leds()[7] == rig.leds()[5] == "dim"
+
+
+def test_stop_cancels_held_jog_and_pending_finder_even_without_connection(rig):
+    page = rig.screen(UIFinder)
+    page._goto_due_at = 45
+    rig.press(0)
+    rig.commands.get_nowait()
+    rig.mount["connection_established"] = False
+    assert rig.manager.is_stop(dict(type="physical_keyboard", key_id="A0_F0"))
+    rig.press(0, 3)
+    rig.manager.tick(25)
+    rig.press()
+    assert page._goto_due_at is None
+    for q in (rig.commands, rig.goto):
+        assert q.get_nowait() == dict(type="stop_movement", stop_tracking=True)
+        assert q.empty()
+
+
+def test_non_target_does_not_align_or_slew_and_capture_suppresses_stop(rig):
+    rig.tap(17)
+    assert rig.controls.align_queue.empty()
+    rig.manager.start_capture()
+    rig.tap(3)
+    assert rig.manager.take_captured() == "A0_F0"
+    assert rig.goto.empty() and rig.commands.empty()
+    page = rig.screen(UIFinder)
+    page._displayed_center = (12, 20)
+    page._chart_pointing_source = "imu"
+    rig.tap(13)
+    rig.menu.key_goto.assert_not_called()
+    page._chart_pointing_source = "solve"
+    rig.tap(13)
+    rig.menu.key_goto.assert_called_once()
+
+
+def test_keypad_alignment_is_session_only_and_ignores_socket_target(monkeypatch):
+    requests, replies = Queue(), Queue()
+    monkeypatch.setattr(pos_server, "keypad_align_queue", requests)
+    monkeypatch.setattr(pos_server, "ui_queue", replies, raising=False)
+    monkeypatch.setattr(pos_server, "mountcontrol_queue", None)
+    monkeypatch.setattr(pos_server, "last_target_coordinates", (222, 55))
+    monkeypatch.setattr(pos_server, "_get_config_option", lambda name, default: default)
+    monkeypatch.setattr(pos_server, "_multipoint_align_active", lambda: False)
+    monkeypatch.setattr(pos_server, "_has_solved_pointing", lambda shared: True)
+    align = Mock(return_value=True)
+    monkeypatch.setattr(pos_server, "_align_pifinder_if_enabled", align)
+    shared = Mock()
+    shared.begin_skysafari_alignment.return_value = "ram"
+    requests.put((10, (12, 4), "mfnavis", 0, time.monotonic() + 5))
+    pos_server._poll_keypad_alignment(shared)
+    align.assert_called_once_with(shared, 12, 4, "ram")
+    assert replies.get_nowait() == ("keypad_align", 10, "Coordinates matched.")
+    assert pos_server.last_target_coordinates == (222, 55)
+    requests.put((11, (12, 4), "mfnavis", 1, time.monotonic() + 5))
+    pos_server._poll_keypad_alignment(shared)
+    assert replies.get_nowait()[2] == "Alignment cancelled."
+    assert align.call_count == 1
+
+
+@pytest.mark.parametrize("screen", ["dim", "off"])
+def test_first_stop_reaches_both_workers_but_normal_actions_only_wake(rig, screen):
+    from PiFinder import main
+
+    manager = main.BoardPowerManager(None, Mock(), Mock())
+    manager.screen = screen
+    pad = A0Keypad(matrix_keys())
+    for n, index in enumerate([7, 3]):
+        pad.update({index}, n)
+        (event,) = pad.update({index}, n + 0.04)
+        main.route_keypad_input(event, rig.manager, manager, rig.menu)
+        pad.update(set(), n + 0.1)
+        (event,) = pad.update(set(), n + 0.14)
+        main.route_keypad_input(event, rig.manager, manager, rig.menu)
+    assert "session.indi_goto_method" not in rig.values
+    assert (
+        rig.goto.get_nowait()
+        == rig.commands.get_nowait()
+        == {"type": "stop_movement", "stop_tracking": True}
+    )
+    assert rig.goto.empty() and rig.commands.empty()
+
+
+def test_remote_stop_does_not_restart_held_left_stick(rig):
+    rig.commands.stop_epoch = SimpleNamespace(value=3)
+    rig.press(20)
+    rig.commands.get_nowait()
+    rig.commands.stop_epoch.value = 4
+    rig.manager.tick(20)
+    rig.press()
+    assert rig.commands.empty()
+
+
+def test_inactive_mount_never_starts_left_jog_or_changes_speed(rig):
+    rig.values["mount_control"] = False
+    for index in [20, 18, 19]:
+        rig.tap(index)
+    rig.values["mount_control"] = True
+    rig.mount["mount_connected"] = False
+    for index in [20, 18, 19]:
+        rig.tap(index)
+    assert rig.commands.empty()
+
+
+def test_capture_stops_held_left_stick_before_consuming_release(rig):
+    rig.press(20)
+    rig.manager.start_capture()
+    rig.press()
+    rig.manager.tick(25)
+    assert rig.commands.get_nowait()["type"] == "manual_movement"
+    assert rig.commands.get_nowait() == {"type": "stop_movement"}
+    assert rig.commands.empty()
+
+
+def test_speed_change_led_tracks_request_and_stops_at_limit(rig):
+    rig.mount.update(manual_slew_rate=0)
+    assert rig.leds()[8] == "dim"
+    rig.mount.update(manual_slew_rate=1, manual_speed_apply_state="pending")
+    assert rig.leds()[12] == "blink"
+    rig.mount.update(manual_slew_rate=9, manual_speed_apply_state="applied")
+    assert rig.leds()[12] == "dim" and rig.leds()[8] == "on"
+
+
+def test_stop_and_jog_release_during_slow_settings_commit(rig, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from PiFinder import ui_tasks
+
+    monkeypatch.setattr(ui_tasks.utils, "data_dir", tmp_path)
+    cfg = ui_tasks.UIConfig()
+    entered, resume = Event(), Event()
+    saved = []
+
+    def blocked_save(batch):
+        entered.set()
+        assert resume.wait(4)
+        saved.append(batch.copy())
+
+    monkeypatch.setattr(cfg, "_commit", blocked_save)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        cfg.enable_deferred_saves(pool)
+        cfg.set_option("display_brightness", 70)
+        cfg._due = 0
+        cfg.poll_saves()
+        try:
+            assert entered.wait(2)
+            cfg.set_option("display_brightness", 90)
+            assert cfg.get_option("display_brightness") == 90
+            assert cfg.poll_saves()
+            rig.tap(20)
+            assert rig.commands.get_nowait()["direction"] == "north"
+            assert rig.commands.get_nowait() == {"type": "stop_movement"}
+            rig.tap(3)
+            for q in (rig.commands, rig.goto):
+                assert q.get_nowait() == {
+                    "type": "stop_movement",
+                    "stop_tracking": True,
+                }
+            assert not cfg._save.done()
+        finally:
+            resume.set()
+        cfg.flush_saves()
+    assert saved == [{"display_brightness": 70}, {"display_brightness": 90}]

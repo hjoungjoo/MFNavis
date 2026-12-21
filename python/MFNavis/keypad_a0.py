@@ -24,28 +24,28 @@ class Key:
 
 
 KEYS = {
-    "SW1_UP": Key("A0_SW1_UP", "SW1 Up: 8", 9, number=8),
-    "SW1_DOWN": Key("A0_SW1_DOWN", "SW1 Down: 2", 3, number=2),
-    "SW1_LEFT": Key("A0_SW1_LEFT", "SW1 Left: 4", 5, number=4),
-    "SW1_RIGHT": Key("A0_SW1_RIGHT", "SW1 Right: 6", 7, number=6),
-    "SW1_CENTER": Key("A0_SW1_CENTER", "SW1 Center: 5", 6, number=5),
-    "SW2_UP": Key("A0_SW2_UP", "SW2 Up", 103, release=K.UP, alt=K.ALT_UP, repeat=True),
+    "SW1_UP": Key("A0_SW1_UP", "L Up", 9),
+    "SW1_DOWN": Key("A0_SW1_DOWN", "L Down", 3),
+    "SW1_LEFT": Key("A0_SW1_LEFT", "L Left", 5),
+    "SW1_RIGHT": Key("A0_SW1_RIGHT", "L Right", 7),
+    "SW1_CENTER": Key("A0_SW1_CENTER", "L Center", 6),
+    "SW2_UP": Key("A0_SW2_UP", "R Up", 103, release=K.UP, alt=K.ALT_UP, repeat=True),
     "SW2_DOWN": Key(
-        "A0_SW2_DOWN", "SW2 Down", 108, release=K.DOWN, alt=K.ALT_DOWN, repeat=True
+        "A0_SW2_DOWN", "R Down", 108, release=K.DOWN, alt=K.ALT_DOWN, repeat=True
     ),
     "SW2_LEFT": Key(
-        "A0_SW2_LEFT", "SW2 Left", 105, release=K.LEFT, alt=K.ALT_LEFT, long=K.LNG_LEFT
+        "A0_SW2_LEFT", "R Left", 105, release=K.LEFT, alt=K.ALT_LEFT, long=K.LNG_LEFT
     ),
     "SW2_RIGHT": Key(
         "A0_SW2_RIGHT",
-        "SW2 Right",
+        "R Right",
         106,
         release=K.RIGHT,
         alt=K.ALT_RIGHT,
         long=K.LNG_RIGHT,
     ),
     # BTN_0 is a raw identity only; the center has no Enter/UI default.
-    "SW2_CENTER": Key("A0_SW2_CENTER", "SW2 Center (reserved)", 256),
+    "SW2_CENTER": Key("A0_SW2_CENTER", "R Center (reserved)", 256),
     "SW3": Key("A0_SW3", "SW3: Keypad mode", 373),  # Linux KEY_MODE
     "SW4": Key("A0_SW4", "SW4: 1", 2, number=1),
     "SW5": Key("A0_SW5", "SW5: 4", 5, number=4),
@@ -71,7 +71,15 @@ _FUNCTION_KEYS = {
     key.identifier: Key(f"A0_F{key.number}", f"F{key.number}", key.code)
     for key in (KEYS[f"SW{n}"] for n in (7, 4, 8, 5, 9, 6, 10, 14))
 }
-FUNCTION_LABELS = {key.identifier: key.label for key in _FUNCTION_KEYS.values()}
+# Physical order, top to bottom. Legends are not USB key codes.
+FUNCTION_LABELS = {
+    f"A0_F{digit}": f"{legend} (F{digit})"
+    for digit, legend in zip("78945120", "A<>BGCSX")
+}
+LEFT_JOG = {
+    KEYS[f"SW1_{direction}"].identifier: f"mount_{direction.lower()}"
+    for direction in ("UP", "DOWN", "LEFT", "RIGHT")
+}
 KEY_LABELS = {key.identifier: key.label for key in KEYS.values()} | FUNCTION_LABELS
 _DEFAULT_MODE_KEYS = {
     **_FUNCTION_KEYS,

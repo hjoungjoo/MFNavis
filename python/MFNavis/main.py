@@ -23,13 +23,12 @@ import time
 import queue
 import datetime
 import json
-import uuid
 import logging
 import argparse
-import pickle
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from pathlib import Path
-from PIL import Image, ImageOps
+from PIL import Image
 from multiprocessing import Process, Queue
 from multiprocessing import Event
 from PiFinder.tracking_commands import PriorityMountQueue
@@ -56,7 +55,7 @@ from PiFinder.ui.menu_manager import MenuManager
 
 from PiFinder.state import SharedStateObj, UIState
 
-from PiFinder.image_util import subtract_background
+from PiFinder.ui_tasks import UIConfig, SnapshotJobs
 
 from PiFinder.displays import DisplayBase, get_display
 
@@ -79,6 +78,8 @@ display_device: DisplayBase = DisplayBase()
 keypad_led = None
 _detected_board_mode = None
 _startup_lock_acquired = False
+_ui_running = False
+_terminate_requested = False
 USER_LOCATION_SOURCES = {"WEB", "MANUAL"}
 USER_LOCATION_PREFIXES = ("CONFIG:",)
 SLEW_RATE_POPUP_LABELS = (
@@ -242,6 +243,18 @@ def set_brightness(level, cfg):
     global display_device
     display_device.set_brightness(level)
     set_keypad_from_display_level(level, cfg)
+
+
+def adjust_screen_brightness(level: int, *, increase: bool, cfg, menu) -> int:
+    """Show the saved OLED level only for an explicit brightness shortcut."""
+    if increase:
+        level = min(255, level + max(2, int(level * 0.2)))
+    else:
+        level = max(0, level - max(1, int(level * 0.1)))
+    set_brightness(level, cfg)
+    cfg.set_option("display_brightness", level)
+    menu.message(f"OLED {level}/255", timeout=1.5)
+    return level
 
 
 def set_keypad_from_display_level(level, cfg):
@@ -546,10 +559,34 @@ class BoardPowerManager:
                 key_level = getattr(keypad_led, "button_level", None)
                 if isinstance(key_level, int):
                     report["keypad_level"] = key_level
+                levels = getattr(keypad_led, "red_levels", None)
+                if isinstance(levels, list):
+                    report["keypad_leds"] = levels
                 tmp.write_text(json.dumps(report))
                 tmp.replace(path)
             except OSError:
                 logger.warning("Power diagnostics unavailable")
+
+
+def route_keypad_input(keycode, mapping, power_manager, menu):
+    """Allow a bound full stop through sleep and modal errors, never through Test Keys."""
+    from PiFinder.keyboard_mapping import is_keyboard_event
+
+    # The scanner changes mode on press even if that gesture wakes the OLED.
+    if is_keyboard_event(keycode):
+        update_keypad_mode(keycode)
+    stop = mapping.is_stop(keycode)
+    if isinstance(power_manager, BoardPowerManager) and not stop:
+        keycode = power_manager.filter_input(keycode, menu)
+    activity = keycode is not None
+    if menu.error_dialog is not None and not stop:
+        if is_keyboard_event(keycode):
+            keycode = mapping.error_dialog_key(keycode)
+        menu.consume_error_key(keycode)
+        return activity, None
+    if is_keyboard_event(keycode):
+        keycode = mapping.handle_event(keycode)
+    return activity, keycode
 
 
 def start_profiling():
@@ -686,7 +723,7 @@ def main(
     """
     Get this show on the road!
     """
-    global display_device, display_hardware
+    global display_device, display_hardware, _ui_running
 
     # init queues
     console_queue: Queue = Queue()
@@ -725,7 +762,7 @@ def main(
     # Start log consolidation process first.
     log_helper.start()
 
-    cfg = config.Config()
+    cfg = UIConfig()
     cfg.ensure_source_version()
     # Optional SPI clock override (MHz). Lower values reduce display-bus EMI
     # into the GPS band; 0 keeps the per-driver default.
@@ -966,6 +1003,9 @@ def main(
         console.write("  POS Server")
         logger.info("  POS Server")
         console.update()
+        keypad_align_queue: Queue | None = (
+            Queue() if _detected_board_mode == A0_MODE else None
+        )
         posserver_process = Process(
             name="SkySafariServer",
             target=pos_server.run_server,
@@ -978,6 +1018,7 @@ def main(
                 alignment_command_queue,
                 alignment_response_queue,
                 console_queue,
+                keypad_align_queue,
             ),
         )
         posserver_process.start()
@@ -1094,7 +1135,12 @@ def main(
         # Initialize power manager
         power_manager: BoardPowerManager | PowerManager
         board_power = _detected_board_mode == A0_MODE
+        controls = None
         if board_power:
+            from PiFinder.a0_controls import A0Controls
+
+            controls = A0Controls(menu_manager, cfg, command_queues, keypad_align_queue)
+            keyboard_mapping_manager.attach_controls(controls)
             power_manager = BoardPowerManager(cfg, shared_state, display_device)
             menu_manager.adaptive_output = True
             shared_state.power_event("input")
@@ -1126,9 +1172,13 @@ def main(
         log_time = True
         location_ready = time_ready = False
         next_keypad_status_poll = 0.0
-        # Start of main except handler / loop
+        pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="UI-save")
+        snapshots = SnapshotJobs(pool)
+        if board_power:
+            cfg.enable_deferred_saves(pool)
+        _ui_running = True
         try:
-            while True:
+            while not _terminate_requested:
                 # Poll pygame keyboard events
                 if pygame_events_enabled:
                     for event in pygame.event.get():
@@ -1182,7 +1232,6 @@ def main(
                         )
                     elif console_msg.startswith("DEGRADED_OPS"):
                         menu_manager.message(_("Degraded\nCheck Status"), 5)
-                        time.sleep(5)
                     else:
                         console.write(console_msg)
                 except queue.Empty:
@@ -1288,13 +1337,33 @@ def main(
                         )
                         next_keypad_status_poll = now + 1.0
                     update_keypad_status(location_ready, time_ready, now)
+                    if (
+                        controls is not None
+                        and keypad_led is not None
+                        and now >= controls.next_led
+                    ):
+                        controls.next_led = now + 0.1
+                        try:
+                            states = controls.function_led_states(
+                                keyboard_mapping_manager.bindings
+                            )
+                            keypad_led.update_indicators(states, now)
+                        except Exception:
+                            logger.exception("Keypad indicators failed; disabling LEDs")
+                            close_keypad_led()
 
                 # ui queue
                 try:
                     ui_command = ui_queue.get(block=False)
                 except queue.Empty:
                     ui_command = None
-                if ui_command == "set_brightness":
+                if (
+                    controls is not None
+                    and isinstance(ui_command, tuple)
+                    and ui_command[0] == "keypad_align"
+                ):
+                    controls.alignment_result(*ui_command[1:])
+                elif ui_command == "set_brightness":
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     menu_manager.jump_to_label("recent")
@@ -1355,18 +1424,15 @@ def main(
                     keyboard_mapping_manager.suspend_for_error()
                 else:
                     keyboard_mapping_manager.tick()
-                if isinstance(power_manager, BoardPowerManager):
-                    keycode = power_manager.filter_input(keycode, menu_manager)
-                keyboard_activity = keycode is not None
-                if keyboard_mapping.is_keyboard_event(keycode):
-                    update_keypad_mode(keycode)
-                if menu_manager.error_dialog is not None:
-                    if keyboard_mapping.is_keyboard_event(keycode):
-                        keycode = keyboard_mapping_manager.error_dialog_key(keycode)
-                    menu_manager.consume_error_key(keycode)
-                    keycode = None
-                elif keyboard_mapping.is_keyboard_event(keycode):
-                    keycode = keyboard_mapping_manager.handle_event(keycode)
+                # Dismiss before dispatch: a new action may open its own popup.
+                # The trailing release of a Square chord carries no command.
+                if keycode is not None and (
+                    not isinstance(keycode, dict) or keycode.get("pressed")
+                ):
+                    menu_manager.dismiss_overlay()
+                keyboard_activity, keycode = route_keypad_input(
+                    keycode, keyboard_mapping_manager, power_manager, menu_manager
+                )
 
                 # Register activity here will return True if the power
                 # state changes.  If so, we DO NOT process this keystroke
@@ -1415,104 +1481,24 @@ def main(
                             keycode == keyboard_base.ALT_PLUS
                             or keycode == keyboard_base.ALT_MINUS
                         ):
-                            if keycode == keyboard_base.ALT_PLUS:
-                                screen_adjust = int(screen_brightness * 0.2)
-                                if screen_adjust < 2:
-                                    screen_adjust = 2
-
-                                screen_brightness += screen_adjust
-                                if screen_brightness > 255:
-                                    screen_brightness = 255
-                            else:
-                                screen_adjust = int(screen_brightness * 0.1)
-                                if screen_adjust < 1:
-                                    screen_adjust = 1
-
-                                screen_brightness -= screen_adjust
-                                if screen_brightness < 0:
-                                    screen_brightness = 0
-
-                            set_brightness(screen_brightness, cfg)
-                            cfg.set_option("display_brightness", screen_brightness)
+                            screen_brightness = adjust_screen_brightness(
+                                screen_brightness,
+                                increase=keycode == keyboard_base.ALT_PLUS,
+                                cfg=cfg,
+                                menu=menu_manager,
+                            )
                             console.write("Brightness: " + str(screen_brightness))
                             logger.info("Brightness: %s", screen_brightness)
 
                         if keycode == keyboard_base.ALT_0:
-                            # screenshot
-                            menu_manager.screengrab()
-                            console.write("Screenshot saved")
-                            logger.info("Screenshot saved")
-
-                        if (
-                            keycode == keyboard_base.ALT_LEFT
-                            or keycode == keyboard_base.ALT_RIGHT
+                            snapshots.request(menu_manager, screen_only=True)
+                        elif keycode in (
+                            keyboard_base.ALT_LEFT,
+                            keyboard_base.ALT_RIGHT,
                         ):
-                            # Image snapshot (ALT_LEFT) or Debug snapshot (ALT_RIGHT)
-                            uid = str(uuid.uuid1()).split("-")[0]
-
-                            # wait two seconds for any vibration from
-                            # pressing the button to pass.
-                            menu_manager.message("Saving: 2", 1)
-                            time.sleep(1)
-                            menu_manager.message("Saving: 1", 1)
-                            time.sleep(1)
-                            menu_manager.message("Saving...", 1)
-                            time.sleep(1)
-                            debug_image = camera_image.copy()
-
-                            # Always save images for both ALT_LEFT and ALT_RIGHT
-                            debug_image.save(f"{utils.debug_dump_dir}/{uid}_raw.png")
-                            debug_image = subtract_background(debug_image)
-                            debug_image = debug_image.convert("RGB")
-                            debug_image = ImageOps.autocontrast(debug_image)
-                            debug_image.save(f"{utils.debug_dump_dir}/{uid}_sub.png")
-
-                            if keycode == keyboard_base.ALT_RIGHT:
-                                # Additional debug information only for ALT_RIGHT
-                                # current screen
-                                ss = menu_manager.stack[-1].screen.copy()
-                                debug_solution = shared_state.solution()
-                                debug_location = shared_state.location()
-                                debug_dt = shared_state.datetime()
-
-                                ss.save(f"{utils.debug_dump_dir}/{uid}_screenshot.png")
-
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_solution.dbg", "w"
-                                ) as f:
-                                    f.write(str(debug_solution))
-
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_location.dgb", "w"
-                                ) as f:
-                                    f.write(str(debug_location))
-
-                                if debug_dt is not None:
-                                    with open(
-                                        f"{utils.debug_dump_dir}/{uid}_datetime.json",
-                                        "w",
-                                    ) as f:
-                                        json.dump(debug_dt.isoformat(), f, indent=4)
-
-                                # Dump shared state
-                                # shared_state.serialize(
-                                #    f"{utils.debug_dump_dir}/{uid}_sharedstate.pkl"
-                                # )
-
-                                # Dump UI State
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_uistate.pkl", "wb"
-                                ) as pkl_out:
-                                    pickle.dump(ui_state, pkl_out)
-
-                                console.write(f"Debug dump: {uid}")
-                                logger.info(f"Debug dump: {uid}")
-                                menu_manager.message("Debug Info Saved", timeout=1)
-                            else:
-                                # ALT_LEFT - just image saved
-                                console.write(f"Image saved: {uid}")
-                                logger.info(f"Image saved: {uid}")
-                                menu_manager.message("Image Saved", timeout=1)
+                            snapshots.request(
+                                menu_manager, debug=keycode == keyboard_base.ALT_RIGHT
+                            )
 
                     else:
                         if keycode < 10:
@@ -1545,6 +1531,9 @@ def main(
                         elif keycode == keyboard_base.RIGHT:
                             menu_manager.key_right()
 
+                if not cfg.poll_saves():
+                    menu_manager.message(_("Save failed"), 2)
+                snapshots.poll(menu_manager, camera_image, shared_state, ui_state)
                 if isinstance(power_manager, BoardPowerManager):
                     power_manager.update(menu_manager)
                 menu_manager.update()
@@ -1623,6 +1612,7 @@ def main(
                         goto_guide_process = start_goto_guide_process()
 
         except KeyboardInterrupt:
+            cfg.flush_saves()
             close_keypad_led()
             logger.info("KeyboardInterrupt received: shutting down.")
             tracking_stop_event.set()
@@ -1684,6 +1674,18 @@ def main(
 
             log_helper.join()
             exit()
+        finally:
+            _ui_running = False
+            try:
+                cfg.flush_saves()
+            except Exception:
+                logger.exception("Unable to flush UI settings before shutdown")
+            finally:
+                pool.shutdown(wait=True)
+                if _terminate_requested:
+                    close_local_hardware()
+                    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+                    os.kill(os.getpid(), signal.SIGTERM)
 
 
 if __name__ == "__main__":
@@ -1826,7 +1828,13 @@ if __name__ == "__main__":
     owner_pid = os.getpid()
 
     def terminate_with_hardware_off(signum, frame):
+        global _terminate_requested
         if os.getpid() == owner_pid:
+            if _ui_running:
+                # Drain writes outside the signal handler, never under an
+                # interrupted config lock or executor submission.
+                _terminate_requested = True
+                return
             close_local_hardware()
         signal.signal(signum, signal.SIG_DFL)
         os.kill(os.getpid(), signum)

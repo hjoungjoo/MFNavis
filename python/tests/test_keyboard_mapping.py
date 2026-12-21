@@ -128,15 +128,24 @@ def test_mfnavis_defaults_dispatch_only_for_function_mode():
         events += pad.update(set(), now + 0.1) + pad.update(set(), now + 0.14)
         return [manager.handle_event(e) for e in events]
 
-    for t, index in enumerate((7, 12, 13, 19)):
+    controls = Mock()
+    controls.block_number.return_value = False
+    manager.attach_controls(controls)
+    for t, index in enumerate((18, 19, 13, 17, 7, 3, 8, 12)):
         assert tap(index, t) == [None, None]
     assert _drain(mount) == [
         {"type": "reduce_slew_rate", "notify_ui": True},
         {"type": "increase_slew_rate", "notify_ui": True},
     ]
-    assert _drain(keyboard) == [KeyboardInterface.GOTO, KeyboardInterface.ALIGN]
-    tap(MODE, 4)
-    assert tap(13, 5) == [
+    assert _drain(keyboard) == []
+    assert [c.args[0] for c in controls.execute.call_args_list] == [
+        "goto_start",
+        "temporary_align",
+        "goto_method",
+    ]
+    controls.stop_all.assert_called_once()
+    tap(MODE, 9)
+    assert tap(13, 10) == [
         KeyboardInterface.number_press_key(5),
         KeyboardInterface.number_release_key(5),
     ]
@@ -157,31 +166,26 @@ def test_f_key_settings_show_and_save_functions_without_restoring_cleared_defaul
     screen._open_function_keys()
     functions = screen.add_to_stack.call_args.args[0]["items"]
     assert [item["name"] for item in functions] == [
-        "F0",
-        "F1",
-        "F2",
-        "F4",
-        "F5",
-        "F7",
-        "F8",
-        "F9",
+        "A (F7)",
+        "< (F8)",
+        "> (F9)",
+        "B (F4)",
+        "G (F5)",
+        "C (F1)",
+        "S (F2)",
+        "X (F0)",
     ]
-    f1 = functions[1]
-    assert f1["name_suffix_callback"](None).endswith("Speed -")
+    f1 = functions[5]
+    assert f1["name_suffix_callback"](None).endswith("GoTo Type")
     f1["callback"](None)
     choices = screen.add_to_stack.call_args.args[0]["items"]
     menu = Mock()
     next(item for item in choices if item["name"] == "Align")["callback"](menu)
-    assert keyboard_mapping.effective_mapping(cfg) == {
-        "speed_up": "A0_F4",
-        "goto_start": "A0_F5",
-        "align": "A0_F1",
-    }
+    remaining = dict(keyboard_mapping.A0_DEFAULT_MAPPING)
+    del remaining["goto_method"]
+    assert keyboard_mapping.effective_mapping(cfg) == remaining | {"align": "A0_F1"}
     choices[0]["callback"](menu)
-    assert keyboard_mapping.effective_mapping(cfg) == {
-        "speed_up": "A0_F4",
-        "goto_start": "A0_F5",
-    }
+    assert keyboard_mapping.effective_mapping(cfg) == remaining
     assert screen.manager.reload_mapping.call_count == 2
     assert keyboard_mapping.effective_mapping(_Config()) == {}
 

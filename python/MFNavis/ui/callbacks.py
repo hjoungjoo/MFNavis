@@ -108,7 +108,11 @@ def set_exposure(ui_module: UIModule) -> None:
         logger.info("Set exposure to %s mode", new_exposure)
     else:
         logger.info("Set exposure %f", new_exposure)
-    ui_module.command_queues["camera"].put(f"set_exp:{new_exposure}")
+    # The board UI owns its debounced save. Don't write the same setting
+    # synchronously a second time on the camera acquisition loop.
+    deferred = getattr(ui_module.config_object, "deferred_saves", False) is True
+    command = "set_exp_ui" if deferred else "set_exp"
+    ui_module.command_queues["camera"].put(f"{command}:{new_exposure}")
 
 
 def _format_gain(gain: float | int | None) -> str:

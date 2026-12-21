@@ -28,6 +28,8 @@ class UIFinder(GuideKeyMixin, UIChart):
         self._camera_optics = OpticalTrainResolver()
         self._displayed_center = None
         self._goto_due_at: Optional[float] = None
+        self._goto_requires_solve = False
+        self._goto_stop_epoch = 0
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(label=_("Settings"), menu_jump="chart_settings"),
             right=MarkingMenuOption(),
@@ -137,13 +139,29 @@ class UIFinder(GuideKeyMixin, UIChart):
         self._goto_due_at = None
         return super()._guide_move(direction, keepalive=keepalive)
 
+    def solved_center_available(self):
+        return (
+            self._displayed_center is not None
+            and self._chart_pointing_source == "solve"
+        )
+
+    def _stop_epoch(self):
+        epoch = getattr(self._mount_control_queue(), "stop_epoch", None)
+        return epoch.value if epoch is not None else 0
+
     def _run_pending_goto(self):
         if self._goto_due_at is None or monotonic() < self._goto_due_at:
             return
         self._goto_due_at = None
+        if self._stop_epoch() != self._goto_stop_epoch:
+            return
         # Sample after the settling delay, using this frame's aligned pointing.
         # Keep updating the UI while waiting so Stop and navigation still work.
-        if self._displayed_center is None or self._chart_solution() is None:
+        if (
+            self._displayed_center is None
+            or self._chart_solution() is None
+            or (self._goto_requires_solve and not self.solved_center_available())
+        ):
             self.message(_("No solve"), 1)
             return
         super()._mount_command(5, target=self._displayed_center)
@@ -159,7 +177,9 @@ class UIFinder(GuideKeyMixin, UIChart):
             target_object = None
             if self._mount_control_queue() is None:
                 return False
-            if self.config_object.get_option("indi_goto_method", "mfnavis") != "off":
+            if self._effective_goto_method() != "off":
+                self._goto_stop_epoch = self._stop_epoch()
+                self._goto_requires_solve = False
                 self._goto_due_at = monotonic() + 1.0
                 return True
         return super()._mount_command(
@@ -168,9 +188,11 @@ class UIFinder(GuideKeyMixin, UIChart):
 
     def key_goto(self):
         self._mount_command(5)
+        self._goto_requires_solve = True
 
     def mm_align(self, _marking_menu, _menu_item):
-        self.key_goto()
+        # The marking menu, like numeric 5, supports IMU-only pointing.
+        self._mount_command(5)
         return True
 
     def mm_cancel(self, _marking_menu, _menu_item):

@@ -944,6 +944,7 @@ class MountControlIndi(
             "manual_approach": dict(self._manual_approach or {}),
             "connection_epoch": self._client_generation,
             "connection_established": self._connection_announced,
+            "mount_connected": self.connected,
             "initial_location_sync_state": (
                 "resetting"
                 if self._initial_site_recovering

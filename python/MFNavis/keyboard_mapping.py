@@ -20,6 +20,7 @@ from PiFinder.keypad_a0 import (
     FUNCTION_LABELS,
     KEY_LABELS as A0_KEY_LABELS,
     LEFT_ID as A0_LEFT_ID,
+    LEFT_JOG,
     NAVIGATION_IDS,
 )
 
@@ -42,11 +43,18 @@ ACTIONS: tuple[tuple[str, str], ...] = (
     ("align", "Align"),
     ("tracking_off", "Tracking Off"),
 )
+A0_ACTIONS = ACTIONS + (
+    ("temporary_align", "SkySafari Align"),
+    ("goto_method", "GoTo Type"),
+    ("stop_all", "Stop All"),
+)
 A0_DEFAULT_MAPPING = {
-    "speed_down": "A0_F1",
-    "speed_up": "A0_F4",
+    "temporary_align": "A0_F7",
+    "speed_down": "A0_F8",
+    "speed_up": "A0_F9",
     "goto_start": "A0_F5",
-    "align": "A0_F9",
+    "goto_method": "A0_F1",
+    "stop_all": "A0_F0",
 }
 
 # Keep the keys needed to operate menus available at all times. In particular,
@@ -162,6 +170,12 @@ def is_assignable_key(identifier: str) -> bool:
     return str(identifier) not in RESERVED_KEY_IDS
 
 
+def available_actions(config):
+    return (
+        A0_ACTIONS if config and config.get_option("board_mode") == A0_MODE else ACTIONS
+    )
+
+
 def _default_mapping(config) -> dict[str, str]:
     return A0_DEFAULT_MAPPING if config.get_option("board_mode") == A0_MODE else {}
 
@@ -171,7 +185,7 @@ def effective_mapping(config) -> dict[str, str]:
     saved = config.get_option(CONFIG_KEY) or {}
     overrides = {
         action: str(key)
-        for action, _ in ACTIONS
+        for action, _ in available_actions(config)
         if (key := saved.get(action)) and is_assignable_key(str(key))
     }
     return {
@@ -215,14 +229,16 @@ class KeyboardDispatcher:
         self.keyboard_queue = keyboard_queue
         self.mountcontrol_queue = mountcontrol_queue
         self.mount_enabled = mount_enabled
+        self.controls: Any = None
         self.key_actions: dict[str, str] = {}
         self._held_direction: Optional[str] = None
         self._held_key: Optional[str] = None
+        self._hold_stop_epoch = 0
         self._next_keepalive = 0.0
         self._next_restart = 0.0
 
     def set_mapping(self, mapping: dict[str, Any]) -> None:
-        actions = {action for action, _label in ACTIONS}
+        actions = {action for action, _label in A0_ACTIONS}
         inverted: dict[str, str] = {}
         for action, identifier in (mapping or {}).items():
             if action in actions and identifier and is_assignable_key(str(identifier)):
@@ -230,21 +246,45 @@ class KeyboardDispatcher:
         # A binding may be cleared/reassigned while its direction key is held.
         # Stop first so the old held key cannot keep renewing motion after its
         # release is no longer mapped to this dispatcher.
-        if self._held_direction is not None:
-            self.mountcontrol_queue.put({"type": "stop_movement"})
-            self._held_direction = None
-            self._held_key = None
+        self.stop_hold()
         self.key_actions = inverted
 
     def handle_key(
         self, identifier: str, pressed: bool, now: float, *, repeat: bool = False
     ) -> bool:
-        action = self.key_actions.get(identifier)
+        action = self.key_actions.get(identifier, LEFT_JOG.get(identifier))
+        if not pressed and identifier == self._held_key:
+            self.stop_hold()
+            return True
         if action is None:
             return False
         if repeat:
             return True
 
+        if self.controls is not None:
+            if action == "stop_all":
+                if pressed:
+                    self.stop_hold(send=False)
+                    self.controls.stop_all()
+                return True
+            if action in ("temporary_align", "goto_method") or (
+                action == "goto_start" and identifier in FUNCTION_LABELS
+            ):
+                if pressed:
+                    self.controls.execute(action)
+                return True
+        if identifier in LEFT_JOG:
+            if self.controls is None or not self.controls.connected():
+                return True
+            if pressed:
+                self.controls.cancel_pending_goto()
+        if (
+            self.controls is not None
+            and identifier in FUNCTION_LABELS
+            and action in ("speed_up", "speed_down")
+            and not self.controls.connected()
+        ):
+            return True
         if action == "goto_start":
             if identifier in FUNCTION_LABELS:
                 if pressed:
@@ -283,6 +323,8 @@ class KeyboardDispatcher:
         self, direction: str, identifier: str, pressed: bool, now: float
     ) -> None:
         if pressed:
+            epoch = getattr(self.mountcontrol_queue, "stop_epoch", None)
+            self._hold_stop_epoch = epoch.value if epoch is not None else 0
             self._held_direction = direction
             self._held_key = identifier
             self._next_keepalive = now + MANUAL_MOTION_KEEPALIVE_INTERVAL
@@ -294,13 +336,24 @@ class KeyboardDispatcher:
                     "lease_seconds": MANUAL_MOTION_LEASE_SECONDS,
                 }
             )
-        elif identifier == self._held_key:
-            self._held_direction = None
-            self._held_key = None
+
+    def stop_hold(self, *, send=True):
+        if send and self._held_direction is not None:
             self.mountcontrol_queue.put({"type": "stop_movement"})
+        self._held_direction = None
+        self._held_key = None
 
     def tick(self, now: float) -> None:
         if self._held_direction is None:
+            return
+        epoch = getattr(self.mountcontrol_queue, "stop_epoch", None)
+        if epoch is not None and epoch.value != self._hold_stop_epoch:
+            self.stop_hold(send=False)
+            return
+        if self._held_key in LEFT_JOG and not (
+            self.mount_enabled() and self.controls.connected()
+        ):
+            self.stop_hold()
             return
         if now >= self._next_restart:
             self._next_restart = now + MANUAL_MOTION_RESTART_INTERVAL
@@ -354,7 +407,25 @@ class KeyboardMappingManager:
         )
         self.reload_mapping()
 
+    def attach_controls(self, controls):
+        if self._dispatcher is not None:
+            self._dispatcher.controls = controls
+
+    @property
+    def bindings(self):
+        return self._dispatcher.key_actions if self._dispatcher else {}
+
+    def is_stop(self, event):
+        return (
+            not self._capturing
+            and is_keyboard_event(event)
+            and self.bindings.get(event.get("key_id")) == "stop_all"
+        )
+
     def start_capture(self, *, allow_left: bool = False) -> None:
+        # Capture consumes releases too, so end any outstanding manual lease.
+        if self._dispatcher is not None:
+            self._dispatcher.stop_hold()
         with self._lock:
             self._capturing = True
             self._capture_allows_left = allow_left
@@ -414,6 +485,13 @@ class KeyboardMappingManager:
         ):
             return None
         keycode = int(event.get("keycode", 0) or 0)
+        if (
+            dispatcher is not None
+            and dispatcher.controls is not None
+            and event.get("source") == A0_MODE
+            and dispatcher.controls.block_number(keycode)
+        ):
+            return None
         return keycode or None
 
     def tick(self, now: Optional[float] = None) -> None:
