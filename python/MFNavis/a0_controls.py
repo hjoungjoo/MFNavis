@@ -94,11 +94,19 @@ class A0Controls:
                     self._previous_mode = bool(mode.value)
                 mode.value = target is not None or self._previous_mode
             self._numeric_page = target
-        return bool(mode.value)
+        numeric = bool(mode.value)
+        if self.guide_page is not None:
+            page.keypad_numeric_mode = numeric
+        return numeric
 
     @property
     def page(self):
         return self.menu.stack[-1]
+
+    @property
+    def guide_page(self):
+        # Multi Align has its own stages and controls.
+        return self.page if type(self.page) is UIIndiGuide else None
 
     def poll(self, *, force=False):
         now = time.monotonic()

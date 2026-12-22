@@ -361,7 +361,22 @@
         128,
         128
       ],
-      "sha256": "972bd6da8fbb84983cfa3bf17ff94d5da930a151c55928148935c1e299a9557f"
+      "sha256": "158bde54bc22c90529edf30b837924ae62cc14ba2dfd019010ef75e6e2b98f1c",
+      "source_commit": "b8d93101901b51065f972ae282cfd6abdfce8092",
+      "source_changes": "MFNavis Guide function and number mode hints with an example connected mount"
+    },
+    {
+      "name": "indi_guide_numeric",
+      "file": "assets/lcd/en/indi_guide_numeric.png",
+      "ui_class": "UIIndiGuide",
+      "title": "Guide",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "b754fe86b8b036a0fc7e660f63319b4a8b49116a3d944865a9cf293b8e34e43f",
+      "source_commit": "b8d93101901b51065f972ae282cfd6abdfce8092",
+      "source_changes": "MFNavis Guide function and number mode hints with an example connected mount"
     },
     {
       "name": "multi_points",

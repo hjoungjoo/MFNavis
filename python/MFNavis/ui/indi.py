@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import ImageChops
 
 from PiFinder import utils
+from PiFinder.board_config import A0_MODE
 from PiFinder.branding import product_label
 from PiFinder.indi_align import (
     BRIGHT_ALIGN_STARS,
@@ -17,7 +18,7 @@ from PiFinder.indi_align import (
     clamp_align_points,
     visible_align_stars,
 )
-from PiFinder.ui.base import GuideKeyMixin, UIModule
+from PiFinder.ui.base import GuideKeyMixin, UIModule, mount_ready, recent_status
 from PiFinder.ui.camera_render import resize_for_display
 
 
@@ -367,6 +368,10 @@ class UIIndiBacklash(UIIndiBase):
 
 class UIIndiGuide(UIIndiBase):
     __title__ = "INDI GUIDE"
+    needs_camera = True
+    image_output = True
+    keypad_numeric_mode = False
+    _a0_guide = False
 
     # Cardinal-only, matching the unified mount map used by Object Details /
     # status screens. Diagonal jog stays on the keyboard letters (q/e/z/c);
@@ -391,26 +396,52 @@ class UIIndiGuide(UIIndiBase):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Multi Align inherits camera and motion helpers, but has its own keys.
+        self._a0_guide = (
+            type(self) is UIIndiGuide
+            and self.config_object.get_option("board_mode") == A0_MODE
+        )
+        self._last_guide_view = None
         self._active_motion_direction = None
         self._next_motion_keepalive_at = 0.0
         self._next_motion_restart_at = 0.0
 
     def active(self):
+        self._last_guide_view = None
         self._active_motion_direction = None
         self._next_motion_keepalive_at = 0.0
         self._next_motion_restart_at = 0.0
         self._send_mount({"type": "refresh_slew_rate"})
 
     def inactive(self):
-        if self._active_motion_direction is not None:
-            self._send_mount({"type": "stop_movement"})
-        self._active_motion_direction = None
+        self._guide_stop_motion_if_active()
         self._next_motion_keepalive_at = 0.0
         self._next_motion_restart_at = 0.0
+
+    def _guide_stop_motion_if_active(self):
+        # The error dialog consumes releases. End a held Guide key first.
+        super()._guide_stop_motion_if_active()
+        if self._active_motion_direction is not None:
+            self._active_motion_direction = None
+            self._send_mount({"type": "stop_movement"})
+
+    def _stop_epoch(self):
+        return getattr(
+            getattr(self.command_queues.get("mountcontrol"), "stop_epoch", None),
+            "value",
+            0,
+        )
 
     def _send_motion_keepalive(self):
         if self._active_motion_direction is None:
             return
+        if self._a0_guide:
+            if self._motion_stop_epoch != self._stop_epoch():
+                self._active_motion_direction = None
+                return
+            if self._guide_status()[1]:
+                self._guide_stop_motion_if_active()
+                return
 
         now = time.monotonic()
         if now >= self._next_motion_restart_at:
@@ -450,6 +481,63 @@ class UIIndiGuide(UIIndiBase):
         except Exception:
             self.clear_screen()
 
+    def _guide_status(self):
+        if not self.config_object.get_option("mount_control", False):
+            return {}, _("Mount Control Off")
+        status = recent_status("mount_control_status.json")
+        if not mount_ready(status):
+            return {}, _("Mount offline")
+        return status, ""
+
+    def _guide_ready(self):
+        if not self._a0_guide:
+            return True
+        _, problem = self._guide_status()
+        if problem:
+            self.message(problem, 1)
+            return False
+        return True
+
+    def _a0_hints(self):
+        status, problem = self._guide_status()
+        rate = status.get("manual_slew_rate", status.get("slew_rate"))
+        speed = (
+            SLEW_STEPS[rate].replace(" ", "")
+            if isinstance(rate, int) and 0 <= rate < len(SLEW_STEPS)
+            else "--"
+        )
+        state = _("On") if status.get("guide_correction_enabled") else _("Off")
+        numeric = self.keypad_numeric_mode
+        move = "L 8/2/4/6" if numeric else "L"
+        correction = ("0 " if numeric else "") + _("Guide") + " " + state
+        return (
+            (move + " " + _("Move"), speed if numeric else f"< > {speed}"),
+            (problem, "") if problem else (f"{self._SQUARE_} Sync", correction),
+            (
+                f"R{self._LEFT_ARROW} " + _("Back"),
+                "M Fn" if numeric else "X " + _("Stop All"),
+            ),
+        )
+
+    def _draw_a0_hints(self, rows):
+        width, height = self.display_class.resX, self.display_class.resY
+        line = self.fonts.base.height + 3
+        ys = (self.display_class.titlebar_height + 2, height - 2 * line, height - line)
+        for y, (left, right) in zip(ys, rows):
+            font = self.fonts.base.font
+            if font.getlength(left + "  " + right) > width - 8:
+                font = self.fonts.small.font
+            for x, text, anchor in ((4, left, "la"), (width - 4, right, "ra")):
+                self.draw.text(
+                    (x, y),
+                    text,
+                    anchor=anchor,
+                    font=font,
+                    fill=self.colors.get(224),
+                    stroke_width=1,
+                    stroke_fill=self.colors.get(0),
+                )
+
     def _draw_keypad_overlay(self):
         status = self._status()
         slew_rate = int(status.get("slew_rate", 7))
@@ -484,8 +572,17 @@ class UIIndiGuide(UIIndiBase):
 
     def update(self, force=False):
         self._send_motion_keepalive()
-        self._draw_camera_background()
-        self._draw_keypad_overlay()
+        if self._a0_guide:
+            hints = self._a0_hints()
+            stamp = self.shared_state.last_image_metadata().get("exposure_end")
+            # Keep controls responsive without copying the same frame on each tick.
+            if force or self._last_guide_view != (stamp, hints):
+                self._draw_camera_background()
+                self._draw_a0_hints(hints)
+                self._last_guide_view = (stamp, hints)
+        else:
+            self._draw_camera_background()
+            self._draw_keypad_overlay()
         return self.screen_update(title_bar=True, button_hints=False)
 
     def _move(self, direction):
@@ -495,6 +592,9 @@ class UIIndiGuide(UIIndiBase):
             self._next_motion_restart_at = 0.0
             self._send_mount({"type": "stop_movement"})
         else:
+            if not self._guide_ready():
+                return
+            self._motion_stop_epoch = self._stop_epoch()
             self._active_motion_direction = direction
             now = time.monotonic()
             self._next_motion_keepalive_at = now + MANUAL_MOTION_KEEPALIVE_INTERVAL
@@ -510,15 +610,17 @@ class UIIndiGuide(UIIndiBase):
 
     def key_number(self, number):
         if number == 0:
-            self._send_mount(
+            # Only numeric 0 toggles correction. A0 X stays on the global
+            # stop-all path and can never enable guide correction.
+            if self._guide_ready() and self._send_mount(
                 {
                     "type": "toggle_guide_correction",
                     "accuracy_arcmin": self.config_object.get_option(
                         "indi_goto_refine_accuracy_arcmin", 1.0
                     ),
                 }
-            )
-            self.message(_("Guide Correction"), 1)
+            ):
+                self.message(_("Guide Correction"), 1)
         elif number == 9:
             self._send_mount({"type": "increase_slew_rate", "notify_ui": True})
         elif number == 3:
@@ -539,7 +641,10 @@ class UIIndiGuide(UIIndiBase):
             return
         if number in (0, 3, 9):
             return
-        if number in self._number_direction:
+        if number in self._number_direction and (
+            not self._a0_guide
+            or self._number_direction[number] == self._active_motion_direction
+        ):
             self._move("stop")
 
     def _text_speed(self, char: str) -> bool:
@@ -561,6 +666,8 @@ class UIIndiGuide(UIIndiBase):
         if direction == "stop":
             self._move(direction)
         elif direction:
+            if not self._guide_ready():
+                return
             self._send_mount(
                 {
                     "type": "manual_movement",
@@ -584,10 +691,15 @@ class UIIndiGuide(UIIndiBase):
     def key_text_release(self, char: str = ""):
         if not char:
             return
-        if char.lower() in self._text_direction:
+        direction = self._text_direction.get(char.lower())
+        if direction and (
+            not self._a0_guide or direction == self._active_motion_direction
+        ):
             self._move("stop")
 
     def key_square(self):
+        if not self._guide_ready():
+            return
         pointing = self._current_pointing_radec()
         if pointing is None:
             self.message(_("No solve"), 1)

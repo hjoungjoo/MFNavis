@@ -1430,6 +1430,22 @@ msgstr "9/3 : 속도 {label}"
 msgid "0 : Guide {state}"
 msgstr "0 : 가이드 {state}"
 
+#: PiFinder/ui/indi.py
+msgid "Mount offline"
+msgstr "마운트 미연결"
+
+#: PiFinder/ui/indi.py
+msgid "Move"
+msgstr "이동"
+
+#: PiFinder/ui/indi.py
+msgid "Back"
+msgstr "뒤로"
+
+#: PiFinder/ui/indi.py
+msgid "Stop All"
+msgstr "전체 정지"
+
 #: PiFinder/ui/indi.py:521
 msgid "Guide Correction"
 msgstr "가이드 보정"

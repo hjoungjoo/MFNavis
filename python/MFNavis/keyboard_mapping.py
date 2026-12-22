@@ -234,6 +234,7 @@ class KeyboardDispatcher:
         self._held_direction: Optional[str] = None
         self._held_key: Optional[str] = None
         self._hold_stop_epoch = 0
+        self._held_guide = None
         self._next_keepalive = 0.0
         self._next_restart = 0.0
 
@@ -326,6 +327,9 @@ class KeyboardDispatcher:
             self._hold_stop_epoch = epoch.value if epoch is not None else 0
             self._held_direction = direction
             self._held_key = identifier
+            self._held_guide = (
+                self.controls.guide_page if identifier in LEFT_JOG else None
+            )
             self._next_keepalive = now + MANUAL_MOTION_KEEPALIVE_INTERVAL
             self._next_restart = now + MANUAL_MOTION_RESTART_INTERVAL
             self.mountcontrol_queue.put(
@@ -341,6 +345,7 @@ class KeyboardDispatcher:
             self.mountcontrol_queue.put({"type": "stop_movement"})
         self._held_direction = None
         self._held_key = None
+        self._held_guide = None
 
     def tick(self, now: float) -> None:
         if self._held_direction is None:
@@ -348,6 +353,9 @@ class KeyboardDispatcher:
         epoch = getattr(self.mountcontrol_queue, "stop_epoch", None)
         if epoch is not None and epoch.value != self._hold_stop_epoch:
             self.stop_hold(send=False)
+            return
+        if self._held_guide is not None and self.controls.page is not self._held_guide:
+            self.stop_hold()
             return
         if self._held_key in LEFT_JOG and not (
             self.mount_enabled() and self.controls.connected()
@@ -503,9 +511,7 @@ class KeyboardMappingManager:
         if dispatcher is not None and dispatcher._held_direction is not None:
             if dispatcher._held_key is not None:
                 self._suppressed_until_release.add(dispatcher._held_key)
-            dispatcher.mountcontrol_queue.put({"type": "stop_movement"})
-            dispatcher._held_direction = None
-            dispatcher._held_key = None
+            dispatcher.stop_hold()
 
     def error_dialog_key(self, event: dict[str, Any]) -> int | None:
         """Bypass mount bindings and swallow the eventual acknowledgement release."""

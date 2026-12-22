@@ -485,19 +485,21 @@ Support varies by mount and driver. Park and Return Home can move the telescope;
 
 **Path:** `Start → INDI → Guide`
 
-![Guide · movement / speed / correction hints](assets/lcd/en/indi_guide.png)
+![Guide · function mode](assets/lcd/en/indi_guide.png)
+![Guide · number mode](assets/lcd/en/indi_guide_numeric.png)
 
-**Manual speed on the unit.** Even when Guide or Multi Align shows `9/3`, switch the A0 keypad to function mode. Press `<` to slow down or `>` to speed up.
+**Press `X` in function mode to stop all motion.** This turns off tracking and guide correction and clears the GoTo and refinement targets. Pressing `X` again leaves correction off. To toggle correction alone, press `0` in number mode. Enabling correction requires a valid GoTo target.
 
-![Number-key layout for mount directions](assets/mount_keys.png)
+The LCD shows the manual speed at the top and the current correction state and key hints at the bottom. Press `M` to switch modes and update the hints.
 
 | Control | Action in Guide |
 |---|---|
 | Hold L joystick or numbers 8 / 2 / 4 / 6 | Move north / south / west / east. Release to stop manual motion |
 | Function `<` / `>` | Decrease / increase manual speed |
-| □ | Sync the mount to the currently available sky pointing direction |
-| 0 | Toggle Guide Correction |
-| ← | Return to the previous menu; leaving stops manual movement |
+| Function `X` | Stop motion, tracking and guide correction |
+| Number `0` | Toggle guide correction |
+| `□` | Sync the mount to the current sky direction |
+| R ← | Stop manual movement and return to the previous menu |
 
 An external letter keyboard can use `q / w / e`, `a / s / d`, and `z / x / c` as a direction pad. `s` stops manual movement; `, / .` decrease / increase speed. Custom key mappings can change these actions.
 

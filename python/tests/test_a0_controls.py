@@ -141,6 +141,134 @@ def test_day_align_numeric_marker_during_left_joystick_motion(rig):
     assert rig.commands.empty()
 
 
+@pytest.fixture
+def indi_guide(rig, monkeypatch):
+    from PiFinder.ui import indi
+
+    monkeypatch.setattr(indi, "recent_status", lambda name: rig.mount)
+    display = Mock(resolution=(128, 128))
+    page = UIIndiGuide(
+        display, Mock(), Mock(), rig.controls.queues, rig.controls.config, None
+    )
+    rig.menu.stack = [page]
+    page.message = Mock()
+    page.screen_update = Mock()
+    page._draw_camera_background = Mock()
+    page._draw_a0_hints = Mock()
+    page.shared_state.last_image_metadata.return_value = {"exposure_end": 1}
+    rig.mount.update(manual_slew_rate=5, slew_rate=9, guide_correction_enabled=True)
+    assert not rig.sync()
+    return page
+
+
+def test_guide_x_only_stops_and_zero_toggles(rig, indi_guide):
+    page = indi_guide
+    assert rig.tap(6) == [None, K.RIGHT]
+    page.key_right()
+    assert rig.commands.empty() and rig.goto.empty()
+    for correction in (True, False):
+        rig.mount["guide_correction_enabled"] = correction
+        assert rig.tap(3) == [None, None]
+        assert (
+            rig.commands.get_nowait()
+            == rig.goto.get_nowait()
+            == {
+                "type": "stop_movement",
+                "stop_tracking": True,
+            }
+        )
+        assert rig.commands.empty() and rig.goto.empty()
+    rig.tap(MODE)
+    assert rig.sync()
+    assert rig.tap(3) == [K.number_press_key(0), K.number_release_key(0)]
+    page.key_number_press(0)
+    page.key_number_release(0)
+    assert rig.commands.get_nowait() == {
+        "type": "toggle_guide_correction",
+        "accuracy_arcmin": 1.0,
+    }
+    assert rig.commands.empty() and rig.goto.empty()
+
+
+def test_guide_hints_follow_mode_mount_and_frame(rig, indi_guide):
+    page = indi_guide
+    page.update()
+    page.update()
+    assert page._draw_camera_background.call_count == 1
+    top, middle, bottom = page._a0_hints()
+    assert top[0].startswith("L ") and top[1] == "< > 8x"
+    assert "Sync" in middle[0] and bottom[1].startswith("X ")
+    assert not any(page._RIGHT_ARROW in t for row in (top, middle, bottom) for t in row)
+    rig.tap(MODE)
+    rig.sync()
+    page.update()
+    assert page._draw_camera_background.call_count == 2
+    top, middle, bottom = page._a0_hints()
+    assert "8/2/4/6" in top[0] and top[1] == "8x"
+    assert middle[1].startswith("0 ") and bottom[1] == "M Fn"
+    rig.mount["guide_correction_enabled"] = False
+    page.update()
+    assert page._a0_hints()[1][1] != middle[1]
+    page.shared_state.last_image_metadata.return_value = {"exposure_end": 2}
+    page.update()
+    assert page._draw_camera_background.call_count == 4
+
+
+def test_guide_speed_sync_and_exit_during_left_jog(rig, indi_guide):
+    for index, command in [(18, "reduce_slew_rate"), (19, "increase_slew_rate")]:
+        rig.tap(index)
+        assert rig.commands.get_nowait() == {"type": command, "notify_ui": True}
+    indi_guide._current_pointing_radec = lambda: (10, -12)
+    indi_guide.key_square()
+    assert rig.commands.get_nowait() == {"type": "sync", "ra": 10, "dec": -12}
+    rig.press(20)
+    assert rig.commands.get_nowait()["direction"] == "north"
+    assert indi_guide.key_left()
+    indi_guide.inactive()
+    rig.screen(UITextMenu)
+    rig.manager.tick(2)
+    assert rig.commands.get_nowait() == {"type": "stop_movement"}
+    rig.manager.tick(30)
+    rig.press()
+    assert rig.commands.empty()
+
+
+def test_guide_offline_blocks_correction_sync_and_jog_but_allows_stop(rig, indi_guide):
+    rig.mount.clear()
+    indi_guide.key_number_press(0)
+    indi_guide.key_number_press(8)
+    indi_guide.key_number_release(8)
+    indi_guide.key_square()
+    assert rig.commands.empty()
+    assert indi_guide._a0_hints()[0][1] == "< > --"
+    assert indi_guide.message.call_count == 3
+    rig.tap(3)
+    assert rig.commands.get_nowait()["stop_tracking"] is True
+
+
+@pytest.mark.parametrize("reason", ["remote", "error", "disconnect", "X"])
+def test_guide_held_number_does_not_restart_after_stop(rig, indi_guide, reason):
+    page = indi_guide
+    rig.commands.stop_epoch = SimpleNamespace(value=0)
+    page.key_number_press(8)
+    assert rig.commands.get_nowait()["direction"] == "north"
+    if reason == "remote":
+        rig.commands.stop_epoch.value += 1
+    elif reason == "error":
+        page._guide_stop_motion_if_active()
+    elif reason == "disconnect":
+        rig.mount.clear()
+    else:
+        rig.tap(3)
+    page._next_motion_restart_at = 0
+    page.update()
+    page.key_number_release(8)
+    if reason != "remote":
+        assert rig.commands.get_nowait()["type"] == "stop_movement"
+    assert rig.commands.empty()
+    assert page._active_motion_direction is None
+
+
 def test_loss_during_jog_stops_keepalives_and_does_not_restart(rig):
     rig.press(20)
     rig.commands.get_nowait()

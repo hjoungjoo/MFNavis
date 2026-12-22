@@ -332,7 +332,20 @@ def capture_screens(cfg, language, runtime, day_frame):
     save("setting_select", open_screen(["Settings", "User Pref...", "Language"]))
     save("indi_status", open_screen(["Start", "INDI", "STATUS"]))
     save("indi_init", open_screen(["Start", "INDI", "INIT"]))
-    save("indi_guide", open_screen(["Start", "INDI", "Guide"]))
+    from PiFinder.board_config import A0_MODE
+
+    prior_board = cfg.get_option("board_mode")
+    cfg.set_option("board_mode", A0_MODE)
+    mount.update(
+        connection_established=True, manual_slew_rate=5, guide_correction_enabled=True
+    )
+    (runtime / "mount_control_status.json").write_text(json.dumps(mount))
+    guide_screen = open_screen(["Start", "INDI", "Guide"])
+    save("indi_guide", guide_screen)
+    guide_screen.keypad_numeric_mode = True
+    guide_screen.update(force=True)
+    save("indi_guide_numeric", guide_screen)
+    cfg.set_option("board_mode", prior_board)
     multi = open_screen(["Settings", "INDI Setting", "Multi Align"])
     save("multi_points", multi)
     multi.key_right()
