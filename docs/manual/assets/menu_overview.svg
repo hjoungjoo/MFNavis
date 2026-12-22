@@ -33,8 +33,8 @@
 <rect x="330" y="426" width="285" height="56" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
 <text x="347" y="462" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="23">Settings</text>
 <polyline points="615,452 647,452" fill="none" stroke="#ced8e1" stroke-width="3"/>
-<text x="663" y="450" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">User / Chart / Image / Camera / WiFi / Mount</text>
-<text x="663" y="479" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">INDI Setting * / Advanced / IMU Settings</text>
+<text x="663" y="450" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Quick / Display / Chart &amp; View / Camera</text>
+<text x="663" y="479" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Mount &amp; GoTo / Controls / Connections / Sensors</text>
 <polyline points="295,538 330,538" fill="none" stroke="#ced8e1" stroke-width="3"/>
 <rect x="330" y="512" width="285" height="56" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
 <text x="347" y="548" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="23">Tools</text>

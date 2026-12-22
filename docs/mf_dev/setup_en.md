@@ -48,7 +48,7 @@ MFNAVIS_INSTALL_BRANCH=main bash /tmp/mfnavis-setup.sh
 installs IMX678 dependencies, the DKMS driver, overlays, generic tuning and menu
 permissions on Pi 5/CM5 Trixie. No camera installation options are required.
 
-After installation, select `Settings > Advanced > Camera Type > IMX678 (Auto)`.
+After installation, select `Settings > Camera > Camera Type > IMX678 (Auto)`.
 On CM5, this automatically selects the verified **CSI0 converter** (GPIO34/35,
 four lanes, 74.25 MHz and the board power sequence), then reboots. Switching to
 IMX462/IMX296/IMX477 and back preserves the converter configuration. Selecting

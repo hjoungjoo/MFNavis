@@ -22,11 +22,11 @@ import logging
 
 from pathlib import Path
 
+from PiFinder.camera_controls import canonical_exposure, EXPOSURE_AUTO_STAR
 from PiFinder import camera_stage_dump, timez, utils
 from PiFinder.observation import observation_snapshot
 import PiFinder.pointing_model.quaternion_transforms as qt
 from PiFinder.auto_exposure import (
-    ExposurePIDController,
     ExposureSNRController,
     generate_exposure_sweep,
 )
@@ -143,14 +143,8 @@ class CameraInterface:
     _camera_started = False
     _save_next_to = None  # Filename to save next capture to (None = don't save)
     _auto_exposure_enabled = False
-    _auto_exposure_mode = "pid"  # "pid" or "snr"
-    # Which controller drives the default (non-SQM) branch:
-    # "match_count" (ExposurePIDController, camera_exp "auto") or
-    # "star_count" (ExposureStarCountController, camera_exp "auto_star").
-    # Set by the Camera Exp menu via `set_exp:`. The SQM screen's
-    # background controller ("snr" mode above) takes precedence while active.
-    _ae_controller_choice = "match_count"
-    _auto_exposure_pid: Optional[ExposurePIDController] = None
+    # SQM temporarily overrides star-based Auto with background SNR control.
+    _auto_exposure_mode = EXPOSURE_AUTO_STAR
     _auto_exposure_snr: Optional[ExposureSNRController] = None
     _auto_exposure_star: Optional[ExposureStarCountController] = None
     _last_solve_time: Optional[float] = None
@@ -224,6 +218,24 @@ class CameraInterface:
         self.exposure_time, self.gain = self.set_camera_config(self.exposure_time, gain)
         self._gain_mode = "profile" if profile else "manual"
         self.reset_framewise_auto_star(gain_locked=not profile)
+
+    def _enable_auto_exposure(self, *, select_profile: bool) -> None:
+        """Use star feedback on startup, explicit selection and temporary restore."""
+        was_native = self._native_ae_enabled
+        self._auto_exposure_enabled = True
+        self._native_ae_enabled = False
+        self._auto_exposure_mode = EXPOSURE_AUTO_STAR
+        self._last_solve_time = None
+        if self._auto_exposure_star is not None:
+            self._auto_exposure_star.reset()
+        if select_profile:
+            # Explicitly selecting Auto unlocks gain, as Auto Star did.
+            self._apply_gain("profile")
+        else:
+            if was_native:
+                # Leave Day Align's driver AE without losing a manual gain lock.
+                self.set_camera_config(self.exposure_time, self.gain)
+            self.reset_framewise_auto_star(gain_locked=self._gain_mode == "manual")
 
     def _select_gain(self, cfg, value: str) -> None:
         """Profile clears a saved manual lock. Numeric trials last until Exp Save."""
@@ -326,7 +338,6 @@ class CameraInterface:
                     "_gain_mode",
                     "_auto_exposure_enabled",
                     "_native_ae_enabled",
-                    "_ae_controller_choice",
                     "_auto_exposure_mode",
                 )
             }
@@ -580,26 +591,9 @@ class CameraInterface:
 
             self._restore_saved_gain(cfg)
 
-            # Check if auto-exposure was previously enabled in config.
-            # "auto" selects the match-count controller, "auto_star" the
-            # star-count controller (both Camera Exp menu items).
-            config_exp = cfg.get_option("camera_exp")
-            if config_exp in ("auto", "auto_star"):
-                self._auto_exposure_enabled = True
-                # SQM temporarily replaces the solver-driven controller with
-                # its background SNR loop. A saved Auto mode must always boot
-                # into its own controller even if a prior UI path failed to
-                # send SQM's matching exit command.
-                self._auto_exposure_mode = "pid"
-                self._ae_controller_choice = (
-                    "star_count" if config_exp == "auto_star" else "match_count"
-                )
-                self._last_solve_time = None
-                if self._auto_exposure_pid is None:
-                    self._auto_exposure_pid = ExposurePIDController()
-                else:
-                    self._auto_exposure_pid.reset()
-                logger.info(f"Auto-exposure mode enabled from config ({config_exp})")
+            if canonical_exposure(cfg.get_option("camera_exp")) == EXPOSURE_AUTO_STAR:
+                self._enable_auto_exposure(select_profile=False)
+                logger.info("Auto-exposure enabled from config (star feedback)")
 
             screen_direction = cfg.get_option("screen_direction")
             camera_rotation = cfg.get_option("camera_rotation")
@@ -840,7 +834,7 @@ class CameraInterface:
 
                     # Auto-exposure: adjust based on plate solve results
                     # Updates as fast as new solve results arrive (naturally rate-limited)
-                    if self._auto_exposure_enabled and self._auto_exposure_pid:
+                    if self._auto_exposure_enabled:
                         solution = shared_state.solution()
                         solve_source = solution.solve_source if solution else None
 
@@ -894,7 +888,7 @@ class CameraInterface:
                                         base_image,
                                         noise_floor=processed_noise_floor,
                                     )
-                                elif self._ae_controller_choice == "star_count":
+                                else:
                                     # Star-count controller: conservative
                                     # full-frame detector consensus, not
                                     # catalog matches (central crop is only a
@@ -985,12 +979,6 @@ class CameraInterface:
                                                 == solve_attempt_time
                                             ),
                                         )
-                                else:
-                                    # Match-count controller (default)
-                                    new_exposure = self._auto_exposure_pid.update(
-                                        matched_stars, self.exposure_time
-                                    )
-
                                 if (
                                     new_exposure is not None
                                     and new_exposure != self.exposure_time
@@ -1050,44 +1038,15 @@ class CameraInterface:
                                 not transient_exposure
                                 and not command.startswith("set_exp_ui:")
                             )
-                            exp_value = command.split(":")[1]
-                            if exp_value in ("auto", "auto_star"):
-                                # Enable auto-exposure mode. "auto" runs the
-                                # match-count controller, "auto_star" the
-                                # star-count controller.
-                                self._auto_exposure_enabled = True
-                                self._native_ae_enabled = False
-                                # Selecting either solver-driven mode must end
-                                # SQM's temporary background-SNR override.
-                                self._auto_exposure_mode = "pid"
-                                self._last_solve_time = None  # Reset solve tracking
-                                self._ae_controller_choice = (
-                                    "star_count"
-                                    if exp_value == "auto_star"
-                                    else "match_count"
+                            exp_value = canonical_exposure(command.split(":")[1])
+                            if exp_value == EXPOSURE_AUTO_STAR:
+                                self._enable_auto_exposure(
+                                    select_profile=not transient_exposure
                                 )
-                                if self._auto_exposure_pid is None:
-                                    self._auto_exposure_pid = ExposurePIDController()
-                                else:
-                                    self._auto_exposure_pid.reset()
-                                if self._auto_exposure_star is not None:
-                                    self._auto_exposure_star.reset()
-                                if exp_value == "auto_star" and not transient_exposure:
-                                    # Re-selecting Auto(Star) explicitly
-                                    # unlocks automatic gain and begins at the
-                                    # sensor profile's high-gain default.
-                                    self._apply_gain("profile")
-                                else:
-                                    self.reset_framewise_auto_star(
-                                        gain_locked=self._gain_mode == "manual"
-                                    )
                                 if persist_exposure:
                                     cfg.set_option("camera_exp", exp_value)
-                                if exp_value == "auto_star":
-                                    console_queue.put("CAM: Auto-Exp (Star)")
-                                else:
-                                    console_queue.put("CAM: Auto-Exposure Enabled")
-                                logger.info(f"Auto-exposure mode enabled ({exp_value})")
+                                console_queue.put("CAM: Auto-Exposure Enabled")
+                                logger.info("Auto-exposure enabled (star feedback)")
                             elif exp_value == "native":
                                 # Native (driver) auto-exposure for daytime align.
                                 # Disable the solver-driven AE so it doesn't fight
@@ -1144,18 +1103,22 @@ class CameraInterface:
 
                         if command.startswith("set_ae_mode"):
                             mode = command.split(":")[1]
-                            if mode in ["pid", "snr"]:
+                            if mode in (EXPOSURE_AUTO_STAR, "snr"):
                                 self._auto_exposure_mode = mode
                                 self.reset_framewise_auto_star(
                                     gain_locked=(self._gain_mode == "manual")
                                 )
-                                console_queue.put(f"CAM: AE Mode={mode.upper()}")
+                                console_queue.put(
+                                    "CAM: AE Mode=SNR"
+                                    if mode == "snr"
+                                    else "CAM: AE Mode=AUTO"
+                                )
                                 logger.info(
                                     f"Auto-exposure mode changed to: {mode.upper()}"
                                 )
                             else:
                                 logger.warning(
-                                    f"Unknown auto-exposure mode: {mode} (valid: pid, snr)"
+                                    f"Unknown auto-exposure mode: {mode} (valid: auto_star, snr)"
                                 )
 
                         if command == "exp_up" or command == "exp_dn":

@@ -41,7 +41,7 @@
 <rect x="330" y="598" width="285" height="56" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
 <text x="347" y="634" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="23">Experimental</text>
 <polyline points="615,624 647,624" fill="none" stroke="#ced8e1" stroke-width="3"/>
-<text x="663" y="622" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Polar Align / Mount Control</text>
+<text x="663" y="622" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Polar Align</text>
 <text x="663" y="651" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Dev Tools -&gt; Telemetry -&gt; Record / Images / Load</text>
 <polyline points="295,710 330,710" fill="none" stroke="#ced8e1" stroke-width="3"/>
 <rect x="330" y="684" width="285" height="56" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>

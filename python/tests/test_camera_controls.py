@@ -6,8 +6,10 @@ import pytest
 from PiFinder import camera_controls
 
 
-def test_auto_modes_pass_through():
-    assert camera_controls.normalize_exposure("auto") == ("auto", None)
+def test_single_auto_mode_accepts_legacy_name():
+    assert camera_controls.AUTO_EXPOSURE_MODES == ("auto_star",)
+    assert camera_controls.normalize_exposure("auto") == ("auto_star", None)
+    assert camera_controls.exposure_command("auto") == "set_exp:auto_star"
     assert camera_controls.normalize_exposure(" AUTO_STAR ") == ("auto_star", None)
 
 
@@ -57,7 +59,7 @@ def test_invalid_gain_raises():
 
 
 def test_exposure_mode_reporting():
-    assert camera_controls.exposure_mode("auto") == "auto"
+    assert camera_controls.exposure_mode("auto") == "auto_star"
     assert camera_controls.exposure_mode("auto_star") == "auto_star"
     assert camera_controls.exposure_mode(400000) == "manual"
     assert camera_controls.exposure_mode(None) == "manual"
@@ -109,3 +111,43 @@ def test_presets_match_the_on_device_menu():
     assert [v for v in gain_values if isinstance(v, (int, float))] == list(
         camera_controls.GAIN_PRESETS
     )
+
+
+@pytest.mark.parametrize("value", ["auto", "auto_star", 400000])
+def test_auto_label_and_live_duration(value):
+    from unittest.mock import Mock
+    import PiFinder.i18n  # noqa: F401
+    from PiFinder.ui.menu_structure import QUICK_OPTIONS
+
+    menu = QUICK_OPTIONS["camera_exp"]
+    auto = menu["items"][0]
+    assert (auto["name"], auto["value"]) == ("Auto", "auto_star")
+    page = Mock()
+    page.command_queues = {"camera": Mock()}
+    page.config_object.get_option.return_value = value
+    page.shared_state.last_image_metadata.return_value = {"actual_exposure_us": 50000}
+    expected = "" if isinstance(value, int) else " (50ms)"
+    assert auto["name_suffix_callback"](page) == expected
+    menu["post_callback"](page)
+    page.command_queues["camera"].put.assert_called_once_with(
+        "set_exp:" + ("400000" if isinstance(value, int) else "auto_star")
+    )
+
+
+@pytest.mark.parametrize(
+    "setting, expected",
+    [("auto", "auto_star"), ("auto_star", "auto_star"), (400000, "400000")],
+)
+def test_day_and_sqm_restore_transiently(setting, expected):
+    from unittest.mock import Mock
+    from PiFinder.ui.align_daytime import UIAlignDaytime
+    from PiFinder.ui.sqm_calibration import UISQMCalibration
+
+    for cls in (UIAlignDaytime, UISQMCalibration):
+        ui = cls.__new__(cls)
+        ui._saved_camera_exp = ui.original_exposure_setting = setting
+        ui.command_queues = {"camera": Mock()}
+        ui.inactive()
+        ui.command_queues["camera"].put.assert_called_once_with(
+            "set_exp_transient:" + expected
+        )

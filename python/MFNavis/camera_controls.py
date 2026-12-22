@@ -18,9 +18,8 @@ from __future__ import annotations
 from typing import Any, Optional, Tuple, Union
 
 
-EXPOSURE_AUTO = "auto"
 EXPOSURE_AUTO_STAR = "auto_star"
-AUTO_EXPOSURE_MODES = (EXPOSURE_AUTO, EXPOSURE_AUTO_STAR)
+AUTO_EXPOSURE_MODES = (EXPOSURE_AUTO_STAR,)
 
 GAIN_PROFILE = "profile"
 
@@ -47,6 +46,17 @@ ExposureValue = Union[str, int]
 GainValue = Union[str, float]
 
 
+def canonical_exposure(value: Any) -> Any:
+    """Read legacy Auto settings and commands as the single star-based Auto.
+
+    Keep the existing auto_star storage/API identifier. Do not round, clamp or
+    write back a saved manual exposure when merely reading a configuration.
+    """
+    if isinstance(value, str) and value.strip().lower() in ("auto", EXPOSURE_AUTO_STAR):
+        return EXPOSURE_AUTO_STAR
+    return value
+
+
 def normalize_exposure(value: Any) -> Tuple[ExposureValue, Optional[str]]:
     """Validate a requested exposure.
 
@@ -60,7 +70,7 @@ def normalize_exposure(value: Any) -> Tuple[ExposureValue, Optional[str]]:
     if isinstance(value, bool):
         raise ValueError(f"Invalid exposure value: {value!r}")
     if isinstance(value, str):
-        text = value.strip().lower()
+        text = canonical_exposure(value)
         if text in AUTO_EXPOSURE_MODES:
             return text, None
         value = text
@@ -112,7 +122,7 @@ def exposure_command(value: ExposureValue) -> str:
     """Camera queue command for an already normalized exposure."""
 
     if isinstance(value, str):
-        return f"set_exp:{value}"
+        return f"set_exp:{canonical_exposure(value)}"
     # camera_interface parses manual exposures with int(), so never emit a
     # float repr here.
     return f"set_exp:{int(value)}"
@@ -127,8 +137,7 @@ def gain_command(value: GainValue) -> str:
 
 
 def exposure_mode(value: Any) -> str:
-    """Report ``auto``/``auto_star``/``manual`` for a stored exposure value."""
-
-    if isinstance(value, str) and value.strip().lower() in AUTO_EXPOSURE_MODES:
-        return value.strip().lower()
+    """Return the current API mode, including for legacy configurations."""
+    if canonical_exposure(value) == EXPOSURE_AUTO_STAR:
+        return EXPOSURE_AUTO_STAR
     return "manual"

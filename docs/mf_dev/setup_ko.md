@@ -61,7 +61,7 @@ MFNAVIS_INSTALL_BRANCH=main bash /tmp/mfnavis-setup.sh
 사용하면 Pi 5/CM5 Trixie에서 IMX678 드라이버·오버레이·튜닝·메뉴 권한도
 함께 준비됩니다. 사용자가 설치 옵션을 지정할 필요는 없습니다.
 
-설치 이후 `Settings > Advanced > Camera Type > IMX678 (Auto)`를 선택하면
+설치 이후 `Settings > Camera > Camera Type > IMX678 (Auto)`를 선택하면
 CM5에서는 **CSI0, 4레인, 74.25 MHz, GPIO34/35 전원·리셋 시퀀스**가 자동
 적용되고 재부팅됩니다. IMX462·IMX296·IMX477로 바꿨다가 IMX678로 돌아와도
 컨버터 설정을 유지합니다. 이미 선택된 IMX678을 다시 선택하면 재부팅하지
@@ -674,7 +674,7 @@ GPIO0 LOW → 150 ms 순서를 적용한다. 배선·제약과 패치 출처는
 2. 기본 연결은 **CAM1, 2레인, XCLK 24 MHz**다. 다른 연결은 아래 오버레이
    옵션을 먼저 지정한다.
 3. MFNavis를 업데이트한 뒤 앱을 다시 시작해야 새 메뉴가 나타난다.
-   `Settings > Advanced > Camera Type > IMX678 (Auto)`를 선택한다.
+   `Settings > Camera > Camera Type > IMX678 (Auto)`를 선택한다.
    부팅 설정을 전환하고 재부팅한다. 이전 카메라의 `camera_variant` 값은
    IMX678에 적용되지 않는다.
 4. 초점을 맞춘 후 `Lens > Auto (Measure)`와 `Distortion > Measure Sky`를

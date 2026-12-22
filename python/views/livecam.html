@@ -684,8 +684,7 @@ function buildCameraOptions(data) {
   const gain = data.gain || {};
 
   cameraControls.exposureSelect.innerHTML = '';
-  addOption(cameraControls.exposureSelect, 'auto', "{{ _('Auto') }}");
-  addOption(cameraControls.exposureSelect, 'auto_star', "{{ _('Auto (Star)') }}");
+  addOption(cameraControls.exposureSelect, 'auto_star', "{{ _('Auto') }}");
   (exposure.presets_us || []).forEach((us) => {
     addOption(cameraControls.exposureSelect, String(us), formatExposureUs(us));
   });
@@ -741,9 +740,9 @@ function hydrateCameraControls(data) {
   const exposure = data.exposure || {};
   const gain = data.gain || {};
 
-  if (exposure.mode === 'auto' || exposure.mode === 'auto_star') {
+  if (exposure.mode === 'auto_star') {
     cameraControls.exposureSelect.value = exposure.mode;
-    // Auto controllers keep moving the exposure; show the last applied value
+    // Auto keeps adjusting exposure. Show the last applied value
     // so switching to Manual starts from where the camera actually is.
     cameraControls.exposureUs.value = exposure.actual_us ?? '';
   } else {
@@ -796,8 +795,7 @@ function renderCameraStatus(data, hydrate) {
   const gain = data.gain || {};
   const autoStar = data.auto_star_control || {};
   const modeLabels = {
-    auto: "{{ _('Auto') }}",
-    auto_star: "{{ _('Auto (Star)') }}",
+    auto_star: "{{ _('Auto') }}",
     manual: "{{ _('Manual') }}"
   };
   const parts = [
@@ -822,7 +820,7 @@ function renderCameraStatus(data, hydrate) {
 function collectCameraSettings() {
   const payload = {};
   const exposureChoice = cameraControls.exposureSelect.value;
-  if (exposureChoice === 'auto' || exposureChoice === 'auto_star') {
+  if (exposureChoice === 'auto_star') {
     payload.exposure = exposureChoice;
   } else if (exposureChoice === MANUAL_OPTION) {
     const value = parseInt(cameraControls.exposureUs.value, 10);

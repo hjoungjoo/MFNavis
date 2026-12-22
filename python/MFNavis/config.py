@@ -14,6 +14,7 @@ from pathlib import Path
 from PiFinder import utils, equipment, locations
 from PiFinder.board_config import A0_MODE, a0_default, split_board_defaults
 from PiFinder.source_version import get_source_version
+from PiFinder.camera_controls import canonical_exposure
 from typing import Any, Optional, Tuple
 import logging
 
@@ -420,9 +421,10 @@ class Config:
                 and option not in self._config_dict
             ):
                 return a0_default(option, self._a0_defaults, self._config_dict)
-            return self._config_dict.get(
+            value = self._config_dict.get(
                 option, self._default_config_dict.get(option, default)
             )
+            return canonical_exposure(value) if option == "camera_exp" else value
 
     def alignment_scope(self):
         """Identify the selected record even when two scopes share one pixel."""

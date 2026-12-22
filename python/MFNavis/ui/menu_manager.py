@@ -62,7 +62,14 @@ def find_menu_by_label(label: str):
 
 
 # Menus that only make sense while the INDI mount-control process is running.
-INDI_MENU_LABELS = ("indi_actions", "indi_settings")
+INDI_MENU_LABELS = (
+    "indi_actions",
+    "indi_goto_type",
+    "indi_tracking",
+    "indi_settings",
+    "indi_multi",
+    "indi_backlash",
+)
 
 # Entries dyn_menu_indi() has taken out, as {label: (parent_items, index,
 # entry)}. The menu tree is module-level state shared by every MenuManager in
@@ -106,7 +113,8 @@ def dyn_menu_indi(cfg):
     MenuManager is enough to keep the tree in step.
     """
     enabled = cfg.get_option("mount_control", False)
-    for label in INDI_MENU_LABELS:
+    # Undo removals in reverse order so sibling indices are valid again.
+    for label in reversed(INDI_MENU_LABELS) if enabled else INDI_MENU_LABELS:
         if enabled:
             cached = _pruned_indi_entries.pop(label, None)
             if cached is not None:
@@ -179,6 +187,7 @@ class MenuManager:
         catalogs,
     ):
         self.display_class = display_class
+        display_class.colors.configure(config_object)
         self.shared_state = shared_state
         self.ui_state = shared_state.ui_state()
         self.camera_image = camera_image

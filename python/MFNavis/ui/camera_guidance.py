@@ -5,6 +5,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
+from PiFinder.ui.lcd_camera import color_enabled, lcd_frame
 from PiFinder import utils
 from PiFinder.solver_frame_map import map_target_pixel_to_frame
 
@@ -23,7 +24,9 @@ def preview_crop(zoom_level, target_pixel):
     return (512 - size) / 2, (512 - size) / 2, size, valid_target
 
 
-def render_camera_view(screen, camera_image, color, zoom_level, target_pixel, *, top=0):
+def render_camera_view(
+    screen, camera_image, color, zoom_level, target_pixel, *, top=0, ui=None
+):
     """Draw the rotated 512-space preview; return (reticle centre, image side).
 
     Zoom stays centred on the saved alignment pixel, padding sensor edges in
@@ -47,9 +50,15 @@ def render_camera_view(screen, camera_image, color, zoom_level, target_pixel, *,
     else:
         frame = frame.resize((side, side))
     frame = ImageOps.autocontrast(frame)
-    frame = ImageChops.multiply(
-        frame.convert("RGB"), Image.new("RGB", (side, side), color)
-    )
+    if color_enabled(ui):
+        box = tuple(
+            v / 512 for v in (crop_x, crop_y, crop_x + crop_size, crop_y + crop_size)
+        )
+        frame = lcd_frame(ui, frame, box)
+    else:
+        frame = ImageChops.multiply(
+            frame.convert("RGB"), Image.new("RGB", (side, side), color)
+        )
     screen.paste(frame, (left, image_top))
     center = None
     if valid_target:

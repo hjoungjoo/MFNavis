@@ -3,9 +3,8 @@
 """
 Star-count controller for solver-driven auto-exposure.
 
-An alternative to the match-count controller
-(``auto_exposure.ExposurePIDController``), selected with the Camera Exp
-menu's "Star" item (``camera_exp = "auto_star"``). The feedback signal is a
+Fallback for the Exposure menu's Auto setting (``camera_exp = "auto_star"``)
+when framewise control is unavailable. The feedback signal is a
 conservative full-frame consensus of gated Cedar and SEP detections (falling
 back to ``SolveDiagnostics.Centroids``) rather than the number of stars tetra3
 matched against the catalog. That distinction is the point:

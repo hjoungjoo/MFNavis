@@ -25,6 +25,7 @@ import numpy as np
 from enum import Enum
 from typing import Optional, List
 
+from PiFinder.camera_controls import canonical_exposure, EXPOSURE_AUTO_STAR
 from PiFinder.solver import (
     _derotate_centroids,
     _extract_raw_photometry_image,
@@ -162,19 +163,12 @@ class UISQMCalibration(UIModule):
     def inactive(self):
         """Called when module becomes inactive"""
         # Restore the exposure mode, not merely the most recent numeric value.
-        if self.original_exposure_setting == "auto":
-            self.command_queues["camera"].put("set_exp:auto")
-        elif self.original_exposure_setting is not None:
-            self.command_queues["camera"].put(
-                f"set_exp_transient:{self.original_exposure_setting}"
-            )
-        elif self.original_exposure is not None:
-            self.command_queues["camera"].put(
-                f"set_exp_transient:{self.original_exposure}"
-            )
-        else:
-            # Fallback: re-enable auto-exposure
-            self.command_queues["camera"].put("set_exp:auto")
+        saved = canonical_exposure(self.original_exposure_setting)
+        if saved is None:
+            saved = self.original_exposure
+        self.command_queues["camera"].put(
+            f"set_exp_transient:{saved if saved is not None else EXPOSURE_AUTO_STAR}"
+        )
 
     def update(self, force=False):
         """Update the display based on current state"""

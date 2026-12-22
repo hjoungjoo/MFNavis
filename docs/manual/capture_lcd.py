@@ -328,14 +328,35 @@ def capture_screens(cfg, language, runtime, day_frame):
         sweep.key_number(digit)
     sweep.update(force=True)
     save("sqm_sweep", sweep)
-    save("settings_menu", open_screen(["Settings"]))
-    save("setting_select", open_screen(["Settings", "User Pref...", "Language"]))
     save("indi_status", open_screen(["Start", "INDI", "STATUS"]))
     save("indi_init", open_screen(["Start", "INDI", "INIT"]))
     from PiFinder.board_config import A0_MODE
 
     prior_board = cfg.get_option("board_mode")
     cfg.set_option("board_mode", A0_MODE)
+    save("settings_menu", open_screen(["Settings"]))
+    save("setting_select", open_screen(["Settings", "Display", "Language"]))
+    save("settings_display", open_screen(["Settings", "Display"]))
+    theme = open_screen(["Settings", "Display", "Theme"])
+    themes = [item["value"].lower() for item in theme.item_definition["items"]]
+    for name in themes:
+        theme.key_right()
+        theme.update(force=True)
+        save(f"theme_{name}", theme)
+        theme.key_down()
+    for _name in themes[1:]:
+        theme.key_up()
+    theme.key_right()
+    save("soft_ir_cut", open_screen(["Settings", "Display", "Soft IR Cut"]))
+    save("settings_mount", open_screen(["Settings", "Mount & GoTo"]))
+    quick = open_screen(["Settings", "Quick"])
+    save("quick", quick)
+    quick.key_right()
+    quick.key_down()
+    while quick.index < len(quick.steps):
+        quick.key_right()
+    quick.update(force=True)
+    save("quick_review", quick)
     mount.update(
         connection_established=True, manual_slew_rate=5, guide_correction_enabled=True
     )
@@ -346,12 +367,12 @@ def capture_screens(cfg, language, runtime, day_frame):
     guide_screen.update(force=True)
     save("indi_guide_numeric", guide_screen)
     cfg.set_option("board_mode", prior_board)
-    multi = open_screen(["Settings", "INDI Setting", "Multi Align"])
+    multi = open_screen(["Settings", "Mount & GoTo", "Multi Align"])
     save("multi_points", multi)
     multi.key_right()
     multi.update(force=True)
     save("multi_mode", multi)
-    backlash = open_screen(["Settings", "INDI Setting", "Backlash"])
+    backlash = open_screen(["Settings", "Mount & GoTo", "Backlash"])
     backlash.key_plus()
     for digit in (2, 5):
         backlash.key_number(digit)
@@ -360,7 +381,7 @@ def capture_screens(cfg, language, runtime, day_frame):
         backlash.key_number(digit)
     backlash.update(force=True)
     save("backlash", backlash)
-    save("advanced", open_screen(["Settings", "Advanced"]))
+    save("sensors", open_screen(["Settings", "Sensors"]))
     from PiFinder import sys_utils_fake
     from PiFinder.ui import status
 

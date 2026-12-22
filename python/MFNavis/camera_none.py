@@ -11,6 +11,7 @@ This module is the camera
 
 import time
 from PIL import Image
+from PiFinder.camera_controls import canonical_exposure, EXPOSURE_AUTO_STAR
 from PiFinder import config
 from PiFinder.camera_interface import CameraInterface
 from typing import Tuple
@@ -65,7 +66,7 @@ def get_images(shared_state, camera_image, bias_image, command_queue, console_qu
     exposure_time = cfg.get_option("camera_exp")
 
     # Handle auto-exposure mode: use default value, auto-exposure will adjust
-    if exposure_time == "auto":
+    if canonical_exposure(exposure_time) == EXPOSURE_AUTO_STAR:
         exposure_time = 400000  # Start with default 400ms
 
     camera_hardware = CameraNone(exposure_time)

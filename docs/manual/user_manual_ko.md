@@ -36,7 +36,7 @@ MFNavis는 카메라로 별의 위치를 확인하여 망원경이 가리키는 
 | Chart(성도) | 현재 가리키는 하늘의 성도 표시 | Chart(성도) |
 | Objects(천체) | 천체 목록, 검색, 관측 목록, 필터 | Objects(천체) → By Catalog(카탈로그별) → Messier |
 | SQM | 카메라가 보는 하늘의 밝기 측정 | SQM |
-| Settings(설정) | 화면, 카메라, 통신, INDI, 하드웨어 설정 | Settings(설정) → User Pref...(사용자...) |
+| Settings(설정) | 화면, 카메라, 통신, INDI, 하드웨어 설정 | Settings(설정) → Quick(빠른 설정) |
 | Tools(도구) | 상태, 장비, 위치와 시간, 업데이트, 전원 | Tools(도구) → Status(상태) |
 
 **경로 읽는 법:** `Objects(천체) → By Catalog(카탈로그별) → Messier`는 각 이름을 선택하고 `→`로 들어가는 순서입니다. 메뉴 위치가 바뀌어도 이름을 따라가면 됩니다.
@@ -184,7 +184,7 @@ MFNavis는 카메라로 별의 위치를 확인하여 망원경이 가리키는 
 
 ### 4.5 INDI
 
-**경로:** `Start(시작) → INDI` · **표시 조건:** `Tools(도구) → Experimental(실험적) → Mount Control(가대 제어) → On(켜짐)`
+**경로:** `Start(시작) → INDI` · **표시 조건:** `Settings(설정) → Mount & GoTo(마운트·GoTo) → Mount Control(가대 제어) → On(켜짐)`
 
 STATUS(상태), INIT(초기화), Guide(가이드)로 구성됩니다. Mount Control(가대 제어) 변경 후 MFNavis가 재시작합니다. 연결, 자동 이동, 마운트 정렬과 Guide(가이드) 조작은 9장에서 설명합니다.
 
@@ -205,7 +205,7 @@ STATUS(상태), INIT(초기화), Guide(가이드)로 구성됩니다. Mount Cont
 | ↑ / ↓ / R 중앙 | 기본 동작 없음 |
 | □ 길게, 이어서 ↓ | 성도 퀵 메뉴에서 설정 열기 |
 
-시야각은 5°, 10.2°, 20°, 30°, 60°입니다. `Settings(설정) → Chart...(성도...)`에서 방향, 십자선, 별자리 선, 심원천체와 좌표 표시를 조절합니다.
+시야각은 5°, 10.2°, 20°, 30°, 60°입니다. `Settings(설정) → Chart & View(성도·천체)`에서 방향, 십자선, 별자리 선, 심원천체와 좌표 표시를 조절합니다.
 
 **카메라 영상에 성도 겹쳐 보기**
 
@@ -262,7 +262,7 @@ STATUS(상태), INIT(초기화), Guide(가이드)로 구성됩니다. Mount Cont
 3. `→`를 눌러 결과 목록을 엽니다. `↑ / ↓`로 결과를 고르고 `→`로 상세 화면을 엽니다.
 4. 결과 목록에서 검색 입력 화면으로 돌아온 뒤, 이름을 고쳐 다시 검색할 수 있습니다.
 
-입력 방식은 `Settings(설정) → User Pref...(사용자...) → Search Input(입력 방식)`에서 바꿉니다. 외부 키보드의 문자 입력도 사용할 수 있습니다.
+입력 방식은 `Settings(설정) → Controls(입력장치) → Search Input(입력 방식)`에서 바꿉니다. 외부 키보드의 문자 입력도 사용할 수 있습니다.
 
 ### 6.4 Set Filters(필터 설정) 필터 설정
 
@@ -376,38 +376,72 @@ Conditions(조건)에는 Transparency(투명도)와 Seeing(시상)이 있습니�
 
 ![Settings(설정) · 설정 메뉴](assets/lcd/ko/settings_menu.png)
 
-### 8.1 User Pref...(사용자...) 사용자 환경
+### Quick(빠른 설정)으로 시작하기
 
-**경로:** `Settings(설정) → User Pref...(사용자...) → 항목 → 값 선택 → →`
+![첫 단계에서 현재 언어 확인](assets/lcd/ko/quick.png)
+![변경 항목과 재시작 여부 확인](assets/lcd/ko/quick_review.png)
+
+`Settings(설정) → Quick(빠른 설정)`에서 시작합니다. 처음에는 보드별 출하 기본값이 선택됩니다. 이미 사용 중이면 저장한 값을 보여 줍니다.
+
+1. **R ↑ / ↓**로 값을 바꾸고 **R →**로 다음 항목을 확인합니다. 현재 값이 맞으면 바로 넘깁니다. **R ←**로 이전 단계에 돌아갑니다.
+2. A0에서는 언어 → 가대 종류 → 가대 제어 → 자동 도입 유형과 추적 보정 → 노출 → 중앙 천체 → OLED 밝기 → 키 밝기 → 감광 대기 → 감광 후 꺼짐 순입니다. 가대 제어를 끄면 자동 도입과 추적 보정을 건너뜁니다. 감광 대기를 끄면 소등 시간도 건너뜁니다. 다른 보드에서는 언어 다음에 본체 유형이 나오고 소등 시간은 생략됩니다.
+3. 마지막 화면에서 **R ↑ / ↓**로 변경 항목을 검토하고 **□**로 한 번에 저장합니다. 언어, 본체 유형, 가대 종류, 가대 제어를 바꾸면 저장 후 앱이 한 번 재시작합니다. 이동·추적을 마친 뒤 적용하세요. 바꾼 값이 없으면 **□**로 저장 없이 끝납니다.
+4. 취소하려면 첫 단계에서 **R ←**를 누르거나 **R ←**를 길게 눌러 최상위 메뉴로 돌아갑니다. 건너뛴 항목은 기존 값을 유지합니다.
+
+렌즈 측정과 게인 시험은 Camera(카메라)에서, 네트워크는 Connections(연결)에서 진행합니다. 마운트 연결 방식과 포트는 9.1절을 참고하세요.
+
+### 8.1 Display(화면·절전)
+
+![Display(화면·절전)](assets/lcd/ko/settings_display.png)
+
+**경로:** `Settings(설정) → Display(화면·절전) → 항목 → 값 선택 → →`
+
+**Theme(테마)**에서 R ↑ / ↓로 고른 뒤 R →로 적용합니다. 기본값은 Night(야간 적색)입니다. Red(적색)를 선택하면 Night와 같은 적색 메뉴와 글자, 십자선, 성도를 유지하면서 카메라 영상만 컬러로 볼 수 있습니다.
+
+![Night · 적색 메뉴와 카메라](assets/lcd/ko/theme_night.png)
+![Red · 적색 메뉴와 컬러 카메라](assets/lcd/ko/theme_red.png)
+![White · 흰색 메뉴와 컬러 카메라](assets/lcd/ko/theme_white.png)
+![Gray · 회색 메뉴와 컬러 카메라](assets/lcd/ko/theme_gray.png)
+
+IMX678 컬러 카메라는 Red·White·Gray에서 백지를 기준으로 맞춘 고정 화이트 밸런스를 사용합니다. IR 색 보정을 꺼도 유지되며 조명에 따라 흰색이 다르게 보일 수 있습니다.
+
+**Soft IR Cut(IR 색 보정)**을 On(켜짐)으로 바꾸면 Red·White·Gray의 컬러 영상에서 붉은색과 자홍색 기운을 줄입니다. 실제 붉은 물체의 색도 약해질 수 있습니다. 광학 IR 차단 필터와 달리 RGB만으로 적외선을 분리할 수는 없습니다. 흑백 센서에서는 흑백 영상으로 표시합니다.
+
+![Soft IR Cut · 기본값 꺼짐](assets/lcd/ko/soft_ir_cut.png)
+
+카메라 화면을 LCD 크기로 줄인 뒤 영상에만 보정합니다. 십자선·글자·성도 오버레이, 원본 RAW, 사진 저장, 노출 제어, 솔빙, 초점 측정과 웹 LiveCam 영상은 그대로 유지됩니다. Night에서는 보정 설정을 기억하되 적용하지 않습니다.
 
 ![Language(언어) · 현재 선택값 표시](assets/lcd/ko/setting_select.png)
 
 | 항목 | 선택값 | 사용하는 목적 |
 |---|---|---|
-| Key Bright(키 밝기) | −4–3 | 키패드 조명 밝기. OLED 밝기는 기능 모드에서 □를 누른 채 + / −로 조절 |
-| Sleep Time(절전 시간) | Off(꺼짐), 10s, 20s, 30s, 1m, 2m | 입력이 없을 때 절전까지의 대기 시간 |
-| Screen Off(화면 끄기, A0) | Off(꺼짐), 30s, 1m, 5m(기본), 10m, 30m | 화면이 어두워진 뒤 OLED만 끌 때까지의 시간 |
+| Theme(테마) | Night(야간 적색, 기본), Red(적색), White(흰색), Gray(회색) | Night는 카메라도 적색으로 표시하고 Red·White·Gray는 컬러로 표시 |
+| Soft IR Cut(IR 색 보정) | Off(꺼짐, 기본), On(켜짐) | LCD 컬러 영상의 적색·자홍색 기운 완화 |
+| Key Light(키 밝기) | −4–3 | 키패드 조명 밝기. OLED 밝기는 기능 모드에서 □를 누른 채 + / −로 조절 |
+| OLED Bright(OLED 밝기) | 8–255 프리셋 | □와 + / −로 맞춘 밝기도 현재 값으로 표시 |
+| Dim After(감광 대기) | Off(꺼짐), 10s, 20s, 30s, 1m, 2m | 입력이 없을 때 절전까지의 대기 시간 |
+| Off After Dim(감광 후 꺼짐, A0) | Off(꺼짐), 30s, 1m, 5m(기본), 10m, 30m | 화면이 어두워진 뒤 OLED만 끌 때까지의 시간 |
 | Menu Anim(메뉴 효과) | Off(꺼짐), Fast(빠름), Medium(보통), Slow(느림) | 메뉴 이동 애니메이션 속도 |
 | Scroll Speed(스크롤 속도) | Off(꺼짐), Fast(빠름), Medium(보통), Slow(느림) | 긴 문구가 흐르는 속도 |
-| Search Input(입력 방식) | Multi-Tap, T9 | 이름 검색의 문자 입력 방식 |
-| Az Arrows(방위 화살) | Default(기본), Reverse(반전) | 이동 안내의 방위각 화살표 방향 |
+| Controls(입력장치) → Search Input(입력 방식) | Multi-Tap, T9 | 이름 검색의 문자 입력 방식 |
+| Chart & View(성도·천체) → Az Arrows(방위 화살) | Default(기본), Reverse(반전) | 이동 안내의 방위각 화살표 방향 |
 | Language(언어) | English(영어), German(Deutsch), French(Français), Spanish(Español), Korean(한국어), Chinese(中文) | UI 언어. 한국어는 Korean(한국어) 선택 |
 
 **MFNavis_A0의 2단계 절전**은 OLED 번인 위험을 줄이기 위한 기능입니다. 기본값으로는 마지막 조작 1분 뒤에 화면과 버튼 LED가 어두워집니다. 5분이 더 지나면 OLED만 꺼집니다. 장비가 작동 중임을 알 수 있도록 버튼 LED는 낮은 밝기로 계속 켜집니다. 예를 들어 21시 정각에 조작을 마치면 21시 1분에 감광하고 21시 6분에 소등합니다.
 
-설정 → 사용자... → **화면 끄기**에서 감광 후 시간을 선택하세요. 화면 끄기만 Off로 설정하면 감광을 유지합니다. 절전 시간을 Off로 설정하면 두 단계 모두 해제됩니다. 일반 키는 첫 입력으로 화면을 깨우고 다음 입력부터 조작합니다.
+설정 → 화면·절전 → **감광 후 꺼짐**에서 감광 후 시간을 선택하세요. 화면 끄기만 Off로 설정하면 감광을 유지합니다. 절전 시간을 Off로 설정하면 두 단계 모두 해제됩니다. 일반 키는 첫 입력으로 화면을 깨우고 다음 입력부터 조작합니다.
 
 GoTo 이동 중에는 정상 밝기를 유지합니다. 도착 후 추적이나 원격 연결 중에는 화면이 꺼져도 관측과 통신이 계속됩니다. 두 절전 단계 모두 버튼은 낮은 기준 밝기에서 3.1절의 LED 규칙을 따릅니다. 첫 입력에서도 `M`은 모드를 바꾸고, 기능키 `X`와 전체 정지로 지정된 화면의 숫자 `0`은 즉시 정지합니다.
 
-GoTo 이동 중에는 정상 밝기를 유지합니다. 도착 후 미세보정 추적, 원격 연결·주기적 조회, LiveCam 사용 중에는 화면이 꺼져도 관측을 계속합니다. 정지 후에도 원격 연결이 남아 있으면 관측을 유지합니다. 다른 작업이 없는 단순 대기에서는 1단계부터 촬영·솔빙·좌표 통합을 멈춥니다.
+도착 후 미세보정 추적, 원격 연결·주기적 조회, LiveCam 사용 중에는 화면이 꺼져도 관측을 계속합니다. 정지 후에도 원격 연결이 남아 있으면 관측을 유지합니다. 다른 작업이 없는 단순 대기에서는 1단계부터 촬영·솔빙·좌표 통합을 멈춥니다.
 
-### 8.2 Chart...(성도...) 성도 표시
+### 8.2 Chart & View(성도·천체) 성도 표시
 
-**경로:** `Settings(설정) → Chart...(성도...) → 항목 → 값 선택 → →`
+**경로:** `Settings(설정) → Chart & View(성도·천체) → 항목 → 값 선택 → →`
 
 | 항목 | 선택값과 효과 |
 |---|---|
-| Coordinate Sys.(좌표계) | Horizontal(지평좌표)은 지평 기준, EQ (Auto)(적도(자동))는 적도 좌표 자동 방향, EQ (North-up)(적도(북위)) / EQ (South-up)(적도(남위))은 북쪽 / 남쪽 천구 극 방향을 위로 표시 |
+| Coordinates(좌표계) | Horizontal(지평좌표)은 지평 기준, EQ (Auto)(적도(자동))는 적도 좌표 자동 방향, EQ (North-up)(적도(북위)) / EQ (South-up)(적도(남위))은 북쪽 / 남쪽 천구 극 방향을 위로 표시 |
 | Reticle(십자선) | Off(꺼짐) / Low(낮음) / Medium(보통) / High(높음). 중심 십자선 밝기 |
 | Constellation(별자리) | Off(꺼짐) / Low(낮음) / Medium(보통) / High(높음). 별자리 선 밝기 |
 | DSO Display(DSO 표시) | Off(꺼짐) / Low(낮음) / Medium(보통) / High(높음). 심원천체 표시 밝기 |
@@ -416,20 +450,22 @@ GoTo 이동 중에는 정상 밝기를 유지합니다. 도착 후 미세보정 
 
 위치가 아직 확보되지 않으면 위치가 필요한 성도 방향은 임시 방향으로 표시될 수 있습니다. GPS 위치가 잡힌 후 성도의 위쪽 방향을 다시 확인합니다.
 
-### 8.3 Image...(이미지...) 천체 이미지 표시
+### 8.3 Object Image(천체 이미지) 천체 이미지 표시
 
-`Settings(설정) → Image...(이미지...)`에서 **NSEW Labels(방위 표시)**를 On(켜짐)으로 켜면 방향 표시를, **Object Size(천체 크기)**를 On(켜짐)으로 켜면 천체 크기와 방향 윤곽을 표시합니다. Off(꺼짐)로 끌 수 있습니다. 항목을 열고 원하는 값을 `→`로 선택합니다.
+`Settings(설정) → Chart & View(성도·천체) → Object Image(천체 이미지)`에서 **NSEW Labels(방위 표시)**를 On(켜짐)으로 켜면 방향 표시를, **Object Size(천체 크기)**를 On(켜짐)으로 켜면 천체 크기와 방향 윤곽을 표시합니다. Off(꺼짐)로 끌 수 있습니다. 항목을 열고 원하는 값을 `→`로 선택합니다.
 
-### 8.4 Camera Exp(노출)와 Camera Gain(Gain)
+### 8.4 Exposure(노출)와 Gain(이득)
 
 | 경로 | 선택값 | 조작 |
 |---|---|---|
-| Settings(설정) → Camera Exp(노출) | Auto(자동), Star(항성), 0.025s, 0.05s, 0.1s, 0.2s, 0.4s, 0.8s, 1s | ↑ / ↓로 고르고 →로 적용. Auto(자동)와 Star(항성)는 자동 노출 방식이며 숫자는 고정 노출 시간 |
-| Settings(설정) → Camera Gain(Gain) | Profile(설정 묶음), 1x, 2x, 4x, 8x, 12x, 15x, 16x, 20x, 22x, 24x, 30x | ↑ / ↓로 고르고 →로 적용. Profile(설정 묶음)은 카메라 프로필 기준값 사용 |
+| Settings(설정) → Camera(카메라) → Exposure(노출) | Auto(자동), 0.025s, 0.05s, 0.1s, 0.2s, 0.4s, 0.8s, 1s | ↑ / ↓로 고르고 →로 적용. Auto(자동)는 별 검출과 영상 밝기에 따라 노출을 조절합니다. 숫자는 고정 노출 시간입니다. |
+| Settings(설정) → Camera(카메라) → Gain(이득) | Profile(설정 묶음), 1x, 2x, 4x, 8x, 12x, 15x, 16x, 20x, 22x, 24x, 30x | ↑ / ↓로 고르고 →로 적용. Profile(설정 묶음)은 카메라 프로필 기준값 사용 |
 
 노출을 늘리면 더 많은 별을 담을 수 있지만 이동 중 별상이 길어질 수 있습니다. 카메라가 지원하는 실제 노출·게인 범위는 센서에 따라 다릅니다. Focus(초점)에서 조절한 임시 노출과 Settings(설정)의 관측용 노출 설정을 구분합니다.
 
 ### 8.5 WiFi Mode(WiFi 모드)와 Mount Type(가대 종류)
+
+Settings(설정) → Connections(연결) → WiFi Mode(WiFi 모드) · Settings(설정) → Mount & GoTo(마운트·GoTo) → Mount Type(가대 종류)
 
 | 항목 | 사용하는 방법 | 완료 확인 |
 |---|---|---|
@@ -447,7 +483,9 @@ WiFi 모드를 바꾸면 휴대전화나 PC의 연결이 끊길 수 있습니다
 
 ### 9.1 마운트 제어 켜기
 
-1. `Tools(도구) → Experimental(실험적) → Mount Control(가대 제어) → On(켜짐)`을 선택합니다. MFNavis가 재시작합니다.
+![Mount & GoTo(마운트·GoTo)](assets/lcd/ko/settings_mount.png)
+
+1. `Settings(설정) → Mount & GoTo(마운트·GoTo) → Mount Control(가대 제어) → On(켜짐)`을 선택합니다. MFNavis가 재시작합니다.
 2. `Start(시작) → INDI → INIT(초기화) → Connect(연결)`로 연결을 요청합니다.
 3. `Start(시작) → INDI → STATUS(상태)`에서 마운트 연결, 좌표, 추적과 Home / Park(파크) 상태를 확인합니다.
 4. 위치와 시간이 준비되면 `INIT(초기화) → Set Location(위치 설정)`으로 마운트에 위치와 시간을 보냅니다.
@@ -455,7 +493,7 @@ WiFi 모드를 바꾸면 휴대전화나 PC의 연결이 끊길 수 있습니다
 
 ![STATUS(상태) · 연결 상태](assets/lcd/ko/indi_status.png)
 
-Mount Control(가대 제어)이 Off(꺼짐)이면 `Start(시작) → INDI`와 `Settings(설정) → INDI Setting(INDI 설정)`이 숨겨집니다. 처음 연결하거나 연결 방식을 바꿀 때는 웹 **INDI → LX200 OnStepX Driver Connection(LX200 OnStepX 드라이버 연결)**에서 연결 정보를 먼저 설정합니다(14.4). 제목에는 현재 드라이버 이름이 함께 표시됩니다. LCD에 연결 요청 메시지가 떠도 STATUS(상태)에서 연결 성공 여부를 확인합니다.
+Mount Control(가대 제어)이 Off(꺼짐)이면 `Start(시작) → INDI`가 숨겨지고 `Settings(설정) → Mount & GoTo(마운트·GoTo)`에는 가대 제어와 가대 종류만 남습니다. 처음 연결하거나 연결 방식을 바꿀 때는 웹 **INDI → LX200 OnStepX Driver Connection(LX200 OnStepX 드라이버 연결)**에서 연결 정보를 먼저 설정합니다(14.4). 제목에는 현재 드라이버 이름이 함께 표시됩니다. LCD에 연결 요청 메시지가 떠도 STATUS(상태)에서 연결 성공 여부를 확인합니다.
 
 ### 9.2 INIT(초기화) 명령
 
@@ -503,7 +541,7 @@ Sync에 사용할 현재 방향이 없으면 No solve(해 없음)가 표시됩�
 
 ### 9.4 Multi Align(멀티 정렬) 다점 정렬
 
-**경로:** `Settings(설정) → INDI Setting(INDI 설정) → Multi Align(멀티 정렬)`
+**경로:** `Settings(설정) → Mount & GoTo(마운트·GoTo) → Multi Align(멀티 정렬)`
 
 ![Multi Align(멀티 정렬) · 정렬점 수](assets/lcd/ko/multi_points.png)
 ![Multi Align(멀티 정렬) · Manual(수동) / Auto(자동)](assets/lcd/ko/multi_mode.png)
@@ -518,55 +556,57 @@ Sync에 사용할 현재 방향이 없으면 No solve(해 없음)가 표시됩�
 
 ### 9.5 Backlash(백래시) 백래시
 
-**경로:** `Settings(설정) → INDI Setting(INDI 설정) → Backlash(백래시)`
+**경로:** `Settings(설정) → Mount & GoTo(마운트·GoTo) → Backlash(백래시)`
 
 ![Backlash(백래시) · RA / DE 입력](assets/lcd/ko/backlash.png)
 
 `+`로 RA 축, `−`로 DE 축을 선택합니다. 숫자키로 값을 입력하고 `□`로 두 축의 값을 전송합니다. `→`는 선택한 축의 자동 백래시 측정을 요청합니다. 입력 범위는 0–999이며 `0`은 선택 축의 입력을 지웁니다. **이 화면에서 숫자 0은 자릿수 입력이 아닙니다.** 장비가 제공하는 값과 단위, 자동 측정 지원 여부를 함께 확인합니다.
 
-### 9.6 Goto/Guide(GoTo/Guide) 설정
+### 9.6 GoTo와 추적 보정
 
-**경로:** `Settings(설정) → INDI Setting(INDI 설정) → Goto/Guide(GoTo/Guide) → 항목 → 값 선택 → →`
+가대 제어를 켜면 자동 도입 유형과 추적 보정이 마운트·GoTo에 바로 표시됩니다. 아래 표에서 GoTo 복구부터는 보정 상세에서 설정합니다.
+
+**경로:** `Settings(설정) → Mount & GoTo(마운트·GoTo) → 항목 → 값 선택 → →`
 
 | 항목 | 선택값 | 의미 |
 |---|---|---|
 | GoTo Type(자동 도입 유형) | Off(꺼짐) / INDI Mount(INDI 가대) / MFNavis | 자동 이동 끄기 / 마운트의 GoTo 사용 / MFNavis의 좌표 기반 이동·보정 사용 |
-| Tracking Guide(추적 가이드) | Off(꺼짐) / On(켜짐) | 추적 중 목표 위치를 보정하는 기능 |
+| Track Guide(추적 보정) | Off(꺼짐) / On(켜짐) | 추적 중 목표 위치를 보정하는 기능 |
 | GoTo Recovery(GoTo 복구) | Off(꺼짐) / On(켜짐) | 목표에서 크게 벗어났을 때 GoTo로 복귀하는 기능 |
-| Recovery Range | 0.25°, 0.5°, 1°, 2°, 3° | GoTo 복구 판단에 사용하는 이탈 각도 |
-| Manual Re-target(수동 재타겟) | Off(꺼짐) / On(켜짐) | 수동 이동 후 추적 목표를 새 방향으로 갱신하는 기능 |
+| Retry Angle(재시도 각도) | 0.25°, 0.5°, 1°, 2°, 3° | GoTo 복구 판단에 사용하는 이탈 각도 |
+| Retarget(목표 재지정) | Off(꺼짐) / On(켜짐) | 수동 이동 후 추적 목표를 새 방향으로 갱신하는 기능 |
 | Max GoTos(최대 GoTo 횟수) | 3, 5, 10, 15, 20 | MFNavis GoTo에서 허용하는 반복 이동 횟수 |
-| Invert Guide RA/Az(가이드 RA/Az 반전) | Off(꺼짐) / On(켜짐) | RA / 방위각 보정 방향 반전 |
-| Invert Guide Dec/Alt(가이드 Dec/Alt 반전) | Off(꺼짐) / On(켜짐) | Dec / 고도 보정 방향 반전 |
+| Flip RA/Az(RA/Az 반전) | Off(꺼짐) / On(켜짐) | RA / 방위각 보정 방향 반전 |
+| Flip Dec/Alt(Dec/Alt 반전) | Off(꺼짐) / On(켜짐) | Dec / 고도 보정 방향 반전 |
 
-보정 방향을 바꾼 뒤에는 작은 이동에서 목표 오차가 줄어드는지 확인합니다. Manual Re-target(수동 재타겟)은 추적 목표를 바꾸는 기능이며, 천체 상세 화면에서 선택한 천체를 자동으로 바꾸는 기능은 아닙니다.
+보정 방향을 바꾼 뒤에는 작은 이동에서 목표 오차가 줄어드는지 확인합니다. Retarget(목표 재지정)은 추적 목표를 바꾸는 기능이며, 천체 상세 화면에서 선택한 천체를 자동으로 바꾸는 기능은 아닙니다.
 
 ## 10 Settings(설정)에서 장비 설정하기
 
-### 10.1 Advanced(고급) 하드웨어와 입력장치
+### 10.1 장비 설정 위치
 
-**경로:** `Settings(설정) → Advanced(고급)`
+설정에서 카메라, 장치·센서, 연결, 입력장치 중 하나를 선택합니다.
 
-![Advanced(고급) · 하드웨어와 입력장치 메뉴](assets/lcd/ko/advanced.png)
+![Sensors(장치·센서)](assets/lcd/ko/sensors.png)
 
 | 항목 | 조작과 확인 |
 |---|---|
-| MFNavis Type(MFNavis형) | 실제 조립 방향인 Left(왼쪽), Right(오른쪽), Straight(직선형), Flat v3, Flat v2, AS Bloom 중 선택하고 →. MFNavis 재시작 후 화면 방향 확인 |
-| Camera Type(카메라 종류) | 장착한 센서 선택 후 →. IMX678 (Auto(자동)), v2 - imx477, v3 - imx296 Mono(v3 - imx296 모노), v3 - imx296 Color(v3 - imx296 컬러), v3 - imx462 Mono(v3 - imx462 모노), v3 - imx462 Color(v3 - imx462 컬러). 센서 변경은 재부팅, 일부 변형 변경은 소프트웨어 재시작을 수반하므로 화면 안내 확인 |
-| Lens | 아래의 렌즈 선택·자동 측정 절차 사용 |
-| Distortion | 아래의 왜곡 보정 절차 사용 |
-| GPS Settings(GPS 설정) | GPS Type(GPS 종류), GPS Baud Rate(GPS Baud), GPS Port(GPS 포트)를 실제 수신기에 맞게 선택 |
-| Time Sync(시간 동기화) | 시간 동기화와 사용할 시간 소스 설정 |
-| Bluetooth(블루투스) | 검색·페어링·재연결로 외부 입력장치 연결 |
-| Joystick(조이스틱) | 버튼 테스트와 기능별 버튼 지정 |
-| Keyboard | 키 테스트와 기능별 키 지정 |
-| WiFi Recover(WiFi 복구) | Confirm(확인) →로 WiFi 복구 요청, Cancel(취소)로 돌아가기 |
+| Sensors(장치·센서) → Body Type(본체 유형) | 실제 조립 방향인 Left(왼쪽), Right(오른쪽), Straight(직선형), Flat v3, Flat v2, AS Bloom 중 선택하고 →. MFNavis 재시작 후 화면 방향 확인 |
+| Camera(카메라) → Camera Type(카메라 종류) | 장착한 센서 선택 후 →. IMX678 (Auto(자동)), v2 - imx477, v3 - imx296 Mono(v3 - imx296 모노), v3 - imx296 Color(v3 - imx296 컬러), v3 - imx462 Mono(v3 - imx462 모노), v3 - imx462 Color(v3 - imx462 컬러). 센서 변경은 재부팅, 일부 변형 변경은 소프트웨어 재시작을 수반하므로 화면 안내 확인 |
+| Camera(카메라) → Lens | 아래의 렌즈 선택·자동 측정 절차 사용 |
+| Camera(카메라) → Distortion | 아래의 왜곡 보정 절차 사용 |
+| Sensors(장치·센서) → GPS Settings(GPS 설정) | GPS Type(GPS 종류), GPS Baud Rate(GPS Baud), GPS Port(GPS 포트)를 실제 수신기에 맞게 선택 |
+| Sensors(장치·센서) → Time Sync(시간 동기화) | 시간 동기화와 사용할 시간 소스 설정 |
+| Connections(연결) → Bluetooth(블루투스) | 검색·페어링·재연결로 외부 입력장치 연결 |
+| Controls(입력장치) → Gamepad(게임패드) | 버튼 테스트와 기능별 버튼 지정 |
+| Controls(입력장치) → Key Mapping(키 설정) | 키 테스트와 기능별 키 지정 |
+| Connections(연결) → WiFi Recover(WiFi 복구) | Confirm(확인) →로 WiFi 복구 요청, Cancel(취소)로 돌아가기 |
 
 카메라 Mono / Color는 센서의 흑백·컬러 종류를 뜻합니다. 화면에 색을 표시할지 고르는 옵션이 아닙니다.
 
 ### 10.2 Lens 렌즈 선택과 측정
 
-**경로:** `Settings(설정) → Advanced(고급) → Lens`
+**경로:** `Settings(설정) → Camera(카메라) → Lens`
 
 | 선택 | 사용하는 방법 |
 |---|---|
@@ -578,7 +618,7 @@ Sync에 사용할 현재 방향이 없으면 No solve(해 없음)가 표시됩�
 
 ### 10.3 Distortion 왜곡 보정
 
-**경로:** `Settings(설정) → Advanced(고급) → Distortion`
+**경로:** `Settings(설정) → Camera(카메라) → Distortion`
 
 1. Status(상태)를 선택해 현재 카메라·렌즈의 보정 상태를 확인합니다.
 2. 별이 보이는 하늘을 향하고 Measure Sky를 선택해 `→`로 측정합니다.
@@ -603,25 +643,27 @@ Reset은 Confirm(확인)을 선택하면 해당 보정을 초기화합니다. Ca
 
 ### 10.5 Bluetooth(블루투스) 입력장치 연결
 
-1. `Settings(설정) → Advanced(고급) → Bluetooth(블루투스)`를 열고 외부 키보드를 페어링 대기 상태로 둡니다.
+1. `Settings(설정) → Connections(연결) → Bluetooth(블루투스)`를 열고 외부 키보드를 페어링 대기 상태로 둡니다.
 2. Scan을 선택해 `→`를 누릅니다. 장치 목록에서 사용할 장치를 골라 `→`로 작업 메뉴를 엽니다.
 3. Pair+Connect(페어+연결)를 선택해 `→`를 누르고, 화면에 표시되는 페어링 안내를 따릅니다.
 4. 연결 상태를 확인하고 실제 키 입력을 시험합니다.
 
 Reconnect(재접속)는 기존 장치 재연결, Refresh(새로고침)는 목록 갱신입니다. 장치 작업 메뉴의 Connect(연결) / Disconnect(연결 해제)는 연결 / 해제, Pair Again(다시 페어)은 다시 페어링, Remove(제거)는 등록 제거입니다. `←`로 작업 메뉴나 페어링을 닫을 수 있습니다.
 
-### 10.6 Joystick(조이스틱)과 Keyboard 버튼 지정
+### 10.6 Gamepad(게임패드)와 Key Mapping(키 설정) 버튼 지정
+
+Settings(설정) → Controls(입력장치)
 
 | 화면 | 사용하는 방법 |
 |---|---|
-| Joystick(조이스틱) | Test Buttons(버튼 확인) →로 버튼을 확인합니다. 기능 항목을 고르고 →, 연결된 장치의 원하는 버튼을 눌러 지정합니다. |
-| Keyboard | Test Keys에서 본체와 외부 키 입력을 확인합니다. F Keys에서 본체 기능키를 골라 동작을 지정합니다. Off는 해당 할당을 해제합니다. |
+| Gamepad(게임패드) | Test Buttons(버튼 확인) →로 버튼을 확인합니다. 기능 항목을 고르고 →, 연결된 장치의 원하는 버튼을 눌러 지정합니다. |
+| Key Mapping(키 설정) | Test Keys에서 본체와 외부 키 입력을 확인합니다. F Keys에서 본체 기능키를 골라 동작을 지정합니다. Off는 해당 할당을 해제합니다. |
 
 검사와 지정 대기는 `←`로 종료합니다. 동작을 먼저 고르고 원하는 키를 눌러도 됩니다. 본체의 `M`, `□`, R 네 방향은 재지정할 수 없습니다. 사용자 할당이 기본 동작보다 우선합니다. **Clear All(전체 지우기)을 실행하면 본체 기본 기능 할당도 지워집니다.** 기본 배치 복원은 F Keys에서 3.1절을 참고해 F7(A), F8(`<`), F9(`>`), F5(G), F1(C), F0(X)를 다시 지정합니다.
 
-### 10.7 IMU Settings(IMU 설정) 움직임 센서
+### 10.7 IMU 움직임 센서
 
-**경로:** `Settings(설정) → IMU Settings(IMU 설정)`
+**경로:** `Settings(설정) → Sensors(장치·센서) → IMU`
 
 | 항목 | 조작과 효과 |
 |---|---|
@@ -663,7 +705,7 @@ Reconnect(재접속)는 기존 장치 재연결, Refresh(새로고침)는 목록
 | 항목 | 사용하는 방법 |
 |---|---|
 | GPS Status(GPS 상태) | 위치 확보 상태와 위성 정보를 확인하고 ←로 돌아갑니다. |
-| Time Sync(시간 동기화) | 시간 동기화 상태를 확인합니다. 설정은 Settings(설정) → Advanced(고급) → Time Sync(시간 동기화)입니다. |
+| Time Sync(시간 동기화) | 시간 동기화 상태를 확인합니다. 설정은 Settings(설정) → Sensors(장치·센서) → Time Sync(시간 동기화)입니다. |
 | Set Location(위치 설정) → Enter Coords(좌표 입력) | 위도 → 경도 → 고도 순으로 입력합니다. 숫자키로 입력하고 →로 다음 칸과 다음 화면에 갑니다. 마지막 고도까지 확정하면 위치가 적용됩니다. |
 | Set Location(위치 설정) → Load Location(위치 불러오기) | 저장된 장소를 ↑ / ↓로 고르고 →로 작업 메뉴를 엽니다. Load(불러오기)를 골라 →로 불러옵니다. 불러온 장소는 기본 장소로도 설정됩니다. |
 | Set Location(위치 설정) → Save Location(위치 저장) | 현재 위치를 저장할 이름 입력 화면을 엽니다. 이름을 입력한 뒤 ←로 확정합니다. |
@@ -692,7 +734,6 @@ Reconnect(재접속)는 기존 장치 재연결, Refresh(새로고침)는 목록
 | 항목 | 사용하는 방법 |
 |---|---|
 | Polar Align(극축정렬) | 적도 장치의 극축 정렬 보조. 아래 절차 사용 |
-| Mount Control(가대 제어) | Off(꺼짐) / On(켜짐)을 →로 선택합니다. MFNavis 재시작 후 INDI 메뉴 표시가 달라집니다. |
 | Dev Tools(개발도구) → Telemetry → Record(기록) | Off(꺼짐) / On(켜짐)으로 좌표·센서 기록을 끄거나 켭니다. |
 | Dev Tools(개발도구) → Telemetry → Images(이미지) | Off(꺼짐) / On(켜짐)으로 이미지 기록 여부를 정합니다. |
 | Dev Tools(개발도구) → Telemetry → Load(불러오기) | 저장한 기록을 골라 →로 재생합니다. 재생을 끝내려면 같은 목록의 Stop replay(리플레이 중지)를 선택해 →를 누릅니다. 문제 재현·진단용 기능입니다. |
@@ -730,13 +771,13 @@ LCD 오류 알림은 확인할 때까지 남아 있습니다. 긴 내용은 `↑
 | No solve(해 없음)가 표시됨 | Focus(초점)에서 별상 확인 → 카메라·렌즈 설정 확인 → Status(상태) 확인 |
 | 천체가 목록에 없음 | Name Search(이름 검색)로 검색 → Set Filters(필터 설정)의 고도·등급·종류 확인 → 필요하면 Reset All(전체 초기화) |
 | 성도에서 →가 동작하지 않음 | Center Object(중앙 천체)가 On(켜짐)인지, 솔빙 또는 IMU 방향이 있고 중앙 천체 이름이 표시되는지 확인 |
-| INDI 메뉴가 없음 | Tools(도구) → Experimental(실험적) → Mount Control(가대 제어)이 On(켜짐)인지 확인 |
+| INDI 메뉴가 없음 | Settings(설정) → Mount & GoTo(마운트·GoTo) → Mount Control(가대 제어)이 On(켜짐)인지 확인 |
 | GoTo가 시작되지 않음 | 성도 좌표 또는 상세의 선택 천체 → GoTo Type(자동 도입 유형)이 Off(꺼짐)인지 → INDI STATUS(상태)의 연결·Park(파크) 상태 → 오류 알림 확인 |
 | 이동 후 방향이 맞지 않음 | 카메라·접안 중심 정렬, 위치·시간, Mount Type(가대 종류) 확인. 필요하면 INDI 마운트 정렬 상태 확인 |
 | GPS가 잡히지 않음 | 하늘이 열린 위치 확인 → GPS Type(GPS 종류) / Baud Rate / Port 확인 → 필요하면 수동 위치·시간 입력 |
 | 시간 입력이 진행되지 않음 | 관측 위치부터 확보. 현지 시각과 날짜를 함께 확정 |
 | WiFi 변경 후 접속이 끊김 | 새 모드의 네트워크에 재연결 → Status(상태)의 주소 확인 → 필요하면 WiFi Recover(WiFi 복구) 사용 |
-| 외부 키가 예상과 다르게 동작 | Keyboard / Joystick(조이스틱)의 테스트와 매핑 확인. 숫자키를 쓰는 현재 화면도 확인 |
+| 외부 키가 예상과 다르게 동작 | Key Mapping(키 설정) / Gamepad(게임패드)의 테스트와 매핑 확인. 숫자키를 쓰는 현재 화면도 확인 |
 
 문의할 때는 오류 내용, 현재 메뉴 경로, 하려던 동작, 소프트웨어 버전과 사용한 마운트·카메라를 함께 기록합니다. 숫자 모드에서 `□를 누른 채 0`으로 화면을 남길 수 있습니다.
 
@@ -754,14 +795,15 @@ LCD 오류 알림은 확인할 때까지 남아 있습니다. 긴 내용은 `↑
 | 관측 기록 남기기 | 천체 상세에서 → (Chart에서 연 카메라는 두 번) | 6.6 |
 | 하늘 밝기 측정 | SQM | 7 |
 | OLED 밝기 조절 | 기능 모드에서 □를 누른 채 + / − | 3.1 |
-| 한국어 UI 사용 | Settings(설정) → User Pref...(사용자...) → Language(언어) → Korean(한국어) | 8.1 |
-| 카메라 노출·게인 변경 | Settings(설정) → Camera Exp(노출) / Camera Gain(Gain) | 8.4 |
+| 기본 설정을 순서대로 확인 | Settings(설정) → Quick(빠른 설정) | 8 |
+| 한국어 UI 사용 | Settings(설정) → Display(화면·절전) → Language(언어) → Korean(한국어) | 8.1 |
+| 카메라 노출·게인 변경 | Settings(설정) → Camera(카메라) → Exposure(노출) / Gain(이득) | 8.4 |
 | 마운트 연결·상태 확인 | Start(시작) → INDI → INIT(초기화) / STATUS(상태) | 9.1–9.2 |
 | 마운트 수동 이동 | Start(시작) → INDI → Guide(가이드) | 9.3 |
-| 마운트 다점 정렬 | Settings(설정) → INDI Setting(INDI 설정) → Multi Align(멀티 정렬) | 9.4 |
-| 자동 이동 방식 변경 | Settings(설정) → INDI Setting(INDI 설정) → Goto/Guide(GoTo/Guide) → GoTo Type(자동 도입 유형) | 9.6 |
-| 렌즈 자동 측정 | Settings(설정) → Advanced(고급) → Lens → Auto(자동) (Measure) | 10.2 |
-| 외부 입력장치 설정 | Settings(설정) → Advanced(고급) → Bluetooth(블루투스) / Joystick(조이스틱) / Keyboard | 10.5–10.6 |
+| 마운트 다점 정렬 | Settings(설정) → Mount & GoTo(마운트·GoTo) → Multi Align(멀티 정렬) | 9.4 |
+| 자동 이동 방식 변경 | Settings(설정) → Mount & GoTo(마운트·GoTo) → GoTo Type(자동 도입 유형) | 9.6 |
+| 렌즈 자동 측정 | Settings(설정) → Camera(카메라) → Lens → Auto(자동) (Measure) | 10.2 |
+| 외부 입력장치 설정 | Settings(설정) → Connections(연결) → Bluetooth(블루투스) 또는 Controls(입력장치) → Gamepad(게임패드) / Key Mapping(키 설정) | 10.5–10.6 |
 | 망원경·접안렌즈 선택 | Tools(도구) → Equipment(관측 장비) | 11.2 |
 | 위치·시간 수동 입력 | Tools(도구) → Place & Time(위치/시간) | 11.3 |
 | 정상 종료 | Tools(도구) → Power(전원) → Shutdown(종료) → Confirm(확인) | 11.7 |
@@ -836,7 +878,7 @@ Catalogs(천체 목록)에 다시 들어가면 최근 목록이나 천체로 돌
 
 ![INDI · LX200 OnStepX Driver Connection(LX200 OnStepX 드라이버 연결)](assets/web/ko/indi_connection.png)
 
-1. LCD의 `Tools(도구) → Experimental(실험적) → Mount Control(가대 제어) → On(켜짐)`으로 마운트 제어를 켜고 MFNavis 재시작이 끝날 때까지 기다립니다.
+1. LCD의 `Settings(설정) → Mount & GoTo(마운트·GoTo) → Mount Control(가대 제어) → On(켜짐)`으로 마운트 제어를 켜고 MFNavis 재시작이 끝날 때까지 기다립니다.
 2. 웹 INDI의 **INDI Web Manager(INDI 웹 관리)**를 열어 사용할 프로필과 드라이버를 선택·시작합니다. 이 링크는 같은 장비의 8624 포트를 엽니다. 드라이버 이름과 실행 상태는 원래 INDI 페이지에서 확인합니다.
 3. **INDI Server Host(INDI 서버 호스트)**와 **INDI Server Port(INDI 서버 포트)**를 입력합니다. 같은 장비에서 실행하는 기본값은 `localhost`, `7624`입니다. 이것은 마운트 자체의 IP·포트와 다릅니다.
 4. **Connection Type(연결 방식)**을 선택하고 아래 표의 연결 정보를 입력합니다.
@@ -997,7 +1039,7 @@ Apply & Restart(적용 후 재시작)나 Wi-Fi 전환 시 브라우저 연결이
 
 1. **Processing On(처리 켜짐)**을 선택하고 Input Frame(입력 프레임), Output(출력), Preview Mode(미리보기 모드)를 고른 뒤 **Apply(적용)**를 누릅니다. 최신 영상 또는 Live Stack(라이브 스택)을 선택할 수 있습니다.
 2. 스택을 사용할 때는 Stack Mode(스택 모드)와 프레임 수를 설정합니다. 누적 영상을 새로 시작하려면 **Reset Stack(스택 초기화)**을 누릅니다.
-3. **Camera Exposure / Gain(카메라 노출 / 게인)**에서 노출 모드·값과 게인을 선택하고 **Apply Camera(카메라 적용)**를 누릅니다. 실제 적용값과 상태를 확인합니다. 노출의 수동 입력 단위는 µs이며, 예를 들어 400000µs는 0.4초입니다.
+3. **Camera Exposure / Gain(카메라 노출 / 게인)**에서 노출 모드·값과 게인을 선택하고 **Apply Camera(카메라 적용)**를 누릅니다. Auto(자동)는 LCD와 같은 별 검출 기반 자동 노출입니다. 실제 적용값과 상태를 확인합니다. 노출의 수동 입력 단위는 µs이며, 예를 들어 400000µs는 0.4초입니다.
 4. Preview(미리보기)에서 확대·축소·화면 맞춤과 별 표시를 사용합니다. 영상 내려받기 버튼으로 선택한 형식의 이미지를 저장하고, 지원되는 RAW 자료는 TIFF 내려받기를 사용합니다.
 
 **Preprocess for solving(천구 좌표 해석용 전처리)**는 솔버에 들어가는 영상에도 영향을 주는 별도 선택입니다. 미리보기의 밝기·색·스택 변경과 구분해서 사용합니다. 카메라 프로세스가 없는 경우에는 노출·게인 적용을 사용할 수 없습니다.

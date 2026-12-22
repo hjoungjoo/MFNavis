@@ -103,9 +103,10 @@ def test_exposure_is_queued_and_recorded(client):
 
 
 @pytest.mark.unit
-def test_auto_mode_is_queued_and_recorded(client):
+@pytest.mark.parametrize("requested", ["auto", "auto_star"])
+def test_auto_mode_is_queued_and_recorded(client, requested):
     test_client, server = client
-    response = _post(test_client, {"exposure": "auto_star"})
+    response = _post(test_client, {"exposure": requested})
 
     assert server.queued() == ["set_exp:auto_star"]
     assert config.Config().get_option("camera_exp") == "auto_star"

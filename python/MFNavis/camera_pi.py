@@ -10,6 +10,7 @@ This module is the camera
 """
 
 from PIL import Image
+from PiFinder.camera_controls import canonical_exposure, EXPOSURE_AUTO_STAR
 from PiFinder import config
 from PiFinder.board_config import A0_MODE
 from PiFinder.camera_interface import CameraInterface
@@ -236,7 +237,6 @@ class CameraPI(CameraInterface):
             self._auto_star_framewise_enabled
             and self._auto_star_controller is not None
             and self._auto_exposure_enabled
-            and self._ae_controller_choice == "star_count"
             and self._auto_exposure_mode != "snr"
             and not self._native_ae_enabled
         )
@@ -591,6 +591,9 @@ class CameraPI(CameraInterface):
                 reference["rotation"] = self.profile.rotation_90
                 camera_reference = {
                     **reference,
+                    "frame_id": self.last_frame_id,
+                    "cfa": None if self.profile.mono else self.profile.format,
+                    "bias": self.profile.bias_offset,
                     "crop": (*self.profile.crop_y, *self.profile.crop_x),
                 }
                 paused = self.shared_state.focus_active()
@@ -849,7 +852,7 @@ def get_images(shared_state, camera_image, command_queue, console_queue, log_que
     exposure_time = cfg.get_option("camera_exp")
 
     # Handle auto-exposure modes: use default value, auto-exposure will adjust
-    if exposure_time in ("auto", "auto_star"):
+    if canonical_exposure(exposure_time) == EXPOSURE_AUTO_STAR:
         exposure_time = 400000  # Start with default 400ms
 
     camera_hardware = CameraPI(exposure_time, cfg)

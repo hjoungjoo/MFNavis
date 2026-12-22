@@ -23,6 +23,7 @@ import sh
 
 from typing import Any, Optional, TYPE_CHECKING
 from PiFinder import timez
+from PiFinder.camera_controls import canonical_exposure, EXPOSURE_AUTO_STAR
 from PiFinder import utils, calc_utils
 from PiFinder.boot_config import get_boot_config_path
 from PiFinder.locations import Location as SavedLocation
@@ -98,13 +99,9 @@ def activate_debug(ui_module: UIModule) -> None:
 
 
 def set_exposure(ui_module: UIModule) -> None:
-    """
-    Sets exposure to current value in config option
-    Can be a numeric value (microseconds), "auto" for match-count
-    auto-exposure, or "auto_star" for star-count auto-exposure
-    """
-    new_exposure = ui_module.config_object.get_option("camera_exp")
-    if new_exposure in ("auto", "auto_star"):
+    """Apply a fixed duration in microseconds or the star-based Auto mode."""
+    new_exposure = canonical_exposure(ui_module.config_object.get_option("camera_exp"))
+    if new_exposure == EXPOSURE_AUTO_STAR:
         logger.info("Set exposure to %s mode", new_exposure)
     else:
         logger.info("Set exposure %f", new_exposure)
@@ -187,6 +184,10 @@ def set_gain(ui_module: UITextMenu) -> None:
     ui_module.command_queues["camera"].put(f"set_gain:{new_gain}")
 
 
+def apply_lcd_theme(ui_module: UIModule) -> None:
+    ui_module.colors.configure(ui_module.config_object)
+
+
 def apply_brightness(ui_module: UIModule) -> None:
     """Re-apply display + keypad brightness from current config."""
     ui_module.command_queues["ui_queue"].put("set_brightness")
@@ -263,48 +264,23 @@ def capture_exposure_sweep(ui_module: UIModule) -> None:
     ui_module.add_to_stack(sweep_item)
 
 
-def _camera_exposure_suffix(ui_module: UIModule, auto_value: str) -> str:
-    """
-    Returns formatted current camera exposure for display.
-    Shows the live exposure beside the matching auto menu item
-    ("auto" / "auto_star") while that controller is selected.
-    """
-    config_exp = ui_module.config_object.get_option("camera_exp")
-
-    # For the selected auto mode, get actual exposure from metadata
-    if config_exp == auto_value:
-        try:
-            metadata = ui_module.shared_state.last_image_metadata()
-            if metadata and "exposure_time" in metadata:
-                actual_exp = metadata["exposure_time"]
-                exp_sec = actual_exp / 1_000_000
-                if exp_sec < 0.1:
-                    return f" ({int(exp_sec * 1000)}ms)"
-                else:
-                    return f" ({exp_sec:g}s)"
-        except Exception:
-            pass
-        return ""
-
-    # Format numeric exposure nicely for manual mode
-    if auto_value == "auto" and isinstance(config_exp, (int, float)):
-        exp_sec = config_exp / 1_000_000
-        if exp_sec < 0.1:
-            return f" ({int(exp_sec * 1000)}ms)"
-        else:
-            return f" ({exp_sec:g}s)"
-
-    return ""
-
-
 def get_camera_exposure_display(ui_module: UIModule) -> str:
-    """Suffix for the "Auto" (match-count) Camera Exp menu item."""
-    return _camera_exposure_suffix(ui_module, "auto")
-
-
-def get_camera_exposure_star_display(ui_module: UIModule) -> str:
-    """Suffix for the "Star" (star-count) Camera Exp menu item."""
-    return _camera_exposure_suffix(ui_module, "auto_star")
+    """Show live exposure only while Auto is selected."""
+    if (
+        canonical_exposure(ui_module.config_object.get_option("camera_exp"))
+        != EXPOSURE_AUTO_STAR
+    ):
+        return ""
+    try:
+        metadata = ui_module.shared_state.last_image_metadata() or {}
+        exposure = metadata.get("actual_exposure_us") or metadata.get("exposure_time")
+        if exposure is None:
+            return ""
+        if exposure < 100_000:
+            return f" ({int(exposure / 1000)}ms)"
+        return f" ({exposure / 1_000_000:g}s)"
+    except (AttributeError, TypeError, ValueError, BrokenPipeError, EOFError):
+        return ""
 
 
 def _device_operation(callback):

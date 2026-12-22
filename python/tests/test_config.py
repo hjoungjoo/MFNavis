@@ -385,9 +385,16 @@ def test_read_picks_up_another_process_write(config_dir, monkeypatch):
     ui_cfg = config.Config()  # loaded when the main process started
     assert ui_cfg.get_option("camera_exp") == "auto_star"  # default_config value
 
-    config.Config().set_option("camera_exp", "auto")
+    config.Config().set_option("camera_exp", 25000)
+    assert ui_cfg.get_option("camera_exp") == 25000
 
-    assert ui_cfg.get_option("camera_exp") == "auto"
+
+@pytest.mark.unit
+def test_legacy_auto_uses_star_exposure_without_rewriting_settings(config_dir):
+    cfg = config.Config()
+    cfg.set_option("camera_exp", "auto")
+    assert cfg.get_option("camera_exp") == "auto_star"
+    assert cfg.get_stored_option("camera_exp") == "auto"
 
 
 @pytest.mark.unit

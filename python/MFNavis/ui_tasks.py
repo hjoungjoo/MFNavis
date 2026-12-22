@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 # services or require another process to reload the file must commit first.
 UI_OPTIONS = {
     "display_brightness",
+    "display_theme",
+    "soft_ir_cut",
     "keypad_brightness",
     "sleep_timeout",
     "screen_off_timeout",

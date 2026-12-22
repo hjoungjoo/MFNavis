@@ -1019,6 +1019,7 @@ class UIObjectDetails(UIModule):
             self.camera_zoom_level,
             target,
             top=top,
+            ui=self,
         )
 
         self._chart_visible = False

@@ -38,15 +38,36 @@ GREY: ColorMask = ColorMask(np.array([1, 1, 1]), "RGB")
 
 class Colors:
     def __init__(self, color_mask: ColorMask, resolution: tuple[int, int]):
-        self.color_mask = color_mask[0]
-        self.mode = color_mask[1]
-        self.red_image = Image.new("RGB", (resolution[0], resolution[1]), self.get(255))
+        self._night_mask = color_mask.mask
+        self.color_mask = self._night_mask
+        self.mode = color_mask.mode
+        self.theme = "Night"
+        self.soft_ir_cut = False
+        self.red_image = Image.new("RGB", resolution, self.get(255))
+
+    def configure(self, config):
+        """Update in place so preloaded pages share the new LCD palette."""
+        theme = config.get_option("display_theme", "Night")
+        self.soft_ir_cut = config.get_option("soft_ir_cut", False) is True
+        if theme not in ("Red", "White", "Gray"):
+            theme = "Night"
+        if theme != self.theme:
+            self.theme = theme
+            self.color_mask = (
+                self._night_mask if theme in ("Night", "Red") else GREY.mask
+            )
+            self.get.cache_clear()
+            self.red_image = Image.new("RGB", self.red_image.size, self.get(255))
+
+    @property
+    def color_camera(self):
+        return self.theme != "Night"
 
     @functools.cache
     def get(self, color_intensity):
-        arr = self.color_mask * color_intensity
-        result = tuple(arr)
-        return result
+        if self.theme == "Gray":
+            color_intensity = round(color_intensity * 160 / 255)
+        return tuple(self.color_mask * color_intensity)
 
 
 class DisplayBase:

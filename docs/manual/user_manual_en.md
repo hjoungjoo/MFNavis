@@ -4,7 +4,7 @@
 
 MFNavis identifies stars in camera images to show where your telescope is pointing and guide you toward an observing target. This manual explains how to prepare for observing, find objects, and change settings using the LCD, keypad, and web interface. A connected INDI mount also supports automatic and manual movement. **INDI MOUNT connection and detailed settings are available on the web server's INDI page.** See [chapter 14](#chapter-14) for connecting to the web interface and using each page.
 
-Tables, instructions, and menu paths use **official English menu names**, such as Start, Focus, and Set Filters. For the screens shown here, select English under `Settings → User Pref... → Language` on the LCD and use the web language selector separately. The menu diagrams explain menu relationships. LCD captures show the current English UI at 128×128 resolution; location, time, measurements, and mount status are examples for the procedures. Actual text size and layout depend on your device. INDI menus appear **only when Mount Control is enabled**.
+Tables, instructions, and menu paths use **official English menu names**, such as Start, Focus, and Set Filters. For the screens shown here, select English under `Settings → Display → Language` on the LCD and use the web language selector separately. The menu diagrams explain menu relationships. LCD captures show the current English UI at 128×128 resolution; location, time, measurements, and mount status are examples for the procedures. Actual text size and layout depend on your device. INDI menus appear **only when Mount Control is enabled**.
 
 ## 1 Quick start for your first observing session
 
@@ -36,7 +36,7 @@ There are six top-level menus. Use **Start** before observing, **Chart and Objec
 | Chart | Show the sky chart for the current pointing direction | Chart |
 | Objects | Object catalogs, search, observing lists, and filters | Objects → By Catalog → Messier |
 | SQM | Measure the brightness of the sky seen by the camera | SQM |
-| Settings | Display, camera, communications, INDI, and hardware settings | Settings → User Pref... |
+| Settings | Display, camera, communications, INDI, and hardware settings | Settings → Quick |
 | Tools | Status, equipment, location and time, updates, and power | Tools → Status |
 
 **Reading a path:** `Objects → By Catalog → Messier` means select Objects and press `→`, select By Catalog and press `→`, then select Messier and press `→`. Follow menu names even if their positions change.
@@ -109,11 +109,11 @@ On the unit, `7, 9, 1, 3` have no mount shortcuts for Sync, speed or GoTo mode. 
 | Current screen | Meaning of 0 | Meaning of □ |
 |---|---|---|
 | Chart | Stop movement and tracking | Restore default field of view |
-| Objects → selected object · object details | Stop mount movement, tracking, and Goto/Guide corrections | Cycle object views |
+| Objects → selected object · object details | Stop mount movement, tracking, and Guide Setup corrections | Cycle object views |
 | Start → INDI → Guide | Toggle Guide Correction | Sync the mount to the current pointing direction |
 | Start → Align, during star selection | Cancel selection | Request alignment with the selected star |
 | Start → Align (Day) | Cancel / exit without saving | Start or save alignment |
-| Settings → INDI Setting → Multi Align, during adjustment | Cancel / exit multi-point alignment | Confirm the current alignment point |
+| Settings → Mount & GoTo → Multi Align, during adjustment | Cancel / exit multi-point alignment | Confirm the current alignment point |
 | SQM → quick menu CALIB → SQM Calibration | Cancel or skip sky frames, depending on the step | Advance / finish |
 
 **In Guide, 0 does not stop all mount activity.** Releasing a manual direction key stops that movement. In object details, `0` also stops tracking.
@@ -186,7 +186,7 @@ Check the location-fix status and satellite information. If a fix is unavailable
 
 ### 4.5 INDI
 
-**Path:** `Start → INDI` · **Visibility:** `Tools → Experimental → Mount Control → On`
+**Path:** `Start → INDI` · **Visibility:** `Settings → Mount & GoTo → Mount Control → On`
 
 The menu contains STATUS, INIT, and Guide. Changing Mount Control restarts MFNavis. Connection, automatic movement, mount alignment, and Guide controls are described in chapter 9.
 
@@ -207,7 +207,7 @@ The menu contains STATUS, INIT, and Guide. Changing Mount Control restarts MFNav
 | ↑ / ↓ / R center | No default action |
 | Hold □, then ↓ | Open settings from the chart quick menu |
 
-As you move the telescope, the chart updates to the current direction. Change orientation, reticle, constellation lines, deep-sky objects, and coordinate display in `Settings → Chart...`.
+As you move the telescope, the chart updates to the current direction. Change orientation, reticle, constellation lines, deep-sky objects, and coordinate display in `Settings → Chart & View`.
 
 The field of view steps are 5°, 10.2°, 20°, 30° and 60°. The chart follows the telescope.
 
@@ -266,7 +266,7 @@ Press `□` to change the list view. While a numeric-entry indicator is visible,
 3. Press `→` to open results. Select a result with `↑ / ↓` and open details with `→`.
 4. Return from results to the search-entry screen to edit the name and search again.
 
-Choose the input method in `Settings → User Pref... → Search Input`. You can also enter text with an external keyboard.
+Choose the input method in `Settings → Controls → Search Input`. You can also enter text with an external keyboard.
 
 ### 6.4 Set Filters: filter lists
 
@@ -380,38 +380,72 @@ At confirmation, press `□` to start collection; press `□` again after comple
 
 ![Settings · settings menu](assets/lcd/en/settings_menu.png)
 
-### 8.1 User Pref...: preferences
+### Get started with Quick
 
-**Path:** `Settings → User Pref... → entry → choose a value → →`
+![Check the current language](assets/lcd/en/quick.png)
+![Review changes and check for a restart](assets/lcd/en/quick_review.png)
+
+Open `Settings → Quick`. New units show the board defaults. Configured units show saved values.
+
+1. Change a value with **R ↑ / ↓**. Press **R →** to accept or skip each step. Go back with **R ←**.
+2. On A0 the order is Language → Mount Type → Mount Control → GoTo Type and Track Guide → Exposure → Center Object → OLED Bright → Key Light → Dim After → Off After Dim. Disabling mount control skips GoTo and tracking. Disabling dimming skips the OLED off delay. Other boards include Body Type after Language and omit the OLED off delay.
+3. Review changes with **R ↑ / ↓** and press **□** to save together. Changes to Language, Body Type, Mount Type or Mount Control restart the app once. Finish motion and tracking first. With no changes, **□** exits without saving.
+4. To discard edits press **R ←** at the first step or hold **R ←** to return to the main menu. Skipped options keep their saved values.
+
+Use Camera for lens measurement and gain trials, Connections for networking and section 9.1 for the mount connection and port.
+
+### 8.1 Display
+
+![Display](assets/lcd/en/settings_display.png)
+
+**Path:** `Settings → Display → entry → choose a value → →`
+
+Select **Theme** with R ↑ / ↓ and press R → to apply immediately. Night is the default. Red keeps the same red menus, text, reticles and charts as Night and shows the camera image in colour.
+
+![Night · red menus and camera](assets/lcd/en/theme_night.png)
+![Red · red menus and colour camera](assets/lcd/en/theme_red.png)
+![White · white menus and colour camera](assets/lcd/en/theme_white.png)
+![Gray · gray menus and colour camera](assets/lcd/en/theme_gray.png)
+
+With the IMX678 colour camera, Red, White and Gray use a fixed white balance calibrated on white paper. It stays active when Soft IR Cut is off. Whites may look different under other lighting.
+
+**Soft IR Cut** reduces red and magenta casts in the colour preview under Red, White or Gray. It can also mute genuinely red objects. Software cannot isolate infrared light from RGB data as an optical IR filter can. Monochrome cameras display grayscale images.
+
+![Soft IR Cut · Off by default](assets/lcd/en/soft_ir_cut.png)
+
+Correction runs on the LCD-sized camera layer before text, reticles and chart overlays. RAW data, saved photographs, exposure control, plate solving, focus measurements and Web LiveCam video remain unchanged. Night remembers the setting and bypasses it.
 
 ![Language · selected-value indicator](assets/lcd/en/setting_select.png)
 
 | Entry | Values | Purpose |
 |---|---|---|
-| Key Bright | −4–3 | Keypad lighting. For OLED brightness, hold □ and press + / − in function mode |
-| Sleep Time | Off, 10s, 20s, 30s, 1m, 2m | Idle time before sleep |
-| Screen Off (A0) | Off, 30s, 1m, 5m (default), 10m, 30m | Time from dimming until the OLED turns off |
+| Theme | Night (default), Red, White, Gray | Night shows a red camera image. Red, White and Gray show colour video |
+| Soft IR Cut | Off (default), On | Reduce red and magenta casts on the LCD camera layer |
+| Key Light | −4–3 | Keypad lighting. For OLED brightness, hold □ and press + / − in function mode |
+| OLED Bright | Presets from 8 to 255 | Also includes the current level set using □ and + / − |
+| Dim After | Off, 10s, 20s, 30s, 1m, 2m | Idle time before sleep |
+| Off After Dim (A0) | Off, 30s, 1m, 5m (default), 10m, 30m | Time from dimming until the OLED turns off |
 | Menu Anim | Off, Fast, Medium, Slow | Menu transition speed |
 | Scroll Speed | Off, Fast, Medium, Slow | Scrolling speed for long text |
-| Search Input | Multi-Tap, T9 | Text-entry method for name search |
-| Az Arrows | Default, Reverse | Azimuth arrow direction in movement guidance |
+| Controls → Search Input | Multi-Tap, T9 | Text-entry method for name search |
+| Chart & View → Az Arrows | Default, Reverse | Azimuth arrow direction in movement guidance |
 | Language | English, German, French, Spanish, Korean, Chinese | LCD UI language; select English for English |
 
 **Two-stage sleep on MFNavis_A0** helps reduce OLED burn-in. By default, the display and keypad LEDs dim after one minute of inactivity. Five minutes later, the OLED turns off. The keypad LEDs stay dimly lit to show the unit is still running. For example, if your last input was at 21:00, the panel dims at 21:01 and turns off at 21:06.
 
-Set the delay after dimming in Settings → User Pref... → **Screen Off**. Select Off to keep the display dim. Setting Sleep Time to Off disables both stages. For ordinary keys, press once to wake the display and again to operate it.
+Set the delay after dimming in Settings → Display → **Off After Dim**. Select Off to keep the display dim. Setting Dim After to Off disables both stages. For ordinary keys, press once to wake the display and again to operate it.
 
 The display stays bright during a GoTo slew. Tracking and remote communication continue when the OLED turns off. Both sleep stages use the LED rules in section 3.1 at reduced brightness. On the first press, `M` changes modes and `X` stops motion, as does number `0` on screens where it means Stop All.
 
-During a GoTo slew the display stays bright. Fine tracking, remote connections, regular polling and LiveCam keep observations active even with the display off. After Stop, an open remote connection keeps observations active. When fully idle, capture, plate solving and coordinate integration pause at the first stage.
+Fine tracking, remote connections, regular polling and LiveCam keep observations active even with the display off. After Stop, an open remote connection keeps observations active. When fully idle, capture, plate solving and coordinate integration pause at the first stage.
 
-### 8.2 Chart...: chart display
+### 8.2 Chart & View: chart display
 
-**Path:** `Settings → Chart... → entry → choose a value → →`
+**Path:** `Settings → Chart & View → entry → choose a value → →`
 
 | Entry | Values and effect |
 |---|---|
-| Coordinate Sys. | Horizontal: horizon orientation; EQ (Auto): automatic equatorial orientation; EQ (North-up) / EQ (South-up): north / south celestial pole upward |
+| Coordinates | Horizontal: horizon orientation; EQ (Auto): automatic equatorial orientation; EQ (North-up) / EQ (South-up): north / south celestial pole upward |
 | Reticle | Off / Low / Medium / High: central reticle brightness |
 | Constellation | Off / Low / Medium / High: constellation-line brightness |
 | DSO Display | Off / Low / Medium / High: deep-sky-object display brightness |
@@ -420,20 +454,22 @@ During a GoTo slew the display stays bright. Fine tracking, remote connections, 
 
 Before location is available, chart orientations that require it may use a temporary orientation. Check the upward direction again after acquiring a GPS location.
 
-### 8.3 Image...: object images
+### 8.3 Object Image: object images
 
-In `Settings → Image...`, enable **NSEW Labels** with On for direction labels, and **Object Size** with On for object-size and orientation outlines. Choose Off to disable them. Open each entry and select the desired value with `→`.
+In `Settings → Chart & View → Object Image`, enable **NSEW Labels** with On for direction labels, and **Object Size** with On for object-size and orientation outlines. Choose Off to disable them. Open each entry and select the desired value with `→`.
 
-### 8.4 Camera Exp and Camera Gain
+### 8.4 Exposure and Gain
 
 | Path | Values | Control |
 |---|---|---|
-| Settings → Camera Exp | Auto, Star, 0.025s, 0.05s, 0.1s, 0.2s, 0.4s, 0.8s, 1s | Select with ↑ / ↓, apply with →. Auto and Star are automatic exposure methods; numeric values are fixed durations |
-| Settings → Camera Gain | Profile, 1x, 2x, 4x, 8x, 12x, 15x, 16x, 20x, 22x, 24x, 30x | Select with ↑ / ↓, apply with →. Profile uses the camera profile's reference value |
+| Settings → Camera → Exposure | Auto, 0.025s, 0.05s, 0.1s, 0.2s, 0.4s, 0.8s, 1s | Select with ↑ / ↓, apply with →. Auto adjusts exposure using star detections and image brightness. Numeric values set fixed durations. |
+| Settings → Camera → Gain | Profile, 1x, 2x, 4x, 8x, 12x, 15x, 16x, 20x, 22x, 24x, 30x | Select with ↑ / ↓, apply with →. Profile uses the camera profile's reference value |
 
 Longer exposures can capture more stars but may elongate them during movement. Actual supported exposure and gain ranges depend on the sensor. Temporary exposure in Focus is separate from the observing exposure setting in Settings.
 
 ### 8.5 WiFi Mode and Mount Type
+
+Settings → Connections → WiFi Mode · Settings → Mount & GoTo → Mount Type
 
 | Entry | How to use it | Check afterward |
 |---|---|---|
@@ -451,7 +487,9 @@ Changing WiFi mode may disconnect your phone or computer. Reconnect to the netwo
 
 ### 9.1 Enabling mount control
 
-1. Select `Tools → Experimental → Mount Control → On`. MFNavis restarts.
+![Mount & GoTo](assets/lcd/en/settings_mount.png)
+
+1. Select `Settings → Mount & GoTo → Mount Control → On`. MFNavis restarts.
 2. Request connection with `Start → INDI → INIT → Connect`.
 3. In `Start → INDI → STATUS`, check connection, coordinates, tracking, and Home / Park status.
 4. Once location and time are ready, select `INIT → Set Location` to send them to the mount.
@@ -459,7 +497,7 @@ Changing WiFi mode may disconnect your phone or computer. Reconnect to the netwo
 
 ![STATUS · connection status](assets/lcd/en/indi_status.png)
 
-When Mount Control is Off, `Start → INDI` and `Settings → INDI Setting` are hidden. For a first connection or a changed transport, configure the web **INDI → LX200 OnStepX Driver Connection** section first (14.4). Its heading also includes the current driver's name. Check STATUS for successful connection even after an LCD request message appears.
+When Mount Control is Off, `Start → INDI` is hidden. Only Mount Control and Mount Type remain in `Settings → Mount & GoTo`. For a first connection or a changed transport, configure the web **INDI → LX200 OnStepX Driver Connection** section first (14.4). Its heading also includes the current driver's name. Check STATUS for successful connection even after an LCD request message appears.
 
 ### 9.2 INIT commands
 
@@ -507,7 +545,7 @@ If a current direction is unavailable for Sync, No solve appears. **In Guide, �
 
 ### 9.4 Multi Align: multi-point alignment
 
-**Path:** `Settings → INDI Setting → Multi Align`
+**Path:** `Settings → Mount & GoTo → Multi Align`
 
 ![Multi Align · point count](assets/lcd/en/multi_points.png)
 ![Multi Align · Manual / Auto](assets/lcd/en/multi_mode.png)
@@ -522,55 +560,57 @@ During adjustment, `←` returns to star selection in manual mode; in automatic 
 
 ### 9.5 Backlash
 
-**Path:** `Settings → INDI Setting → Backlash`
+**Path:** `Settings → Mount & GoTo → Backlash`
 
 ![Backlash · RA / DE entry](assets/lcd/en/backlash.png)
 
 Select the RA axis with `+` or DE axis with `−`. Enter values with number keys and press `□` to send both axes. `→` requests automatic backlash measurement for the selected axis. The input range is 0–999; `0` clears the selected axis's input. **Here, 0 is not entered as a digit.** Check the device's values, units, and support for automatic measurement.
 
-### 9.6 Goto/Guide settings
+### 9.6 GoTo and tracking corrections
 
-**Path:** `Settings → INDI Setting → Goto/Guide → entry → choose a value → →`
+GoTo Type and Track Guide appear directly under Mount & GoTo when Mount Control is on. Open Guide Setup for the entries from GoTo Recovery onward.
+
+**Path:** `Settings → Mount & GoTo → entry → choose a value → →`
 
 | Entry | Values | Meaning |
 |---|---|---|
 | GoTo Type | Off / INDI Mount / MFNavis | Disable automatic movement / use mount GoTo / use MFNavis coordinate-based movement and corrections |
-| Tracking Guide | Off / On | Correct the target position during tracking |
+| Track Guide | Off / On | Correct the target position during tracking |
 | GoTo Recovery | Off / On | Use GoTo to return after a large target deviation |
-| Recovery Range | 0.25°, 0.5°, 1°, 2°, 3° | Deviation angle used to decide GoTo recovery |
-| Manual Re-target | Off / On | Update the tracking target to a new direction after manual movement |
+| Retry Angle | 0.25°, 0.5°, 1°, 2°, 3° | Deviation angle used to decide GoTo recovery |
+| Retarget | Off / On | Update the tracking target to a new direction after manual movement |
 | Max GoTos | 3, 5, 10, 15, 20 | Maximum repeated moves during MFNavis GoTo |
-| Invert Guide RA/Az | Off / On | Reverse RA / azimuth correction direction |
-| Invert Guide Dec/Alt | Off / On | Reverse Dec / altitude correction direction |
+| Flip RA/Az | Off / On | Reverse RA / azimuth correction direction |
+| Flip Dec/Alt | Off / On | Reverse Dec / altitude correction direction |
 
-After reversing a correction direction, check with small movements that target error decreases. Manual Re-target changes the tracking target; it does not automatically change the catalog object selected in object details.
+After reversing a correction direction, check with small movements that target error decreases. Retarget changes the tracking target; it does not automatically change the catalog object selected in object details.
 
 ## 10 Configuring hardware in Settings
 
-### 10.1 Advanced: hardware and input devices
+### 10.1 Hardware and input devices
 
-**Path:** `Settings → Advanced`
+Open Camera, Sensors, Connections or Controls in Settings.
 
-![Advanced · hardware and input-device menus](assets/lcd/en/advanced.png)
+![Sensors](assets/lcd/en/sensors.png)
 
 | Entry | Control and checks |
 |---|---|
-| MFNavis Type | Choose the actual assembly orientation: Left, Right, Straight, Flat v3, Flat v2, or AS Bloom, then press →. Check orientation after restart |
-| Camera Type | Choose the installed sensor and press →: IMX678 (Auto), v2 - imx477, v3 - imx296 Mono, v3 - imx296 Color, v3 - imx462 Mono, v3 - imx462 Color. Sensor changes can require reboot; some variant changes restart the software. Follow the screen instructions |
-| Lens | Use the lens selection and measurement procedure below |
-| Distortion | Use the distortion calibration procedure below |
-| GPS Settings | Match GPS Type, GPS Baud Rate, and GPS Port to the receiver |
-| Time Sync | Configure time synchronization and its sources |
-| Bluetooth | Scan, pair, and reconnect external input devices |
-| Joystick | Test buttons and assign them to functions |
-| Keyboard | Test keys and assign them to functions |
-| WiFi Recover | Request recovery with Confirm →; return with Cancel |
+| Sensors → Body Type | Choose the actual assembly orientation: Left, Right, Straight, Flat v3, Flat v2, or AS Bloom, then press →. Check orientation after restart |
+| Camera → Camera Type | Choose the installed sensor and press →: IMX678 (Auto), v2 - imx477, v3 - imx296 Mono, v3 - imx296 Color, v3 - imx462 Mono, v3 - imx462 Color. Sensor changes can require reboot; some variant changes restart the software. Follow the screen instructions |
+| Camera → Lens | Use the lens selection and measurement procedure below |
+| Camera → Distortion | Use the distortion calibration procedure below |
+| Sensors → GPS Settings | Match GPS Type, GPS Baud Rate, and GPS Port to the receiver |
+| Sensors → Time Sync | Configure time synchronization and its sources |
+| Connections → Bluetooth | Scan, pair, and reconnect external input devices |
+| Controls → Gamepad | Test buttons and assign them to functions |
+| Controls → Key Mapping | Test keys and assign them to functions |
+| Connections → WiFi Recover | Request recovery with Confirm →; return with Cancel |
 
 Camera Mono / Color refers to the sensor's monochrome or color variant, rather than a display color option.
 
 ### 10.2 Lens: selection and measurement
 
-**Path:** `Settings → Advanced → Lens`
+**Path:** `Settings → Camera → Lens`
 
 | Choice | How to use it |
 |---|---|
@@ -582,7 +622,7 @@ Automatic measurement collects usable frames and evaluates the result. Check the
 
 ### 10.3 Distortion: calibration
 
-**Path:** `Settings → Advanced → Distortion`
+**Path:** `Settings → Camera → Distortion`
 
 1. Select Status to check calibration for the current camera and lens.
 2. Point at a star field, select Measure Sky, and press `→` to measure.
@@ -607,25 +647,27 @@ After applying changes, check reception and synchronization in `Tools → Place 
 
 ### 10.5 Bluetooth: connect input devices
 
-1. Open `Settings → Advanced → Bluetooth` and put the external keyboard into pairing mode.
+1. Open `Settings → Connections → Bluetooth` and put the external keyboard into pairing mode.
 2. Select Scan and press `→`. Choose the device and press `→` to open its action menu.
 3. Select Pair+Connect, press `→`, and follow the pairing instructions.
 4. Check connection status and test actual key presses.
 
 Reconnect reconnects a known device; Refresh updates the list. In a device's action menu, Connect / Disconnect connect / disconnect, Pair Again repeats pairing, and Remove removes registration. Press `←` to close the action menu or pairing.
 
-### 10.6 Joystick and Keyboard mappings
+### 10.6 Gamepad and Key Mapping
+
+Settings → Controls
 
 | Screen | How to use it |
 |---|---|
-| Joystick | Open Test Buttons with → to test buttons. Select a function, press →, then press the desired button on the connected device to assign it. |
-| Keyboard | Test Keys shows onboard and external input. In F Keys, choose an onboard function key and assign an action. Off removes its assignment. |
+| Gamepad | Open Test Buttons with → to test buttons. Select a function, press →, then press the desired button on the connected device to assign it. |
+| Key Mapping | Test Keys shows onboard and external input. In F Keys, choose an onboard function key and assign an action. Off removes its assignment. |
 
 Press `←` to leave testing or cancel assignment. You can also select an action first and press a key. `M`, `□` and the four R directions are reserved. Custom assignments take priority. **Clear All also removes default onboard function assignments.** To restore them, use F Keys to reassign F7(A), F8(`<`), F9(`>`), F5(G), F1(C) and F0(X) as listed in section 3.1.
 
-### 10.7 IMU Settings: movement sensor
+### 10.7 IMU: movement sensor
 
-**Path:** `Settings → IMU Settings`
+**Path:** `Settings → Sensors → IMU`
 
 | Entry | Control and effect |
 |---|---|
@@ -667,7 +709,7 @@ Choose the telescope or eyepiece row with `↑ / ↓`, then open its selection l
 | Entry | How to use it |
 |---|---|
 | GPS Status | Check location-fix status and satellite information; return with ←. |
-| Time Sync | Check time synchronization status. Configure it in Settings → Advanced → Time Sync. |
+| Time Sync | Check time synchronization status. Configure it in Settings → Sensors → Time Sync. |
 | Set Location → Enter Coords | Enter latitude → longitude → altitude. Enter digits and press → to advance fields and screens. Confirming the final altitude applies the location. |
 | Set Location → Load Location | Select a saved place with ↑ / ↓ and open its action menu with →. Select Load and press →. The loaded place also becomes the default. |
 | Set Location → Save Location | Enter a name for the current location and confirm with ←. |
@@ -696,7 +738,6 @@ Use stored images for indoor demonstrations or checks. Select the entry and pres
 | Entry | How to use it |
 |---|---|
 | Polar Align | Assist equatorial polar alignment using the procedure below |
-| Mount Control | Select Off / On with →. INDI menu visibility changes after restart. |
 | Dev Tools → Telemetry → Record | Off / On disables / enables coordinate and sensor recording. |
 | Dev Tools → Telemetry → Images | Off / On controls image recording. |
 | Dev Tools → Telemetry → Load | Select a saved recording and press → to replay. Select Stop replay in the same list and press → to stop. Used for reproducing and diagnosing problems. |
@@ -734,13 +775,13 @@ LCD error notices remain until acknowledged. Read long notices with `↑ / ↓`,
 | No solve appears | Check star images in Focus → camera and lens settings → Status. |
 | An object is missing | Search with Name Search → check altitude, magnitude, and type in Set Filters → use Reset All if needed. |
 | → does nothing in Chart | Check Center Object is On, a solve or IMU direction is available and a center object is shown. |
-| INDI menu is missing | Check Tools → Experimental → Mount Control is On. |
+| INDI menu is missing | Check Settings → Mount & GoTo → Mount Control is On. |
 | GoTo does not start | Check Chart coordinates or selection in details → whether GoTo Type is Off → connection and Park in INDI STATUS → error notices. |
 | Pointing is incorrect after movement | Check camera/eyepiece alignment, location/time, and Mount Type; check INDI mount alignment if needed. |
 | No GPS fix | Check open sky → GPS Type, baud rate, and port → enter location/time manually if needed. |
 | Time entry cannot proceed | Acquire an observing location first; confirm both local time and date. |
 | Connection lost after WiFi change | Reconnect to the new mode's network → check the address in Status → use WiFi Recover if needed. |
-| External keys behave unexpectedly | Check Keyboard / Joystick tests and mappings; also check the active screen's number-key meanings. |
+| External keys behave unexpectedly | Check Key Mapping / Gamepad tests and mappings; also check the active screen's number-key meanings. |
 
 When reporting a problem, include the error text, current menu path, intended action, software version, and mount/camera models. In number mode, hold `□` and press `0` to save a screen image.
 
@@ -758,14 +799,15 @@ When reporting a problem, include the error text, current menu path, intended ac
 | Log an observation | Press → in details (twice in camera view from Chart) | 6.6 |
 | Measure sky brightness | SQM | 7 |
 | Adjust OLED brightness | In function mode, hold □ and press + / − | 3.1 |
-| Use the English LCD UI | Settings → User Pref... → Language → English | 8.1 |
-| Change exposure / gain | Settings → Camera Exp / Camera Gain | 8.4 |
+| Review basic settings | Settings → Quick | 8 |
+| Use the English LCD UI | Settings → Display → Language → English | 8.1 |
+| Change exposure / gain | Settings → Camera → Exposure / Gain | 8.4 |
 | Connect / check the mount | Start → INDI → INIT / STATUS | 9.1–9.2 |
 | Move the mount manually | Start → INDI → Guide | 9.3 |
-| Align the mount at multiple points | Settings → INDI Setting → Multi Align | 9.4 |
-| Change automatic movement type | Settings → INDI Setting → Goto/Guide → GoTo Type | 9.6 |
-| Measure lens focal length | Settings → Advanced → Lens → Auto (Measure) | 10.2 |
-| Configure external input | Settings → Advanced → Bluetooth / Joystick / Keyboard | 10.5–10.6 |
+| Align the mount at multiple points | Settings → Mount & GoTo → Multi Align | 9.4 |
+| Change automatic movement type | Settings → Mount & GoTo → GoTo Type | 9.6 |
+| Measure lens focal length | Settings → Camera → Lens → Auto (Measure) | 10.2 |
+| Configure external input | Settings → Connections → Bluetooth or Controls → Gamepad / Key Mapping | 10.5–10.6 |
 | Choose telescope / eyepiece | Tools → Equipment | 11.2 |
 | Enter location / time manually | Tools → Place & Time | 11.3 |
 | Shut down normally | Tools → Power → Shutdown → Confirm | 11.7 |
@@ -840,7 +882,7 @@ Returning to Catalogs may resume your previous catalog or object. Open the page'
 
 ![INDI · LX200 OnStepX Driver Connection](assets/web/en/indi_connection.png)
 
-1. Enable LCD `Tools → Experimental → Mount Control → On` and wait for MFNavis to restart.
+1. Enable LCD `Settings → Mount & GoTo → Mount Control → On` and wait for MFNavis to restart.
 2. Open **INDI Web Manager** on the web INDI page to select and start the profile and driver. This link opens port 8624 on the same device. Check the driver name and running state on the original INDI page.
 3. Enter **INDI Server Host** and **INDI Server Port**. The local defaults are `localhost` and `7624`. These identify the INDI server, separately from the mount's own address and port.
 4. Choose **Connection Type** and enter the transport settings below.
@@ -999,7 +1041,7 @@ To collect solving diagnostics, open **Plate-solving diagnostic capture** at `/s
 
 1. Enable **Processing On**, choose Input Frame, Output, and Preview Mode, then click **Apply**. Choose a latest-frame preview or Live Stack.
 2. For stacking, choose Stack Mode and frame count. Use **Reset Stack** to start a new accumulation.
-3. Under **Camera Exposure / Gain**, choose exposure mode/value and gain, then click **Apply Camera**. Check actual values and status. Manual exposure is in µs; 400000µs equals 0.4 seconds.
+3. Under **Camera Exposure / Gain**, choose exposure mode/value and gain, then click **Apply Camera**. Auto uses the same star-based exposure control as the LCD. Check actual values and status. Manual exposure is in µs and 400000µs equals 0.4 seconds.
 4. Use Preview zoom, fit, and star overlays. Download the image in the selected format, or use TIFF download for supported RAW data.
 
 **Preprocess for solving** separately affects the solver's input. Distinguish it from preview brightness, color, and stacking changes. Exposure/gain controls are unavailable when no camera process is attached.

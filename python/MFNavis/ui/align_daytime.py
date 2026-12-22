@@ -27,8 +27,10 @@ Interaction (the screen starts inactive, like the solve-based Align screen):
 * SQUARE saves (writes ``target_pixel`` and exits); ``0`` cancels.
 """
 
-from PIL import ImageOps
+from PIL import ImageOps, ImageChops
 
+from PiFinder.ui.lcd_camera import color_enabled, lcd_frame
+from PiFinder.camera_controls import canonical_exposure, EXPOSURE_AUTO_STAR
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 
@@ -51,9 +53,6 @@ FINE_STEPS = {
 }
 FULL_FRAME = (0, 0, CAMERA_NATIVE_RES, CAMERA_NATIVE_RES)
 MAX_QUADRANT_ROUNDS = 3
-
-WHITE = (255, 255, 255)
-GRID = (128, 128, 128)
 
 
 def quadrant_subrect(region, corner):
@@ -152,14 +151,10 @@ class UIAlignDaytime(UIModule):
 
     def inactive(self):
         """Restore the exposure mode that was in effect before we entered."""
-        saved = self._saved_camera_exp
-        if saved == "auto":
-            self.command_queues["camera"].put("set_exp:auto")
-        elif saved is not None:
-            self.command_queues["camera"].put(f"set_exp:{saved}")
-        else:
-            # No saved value -- re-enable solver auto-exposure as a safe default.
-            self.command_queues["camera"].put("set_exp:auto")
+        saved = canonical_exposure(self._saved_camera_exp)
+        self.command_queues["camera"].put(
+            f"set_exp_transient:{saved if saved is not None else EXPOSURE_AUTO_STAR}"
+        )
 
     # ------------------------------------------------------------------ #
     # Rendering
@@ -180,10 +175,13 @@ class UIAlignDaytime(UIModule):
                 (self.display_class.resX, self.display_class.resY),
                 box=self.region if self.started else None,
             )
-            # Full-brightness grayscale: dark adaptation is irrelevant in
-            # daylight, so skip the red night-vision mask. autocontrast lifts a
-            # distant object out of a bright sky.
-            frame = ImageOps.autocontrast(frame.convert("L")).convert("RGB")
+            frame = ImageOps.autocontrast(frame.convert("L"))
+            if color_enabled(self):
+                region = self.region if self.started else FULL_FRAME
+                box = tuple(v / CAMERA_NATIVE_RES for v in region)
+                frame = lcd_frame(self, frame, box, metadata=metadata)
+            else:
+                frame = ImageChops.multiply(frame.convert("RGB"), self.colors.red_image)
             self.screen.paste(frame)
 
             self._draw_overlay()
@@ -208,7 +206,7 @@ class UIAlignDaytime(UIModule):
                     str(digit),
                     font=self.fonts.small.font,
                     anchor="mm",
-                    fill=WHITE,
+                    fill=self.colors.get(255),
                     stroke_width=1,
                     stroke_fill="black",
                 )
@@ -218,7 +216,7 @@ class UIAlignDaytime(UIModule):
             f"{2**self.quadrant_round}x",
             anchor="ra",
             font=self.fonts.small.font,
-            fill=WHITE,
+            fill=self.colors.get(255),
             stroke_width=1,
             stroke_fill="black",
         )
@@ -239,12 +237,13 @@ class UIAlignDaytime(UIModule):
         """Mark the four quadrants and bracket the overlapping centre crop."""
         w, h = self.display_class.resX, self.display_class.resY
         mx, my = w // 2, h // 2
-        self.draw.line([mx, 0, mx, h], fill=GRID)
-        self.draw.line([0, my, w, my], fill=GRID)
+        self.draw.line([mx, 0, mx, h], fill=self.colors.get(128))
+        self.draw.line([0, my, w, my], fill=self.colors.get(128))
         for digit, x, y in ((7, 1, 1), (9, 3, 1), (1, 1, 3), (3, 3, 3)):
             cx, cy = x * w // 4, y * h // 4
             self.draw.line(
-                [(cx + (2 - x) * 7, cy), (cx, cy), (cx, cy + (2 - y) * 7)], fill=WHITE
+                [(cx + (2 - x) * 7, cy), (cx, cy), (cx, cy + (2 - y) * 7)],
+                fill=self.colors.get(255),
             )
             self._draw_digit(digit, cx + (x - 2) * 10, cy)
         self._draw_digit(5, mx + 13, my - 11)
@@ -255,7 +254,7 @@ class UIAlignDaytime(UIModule):
             str(digit),
             anchor="mm",
             font=self.fonts.bold.font,
-            fill=WHITE,
+            fill=self.colors.get(255),
             stroke_width=1,
             stroke_fill="black",
         )
@@ -267,7 +266,7 @@ class UIAlignDaytime(UIModule):
         for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
             arm = (x + 3 * dx, y + 3 * dy, x + 8 * dx, y + 8 * dy)
             self.draw.line(arm, fill="black", width=3)
-            self.draw.line(arm, fill=WHITE)
+            self.draw.line(arm, fill=self.colors.get(255))
 
     def _exposure_text(self):
         if self.exposure_mode == "auto":
@@ -286,7 +285,7 @@ class UIAlignDaytime(UIModule):
             (2, 1),
             self._exposure_text(),
             font=self.fonts.small.font,
-            fill=WHITE,
+            fill=self.colors.get(255),
             stroke_width=1,
             stroke_fill="black",
         )
@@ -296,7 +295,7 @@ class UIAlignDaytime(UIModule):
             (15, self.display_class.resY - self.fonts.base.height - 2),
             text,
             font=self.fonts.base.font,
-            fill=WHITE,
+            fill=self.colors.get(255),
             stroke_width=1,
             stroke_fill="black",
         )

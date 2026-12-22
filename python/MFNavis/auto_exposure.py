@@ -1,7 +1,10 @@
 #!/usr/bin/python
 # -*- coding:utf-8 -*-
 """
-Auto-exposure PID controller for optimizing star detection.
+Shared exposure sweep, recovery ladder, SQM controller and reference PID.
+
+The camera uses framewise or detection-count feedback for Auto. The historical
+match-count PID is retained for regression comparisons only.
 
 This module implements a PID (Proportional-Integral-Derivative) controller
 that automatically adjusts camera exposure time to maintain an optimal number

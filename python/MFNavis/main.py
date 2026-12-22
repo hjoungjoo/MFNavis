@@ -812,7 +812,7 @@ def main(
 
     # Joystick/gamepad input: libinput (keyboard_pi) ignores joystick-class
     # devices, so a paired controller needs its own evdev reader. Buttons the
-    # user mapped in Settings > Advanced > Joystick become keypad keycodes or
+    # user mapped in Settings > Controls > Gamepad become keypad keycodes or
     # direct mount commands (see PiFinder.joystick_input).
     try:
         from PiFinder import joystick_input
@@ -823,7 +823,7 @@ def main(
 
     # Physical-keyboard events arrive from keyboard_pi with their raw Linux
     # key identity. The main-process manager provides configurable mount
-    # shortcuts plus the Settings > Advanced > Keyboard capture/test UI.
+    # shortcuts plus the Settings > Controls > Key Mapping capture/test UI.
     from PiFinder import keyboard_mapping
 
     keyboard_mapping_manager = keyboard_mapping.manager()
@@ -1364,6 +1364,7 @@ def main(
                 ):
                     controls.alignment_result(*ui_command[1:])
                 elif ui_command == "set_brightness":
+                    screen_brightness = cfg.get_option("display_brightness")
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     menu_manager.jump_to_label("recent")

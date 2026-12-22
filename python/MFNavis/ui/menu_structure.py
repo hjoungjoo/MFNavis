@@ -2,6 +2,7 @@ from typing import Any
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.timeentry import UITimeEntry
 from PiFinder.ui.text_menu import UITextMenu
+from PiFinder.ui.quick_setup import UIQuickSetup
 from PiFinder.ui.lens_measurement import UILensMenu
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
@@ -627,13 +628,39 @@ pifinder_menu = {
             "class": UITextMenu,
             "select": "single",
             "items": [
+                {"name": _("Quick"), "class": UIQuickSetup},
                 {
-                    "name": _("User Pref..."),
+                    "name": _("Display"),
                     "class": UITextMenu,
                     "select": "single",
+                    "show_values": True,
                     "items": [
                         {
-                            "name": _("Key Bright"),
+                            "name": _("Theme"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "display_theme",
+                            "post_callback": callbacks.apply_lcd_theme,
+                            "items": [
+                                {"name": _("Night"), "value": "Night"},
+                                {"name": _("Red"), "value": "Red"},
+                                {"name": _("White"), "value": "White"},
+                                {"name": _("Gray"), "value": "Gray"},
+                            ],
+                        },
+                        {
+                            "name": _("Soft IR Cut"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "soft_ir_cut",
+                            "post_callback": callbacks.apply_lcd_theme,
+                            "items": [
+                                {"name": _("Off"), "value": False},
+                                {"name": _("On"), "value": True},
+                            ],
+                        },
+                        {
+                            "name": _("Key Light"),
                             "class": UITextMenu,
                             "select": "single",
                             "config_option": "keypad_brightness",
@@ -674,7 +701,29 @@ pifinder_menu = {
                             ],
                         },
                         {
-                            "name": _("Sleep Time"),
+                            "name": _("OLED Bright"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "display_brightness",
+                            "post_callback": callbacks.apply_brightness,
+                            "items": [
+                                {"name": str(level), "value": level}
+                                for level in (
+                                    8,
+                                    16,
+                                    32,
+                                    64,
+                                    96,
+                                    128,
+                                    160,
+                                    192,
+                                    224,
+                                    255,
+                                )
+                            ],
+                        },
+                        {
+                            "name": _("Dim After"),
                             "class": UITextMenu,
                             "select": "single",
                             "config_option": "sleep_timeout",
@@ -754,40 +803,7 @@ pifinder_menu = {
                             ],
                         },
                         {
-                            "name": _("Search Input"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "config_option": "search_input_method",
-                            "label": "search_input_method",
-                            "items": [
-                                {
-                                    "name": _("Multi-Tap"),
-                                    "value": "multi_tap",
-                                },
-                                {
-                                    "name": _("T9"),
-                                    "value": "t9",
-                                },
-                            ],
-                        },
-                        {
-                            "name": _("Az Arrows"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "config_option": "pushto_az_arrows",
-                            "label": "pushto_az_arrows",
-                            "items": [
-                                {
-                                    "name": _("Default"),
-                                    "value": "Default",
-                                },
-                                {
-                                    "name": _("Reverse"),
-                                    "value": "Reverse",
-                                },
-                            ],
-                        },
-                        {
+                            "restart": "language",
                             "name": _("Language"),
                             "class": UITextMenu,
                             "select": "single",
@@ -823,13 +839,71 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Chart..."),
+                    "name": _("Chart & View"),
                     "class": UITextMenu,
                     "select": "single",
+                    "show_values": True,
                     "label": "chart_settings",
                     "items": [
                         {
-                            "name": _("Coordinate Sys."),
+                            # TRANSLATORS: chart setting — names the object
+                            # nearest the middle of the chart
+                            "name": _("Center Object"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "chart_center_object",
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": "Off",
+                                },
+                                {
+                                    "name": _("On"),
+                                    "value": "On",
+                                },
+                            ],
+                        },
+                        {
+                            "name": _("Object Image"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "items": [
+                                {
+                                    "name": _("NSEW Labels"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "image_nsew",
+                                    "items": [
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                    ],
+                                },
+                                {
+                                    "name": _("Object Size"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "image_bbox",
+                                    "items": [
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                        {
+                            "name": _("Coordinates"),
                             "class": UITextMenu,
                             "select": "single",
                             "config_option": "chart_coord_sys",
@@ -945,443 +1019,129 @@ pifinder_menu = {
                             ],
                         },
                         {
-                            # TRANSLATORS: chart setting — names the object
-                            # nearest the middle of the chart
-                            "name": _("Center Object"),
+                            "name": _("Az Arrows"),
                             "class": UITextMenu,
                             "select": "single",
-                            "config_option": "chart_center_object",
+                            "config_option": "pushto_az_arrows",
+                            "label": "pushto_az_arrows",
                             "items": [
                                 {
-                                    "name": _("Off"),
-                                    "value": "Off",
+                                    "name": _("Default"),
+                                    "value": "Default",
                                 },
                                 {
-                                    "name": _("On"),
-                                    "value": "On",
+                                    "name": _("Reverse"),
+                                    "value": "Reverse",
                                 },
                             ],
                         },
                     ],
                 },
                 {
-                    "name": _("Image..."),
+                    "name": _("Camera"),
                     "class": UITextMenu,
                     "select": "single",
+                    "show_values": True,
                     "items": [
                         {
-                            "name": _("NSEW Labels"),
+                            "name": _("Exposure"),
                             "class": UITextMenu,
                             "select": "single",
-                            "config_option": "image_nsew",
+                            "config_option": "camera_exp",
+                            "label": "camera_exposure",
+                            "post_callback": callbacks.set_exposure,
                             "items": [
                                 {
-                                    "name": _("On"),
-                                    "value": True,
+                                    "name": _("Auto"),
+                                    "value": "auto_star",
+                                    "name_suffix_callback": callbacks.get_camera_exposure_display,
                                 },
                                 {
-                                    "name": _("Off"),
-                                    "value": False,
+                                    "name": _("0.025s"),
+                                    "value": 25000,
+                                },
+                                {
+                                    "name": _("0.05s"),
+                                    "value": 50000,
+                                },
+                                {
+                                    "name": _("0.1s"),
+                                    "value": 100000,
+                                },
+                                {
+                                    "name": _("0.2s"),
+                                    "value": 200000,
+                                },
+                                {
+                                    "name": _("0.4s"),
+                                    "value": 400000,
+                                },
+                                {
+                                    "name": _("0.8s"),
+                                    "value": 800000,
+                                },
+                                {
+                                    "name": _("1s"),
+                                    "value": 1000000,
                                 },
                             ],
                         },
                         {
-                            "name": _("Object Size"),
+                            "name": _("Gain"),
                             "class": UITextMenu,
                             "select": "single",
-                            "config_option": "image_bbox",
+                            "label": "camera_gain",
+                            "value_callback": callbacks.get_camera_gain_selection,
+                            "post_callback": callbacks.set_gain,
                             "items": [
                                 {
-                                    "name": _("On"),
-                                    "value": True,
+                                    "name": _("Profile"),
+                                    "value": "profile",
+                                    "name_suffix_callback": callbacks.get_camera_profile_gain_display,
                                 },
                                 {
-                                    "name": _("Off"),
-                                    "value": False,
-                                },
-                            ],
-                        },
-                    ],
-                },
-                {
-                    "name": _("Camera Exp"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "config_option": "camera_exp",
-                    "label": "camera_exposure",
-                    "post_callback": callbacks.set_exposure,
-                    "items": [
-                        {
-                            "name": _("Auto"),
-                            "value": "auto",
-                            "name_suffix_callback": callbacks.get_camera_exposure_display,
-                        },
-                        {
-                            "name": _("Star"),
-                            "value": "auto_star",
-                            "name_suffix_callback": callbacks.get_camera_exposure_star_display,
-                        },
-                        {
-                            "name": _("0.025s"),
-                            "value": 25000,
-                        },
-                        {
-                            "name": _("0.05s"),
-                            "value": 50000,
-                        },
-                        {
-                            "name": _("0.1s"),
-                            "value": 100000,
-                        },
-                        {
-                            "name": _("0.2s"),
-                            "value": 200000,
-                        },
-                        {
-                            "name": _("0.4s"),
-                            "value": 400000,
-                        },
-                        {
-                            "name": _("0.8s"),
-                            "value": 800000,
-                        },
-                        {
-                            "name": _("1s"),
-                            "value": 1000000,
-                        },
-                    ],
-                },
-                {
-                    "name": _("Camera Gain"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "label": "camera_gain",
-                    "value_callback": callbacks.get_camera_gain_selection,
-                    "post_callback": callbacks.set_gain,
-                    "items": [
-                        {
-                            "name": _("Profile"),
-                            "value": "profile",
-                            "name_suffix_callback": callbacks.get_camera_profile_gain_display,
-                        },
-                        {
-                            "name": _("1x"),
-                            "value": 1,
-                        },
-                        {
-                            "name": _("2x"),
-                            "value": 2,
-                        },
-                        {
-                            "name": _("4x"),
-                            "value": 4,
-                        },
-                        {
-                            "name": _("8x"),
-                            "value": 8,
-                        },
-                        {
-                            "name": _("12x"),
-                            "value": 12,
-                        },
-                        {
-                            "name": _("15x"),
-                            "value": 15,
-                        },
-                        {
-                            "name": _("16x"),
-                            "value": 16,
-                        },
-                        {
-                            "name": _("20x"),
-                            "value": 20,
-                        },
-                        {
-                            "name": _("22x"),
-                            "value": 22,
-                        },
-                        {
-                            "name": _("24x"),
-                            "value": 24,
-                        },
-                        {
-                            "name": _("30x"),
-                            "value": 30,
-                        },
-                    ],
-                },
-                {
-                    "name": _("WiFi Mode"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "value_callback": callbacks.get_wifi_mode,
-                    "items": [
-                        {
-                            "name": _("Client Mode"),
-                            "value": "Client",
-                            "callback": callbacks.go_wifi_cli,
-                        },
-                        {
-                            "name": _("AP Mode"),
-                            "value": "AP",
-                            "callback": callbacks.go_wifi_ap,
-                        },
-                        {
-                            "name": _("AP+STA Mode"),
-                            "value": "AP+STA",
-                            "callback": callbacks.go_wifi_apsta,
-                        },
-                    ],
-                },
-                {
-                    "name": _("Mount Type"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "config_option": "mount_type",
-                    "post_callback": callbacks.restart_pifinder,
-                    "items": [
-                        {
-                            "name": _("Alt/Az"),
-                            "value": "Alt/Az",
-                        },
-                        {
-                            "name": _("Equatorial"),
-                            "value": "EQ",
-                        },
-                    ],
-                },
-                {
-                    "name": _("INDI Setting"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    # Pruned by dyn_menu_indi() unless Mount Control is on.
-                    "label": "indi_settings",
-                    "items": [
-                        {
-                            "name": _("Multi Align"),
-                            "class": UIIndiMultiPointAlign,
-                        },
-                        {
-                            "name": _("Backlash"),
-                            "class": UIIndiBacklash,
-                        },
-                        {
-                            "name": _("Goto/Guide"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "items": [
-                                {
-                                    "name": _("GoTo Type"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_goto_method",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {
-                                            "name": _("Off"),
-                                            "value": "off",
-                                        },
-                                        {
-                                            "name": _("INDI Mount"),
-                                            "value": "indi_mount",
-                                        },
-                                        {
-                                            "name": _("MFNavis"),
-                                            "value": "mfnavis",
-                                        },
-                                    ],
+                                    "name": _("1x"),
+                                    "value": 1,
                                 },
                                 {
-                                    "name": _("Tracking Guide"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_tracking_guide_enabled",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {
-                                            "name": _("Off"),
-                                            "value": False,
-                                        },
-                                        {
-                                            "name": _("On"),
-                                            "value": True,
-                                        },
-                                    ],
+                                    "name": _("2x"),
+                                    "value": 2,
                                 },
                                 {
-                                    "name": _("GoTo Recovery"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_tracking_guide_goto_recovery_enabled",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {
-                                            "name": _("Off"),
-                                            "value": False,
-                                        },
-                                        {
-                                            "name": _("On"),
-                                            "value": True,
-                                        },
-                                    ],
+                                    "name": _("4x"),
+                                    "value": 4,
                                 },
                                 {
-                                    "name": _("Recovery Range"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_tracking_guide_goto_threshold_deg",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {"name": "0.25°", "value": 0.25},
-                                        {"name": "0.5°", "value": 0.5},
-                                        {"name": "1°", "value": 1.0},
-                                        {"name": "2°", "value": 2.0},
-                                        {"name": "3°", "value": 3.0},
-                                    ],
+                                    "name": _("8x"),
+                                    "value": 8,
                                 },
                                 {
-                                    "name": _("Manual Re-target"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_tracking_guide_manual_retarget_enabled",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {
-                                            "name": _("Off"),
-                                            "value": False,
-                                        },
-                                        {
-                                            "name": _("On"),
-                                            "value": True,
-                                        },
-                                    ],
+                                    "name": _("12x"),
+                                    "value": 12,
                                 },
                                 {
-                                    "name": _("Max GoTos"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_pifinder_goto_max_gotos",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {"name": "3", "value": 3},
-                                        {"name": "5", "value": 5},
-                                        {"name": "10", "value": 10},
-                                        {"name": "15", "value": 15},
-                                        {"name": "20", "value": 20},
-                                    ],
+                                    "name": _("15x"),
+                                    "value": 15,
                                 },
                                 {
-                                    "name": _("Invert Guide RA/Az"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_guide_pulse_invert_we",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {
-                                            "name": _("Off"),
-                                            "value": False,
-                                        },
-                                        {
-                                            "name": _("On"),
-                                            "value": True,
-                                        },
-                                    ],
+                                    "name": _("16x"),
+                                    "value": 16,
                                 },
                                 {
-                                    "name": _("Invert Guide Dec/Alt"),
-                                    "class": UITextMenu,
-                                    "select": "single",
-                                    "config_option": "indi_guide_pulse_invert_ns",
-                                    "post_callback": callbacks.reload_config,
-                                    "items": [
-                                        {
-                                            "name": _("Off"),
-                                            "value": False,
-                                        },
-                                        {
-                                            "name": _("On"),
-                                            "value": True,
-                                        },
-                                    ],
-                                },
-                            ],
-                        },
-                    ],
-                },
-                {
-                    "name": _("Advanced"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "pre_callback": callbacks.show_advanced_message,
-                    "items": [
-                        {
-                            "name": _("MFNavis Type"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "config_option": "screen_direction",
-                            "post_callback": callbacks.restart_pifinder,
-                            "items": [
-                                {
-                                    "name": _("Left"),
-                                    "value": "left",
+                                    "name": _("20x"),
+                                    "value": 20,
                                 },
                                 {
-                                    "name": _("Right"),
-                                    "value": "right",
+                                    "name": _("22x"),
+                                    "value": 22,
                                 },
                                 {
-                                    "name": _("Straight"),
-                                    "value": "straight",
+                                    "name": _("24x"),
+                                    "value": 24,
                                 },
                                 {
-                                    "name": _("Flat v3"),
-                                    "value": "flat3",
-                                },
-                                {
-                                    "name": _("Flat v2"),
-                                    "value": "flat",
-                                },
-                                {
-                                    "name": _("AS Bloom"),
-                                    "value": "as_bloom",
-                                },
-                            ],
-                        },
-                        {
-                            "name": _("Camera Type"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "value_callback": callbacks.get_camera_type,
-                            "items": [
-                                {
-                                    "name": _("IMX678 (Auto)"),
-                                    "callback": callbacks.switch_cam_imx678,
-                                    "value": "imx678",
-                                },
-                                {
-                                    "name": _("v2 - imx477"),
-                                    "callback": callbacks.switch_cam_imx477,
-                                    "value": "imx477",
-                                },
-                                {
-                                    "name": _("v3 - imx296 Mono"),
-                                    "callback": callbacks.switch_cam_imx296_mono,
-                                    "value": "imx296_mono",
-                                },
-                                {
-                                    "name": _("v3 - imx296 Color"),
-                                    "callback": callbacks.switch_cam_imx296_color,
-                                    "value": "imx296_color",
-                                },
-                                {
-                                    "name": _("v3 - imx462 Mono"),
-                                    "callback": callbacks.switch_cam_imx462_mono,
-                                    "value": "imx462_mono",
-                                },
-                                {
-                                    "name": _("v3 - imx462 Color"),
-                                    "callback": callbacks.switch_cam_imx462_color,
-                                    "value": "imx462_color",
+                                    "name": _("30x"),
+                                    "value": 30,
                                 },
                             ],
                         },
@@ -1469,6 +1229,339 @@ pifinder_menu = {
                             ],
                         },
                         {
+                            "restart": "system",
+                            "name": _("Camera Type"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "value_callback": callbacks.get_camera_type,
+                            "items": [
+                                {
+                                    "name": _("IMX678 (Auto)"),
+                                    "callback": callbacks.switch_cam_imx678,
+                                    "value": "imx678",
+                                },
+                                {
+                                    "name": _("v2 - imx477"),
+                                    "callback": callbacks.switch_cam_imx477,
+                                    "value": "imx477",
+                                },
+                                {
+                                    "name": _("v3 - imx296 Mono"),
+                                    "callback": callbacks.switch_cam_imx296_mono,
+                                    "value": "imx296_mono",
+                                },
+                                {
+                                    "name": _("v3 - imx296 Color"),
+                                    "callback": callbacks.switch_cam_imx296_color,
+                                    "value": "imx296_color",
+                                },
+                                {
+                                    "name": _("v3 - imx462 Mono"),
+                                    "callback": callbacks.switch_cam_imx462_mono,
+                                    "value": "imx462_mono",
+                                },
+                                {
+                                    "name": _("v3 - imx462 Color"),
+                                    "callback": callbacks.switch_cam_imx462_color,
+                                    "value": "imx462_color",
+                                },
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "name": _("Mount & GoTo"),
+                    "class": UITextMenu,
+                    "select": "single",
+                    "show_values": True,
+                    "items": [
+                        {
+                            "restart": "app",
+                            "name": _("Mount Control"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "mount_control",
+                            "post_callback": callbacks.mount_control_toggle,
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": False,
+                                },
+                                {
+                                    "name": _("On"),
+                                    "value": True,
+                                },
+                            ],
+                        },
+                        {
+                            "restart": "app",
+                            "name": _("Mount Type"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "mount_type",
+                            "post_callback": callbacks.restart_pifinder,
+                            "items": [
+                                {
+                                    "name": _("Alt/Az"),
+                                    "value": "Alt/Az",
+                                },
+                                {
+                                    "name": _("Equatorial"),
+                                    "value": "EQ",
+                                },
+                            ],
+                        },
+                        {
+                            "label": "indi_goto_type",
+                            "name": _("GoTo Type"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "indi_goto_method",
+                            "post_callback": callbacks.reload_config,
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": "off",
+                                },
+                                {
+                                    "name": _("INDI Mount"),
+                                    "value": "indi_mount",
+                                },
+                                {
+                                    "name": _("MFNavis"),
+                                    "value": "mfnavis",
+                                },
+                            ],
+                        },
+                        {
+                            "label": "indi_tracking",
+                            "name": _("Track Guide"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "indi_tracking_guide_enabled",
+                            "post_callback": callbacks.reload_config,
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": False,
+                                },
+                                {
+                                    "name": _("On"),
+                                    "value": True,
+                                },
+                            ],
+                        },
+                        {
+                            "name": _("Guide Setup"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "show_values": True,
+                            "label": "indi_settings",
+                            "items": [
+                                {
+                                    "name": _("GoTo Recovery"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "indi_tracking_guide_goto_recovery_enabled",
+                                    "post_callback": callbacks.reload_config,
+                                    "items": [
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                    ],
+                                },
+                                {
+                                    "name": _("Retry Angle"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "indi_tracking_guide_goto_threshold_deg",
+                                    "post_callback": callbacks.reload_config,
+                                    "items": [
+                                        {"name": "0.25°", "value": 0.25},
+                                        {"name": "0.5°", "value": 0.5},
+                                        {"name": "1°", "value": 1.0},
+                                        {"name": "2°", "value": 2.0},
+                                        {"name": "3°", "value": 3.0},
+                                    ],
+                                },
+                                {
+                                    "name": _("Retarget"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "indi_tracking_guide_manual_retarget_enabled",
+                                    "post_callback": callbacks.reload_config,
+                                    "items": [
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                    ],
+                                },
+                                {
+                                    "name": _("Max GoTos"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "indi_pifinder_goto_max_gotos",
+                                    "post_callback": callbacks.reload_config,
+                                    "items": [
+                                        {"name": "3", "value": 3},
+                                        {"name": "5", "value": 5},
+                                        {"name": "10", "value": 10},
+                                        {"name": "15", "value": 15},
+                                        {"name": "20", "value": 20},
+                                    ],
+                                },
+                                {
+                                    "name": _("Flip RA/Az"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "indi_guide_pulse_invert_we",
+                                    "post_callback": callbacks.reload_config,
+                                    "items": [
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                    ],
+                                },
+                                {
+                                    "name": _("Flip Dec/Alt"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "indi_guide_pulse_invert_ns",
+                                    "post_callback": callbacks.reload_config,
+                                    "items": [
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                        {
+                            "label": "indi_multi",
+                            "name": _("Multi Align"),
+                            "class": UIIndiMultiPointAlign,
+                        },
+                        {
+                            "label": "indi_backlash",
+                            "name": _("Backlash"),
+                            "class": UIIndiBacklash,
+                        },
+                    ],
+                },
+                {
+                    "name": _("Controls"),
+                    "class": UITextMenu,
+                    "select": "single",
+                    "show_values": True,
+                    "items": [
+                        {
+                            "name": _("Key Mapping"),
+                            "class": UIKeyboardMapping,
+                            "label": "keyboard_mapping_settings",
+                        },
+                        {
+                            "name": _("Gamepad"),
+                            "class": UIJoystick,
+                            "label": "joystick_settings",
+                        },
+                        {
+                            "name": _("Search Input"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "search_input_method",
+                            "label": "search_input_method",
+                            "items": [
+                                {
+                                    "name": _("Multi-Tap"),
+                                    "value": "multi_tap",
+                                },
+                                {
+                                    "name": _("T9"),
+                                    "value": "t9",
+                                },
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "name": _("Connections"),
+                    "class": UITextMenu,
+                    "select": "single",
+                    "show_values": True,
+                    "items": [
+                        {
+                            "restart": "system",
+                            "name": _("WiFi Mode"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "value_callback": callbacks.get_wifi_mode,
+                            "items": [
+                                {
+                                    "name": _("Client Mode"),
+                                    "value": "Client",
+                                    "callback": callbacks.go_wifi_cli,
+                                },
+                                {
+                                    "name": _("AP Mode"),
+                                    "value": "AP",
+                                    "callback": callbacks.go_wifi_ap,
+                                },
+                                {
+                                    "name": _("AP+STA Mode"),
+                                    "value": "AP+STA",
+                                    "callback": callbacks.go_wifi_apsta,
+                                },
+                            ],
+                        },
+                        {
+                            "name": _("Bluetooth"),
+                            "class": UIBluetoothKeyboard,
+                            "label": "keyboard_settings",
+                        },
+                        {
+                            # MF: reload the Wi-Fi driver after a BT-coex
+                            # firmware wedge (STA/AP dead, restarts useless).
+                            "name": _("WiFi Recover"),
+                            "class": UITextMenu,
+                            "select": "Single",
+                            "label": "wifi_recover",
+                            "items": [
+                                {
+                                    "name": _("Confirm"),
+                                    "callback": callbacks.recover_wifi,
+                                },
+                                {"name": _("Cancel"), "callback": callbacks.go_back},
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "name": _("Sensors"),
+                    "class": UITextMenu,
+                    "select": "single",
+                    "show_values": True,
+                    "items": [
+                        {
                             "name": _("GPS Settings"),
                             "class": UITextMenu,
                             "select": "single",
@@ -1478,6 +1571,7 @@ pifinder_menu = {
                                     "class": UITextMenu,
                                     "select": "single",
                                     "config_option": "gps_type",
+                                    "restart": "app",
                                     "label": "gps_type",
                                     "post_callback": callbacks.restart_pifinder,
                                     "items": [
@@ -1637,114 +1731,120 @@ pifinder_menu = {
                             ],
                         },
                         {
-                            "name": _("Bluetooth"),
-                            "class": UIBluetoothKeyboard,
-                            "label": "keyboard_settings",
-                        },
-                        {
-                            "name": _("Joystick"),
-                            "class": UIJoystick,
-                            "label": "joystick_settings",
-                        },
-                        {
-                            "name": _("Keyboard"),
-                            "class": UIKeyboardMapping,
-                            "label": "keyboard_mapping_settings",
-                        },
-                        {
-                            # MF: reload the Wi-Fi driver after a BT-coex
-                            # firmware wedge (STA/AP dead, restarts useless).
-                            "name": _("WiFi Recover"),
-                            "class": UITextMenu,
-                            "select": "Single",
-                            "label": "wifi_recover",
-                            "items": [
-                                {
-                                    "name": _("Confirm"),
-                                    "callback": callbacks.recover_wifi,
-                                },
-                                {"name": _("Cancel"), "callback": callbacks.go_back},
-                            ],
-                        },
-                    ],
-                },
-                {
-                    "name": _("IMU Settings"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "items": [
-                        {
-                            "name": _("Sensitivity"),
+                            "name": _("IMU"),
                             "class": UITextMenu,
                             "select": "single",
-                            "config_option": "imu_threshold_scale",
+                            "items": [
+                                {
+                                    "name": _("Sensitivity"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "imu_threshold_scale",
+                                    "restart": "app",
+                                    "post_callback": callbacks.restart_pifinder,
+                                    "items": [
+                                        {
+                                            "name": _(
+                                                "Off"
+                                            ),  # TRANSLATORS: IMU sensitivity setting
+                                            "value": 100,
+                                        },
+                                        {
+                                            "name": _(
+                                                "Very Low"
+                                            ),  # TRANSLATORS: IMU sensitivity setting
+                                            "value": 3,
+                                        },
+                                        {
+                                            "name": _(
+                                                "Low"
+                                            ),  # TRANSLATORS: IMU sensitivity setting
+                                            "value": 2,
+                                        },
+                                        {
+                                            "name": _(
+                                                "Medium"
+                                            ),  # TRANSLATORS: IMU sensitivity setting
+                                            "value": 1,
+                                        },
+                                        {
+                                            "name": _(
+                                                "High"
+                                            ),  # TRANSLATORS: IMU sensitivity setting
+                                            "value": 0.5,
+                                        },
+                                    ],
+                                },
+                                {
+                                    "name": _("Compass"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "imu_use_magnetometer",
+                                    "restart": "app",
+                                    "post_callback": callbacks.restart_pifinder,
+                                    "items": [
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                    ],
+                                },
+                                {
+                                    "name": _("Calibration"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "items": [
+                                        {
+                                            "name": _("Save"),
+                                            "callback": callbacks.imu_save_calibration,
+                                        },
+                                        {
+                                            "name": _("Load"),
+                                            "callback": callbacks.imu_load_calibration,
+                                        },
+                                        {
+                                            "name": _("Clear"),
+                                            "callback": callbacks.imu_clear_calibration,
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                        {
+                            "restart": "app",
+                            "name": _("Body Type"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "screen_direction",
                             "post_callback": callbacks.restart_pifinder,
                             "items": [
                                 {
-                                    "name": _(
-                                        "Off"
-                                    ),  # TRANSLATORS: IMU sensitivity setting
-                                    "value": 100,
+                                    "name": _("Left"),
+                                    "value": "left",
                                 },
                                 {
-                                    "name": _(
-                                        "Very Low"
-                                    ),  # TRANSLATORS: IMU sensitivity setting
-                                    "value": 3,
+                                    "name": _("Right"),
+                                    "value": "right",
                                 },
                                 {
-                                    "name": _(
-                                        "Low"
-                                    ),  # TRANSLATORS: IMU sensitivity setting
-                                    "value": 2,
+                                    "name": _("Straight"),
+                                    "value": "straight",
                                 },
                                 {
-                                    "name": _(
-                                        "Medium"
-                                    ),  # TRANSLATORS: IMU sensitivity setting
-                                    "value": 1,
+                                    "name": _("Flat v3"),
+                                    "value": "flat3",
                                 },
                                 {
-                                    "name": _(
-                                        "High"
-                                    ),  # TRANSLATORS: IMU sensitivity setting
-                                    "value": 0.5,
-                                },
-                            ],
-                        },
-                        {
-                            "name": _("Compass"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "config_option": "imu_use_magnetometer",
-                            "post_callback": callbacks.restart_pifinder,
-                            "items": [
-                                {
-                                    "name": _("Off"),
-                                    "value": False,
+                                    "name": _("Flat v2"),
+                                    "value": "flat",
                                 },
                                 {
-                                    "name": _("On"),
-                                    "value": True,
-                                },
-                            ],
-                        },
-                        {
-                            "name": _("Calibration"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "items": [
-                                {
-                                    "name": _("Save"),
-                                    "callback": callbacks.imu_save_calibration,
-                                },
-                                {
-                                    "name": _("Load"),
-                                    "callback": callbacks.imu_load_calibration,
-                                },
-                                {
-                                    "name": _("Clear"),
-                                    "callback": callbacks.imu_clear_calibration,
+                                    "name": _("AS Bloom"),
+                                    "value": "as_bloom",
                                 },
                             ],
                         },
@@ -1818,23 +1918,6 @@ pifinder_menu = {
                             "name": _("Polar Align"),
                             "class": UIPolarAlign,
                             "stateful": True,
-                        },
-                        {
-                            "name": _("Mount Control"),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "config_option": "mount_control",
-                            "post_callback": callbacks.mount_control_toggle,
-                            "items": [
-                                {
-                                    "name": _("Off"),
-                                    "value": False,
-                                },
-                                {
-                                    "name": _("On"),
-                                    "value": True,
-                                },
-                            ],
                         },
                         {
                             "name": _("Dev Tools"),
@@ -1926,5 +2009,14 @@ pifinder_menu = {
 }
 
 
-# Remove local definition and reactivate the global gettext function (that translates)
+# Resolve shared choices before dyn_menu_indi prunes inactive mount settings.
+# Quick can enable mount control and configure GoTo within the same session.
+_settings = next(item for item in pifinder_menu["items"] if item["name"] == "Settings")
+QUICK_OPTIONS = {
+    option["config_option"]: option
+    for group in _settings["items"]
+    for option in group.get("items", [])
+    if "config_option" in option
+}
+
 del _

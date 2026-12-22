@@ -66,8 +66,12 @@ class RawFramePublisher:
         self.close()
 
 
-def read_frame(reference):
-    """Return an owned, correctly oriented frame, or None if expired/unavailable."""
+def read_frame(reference, *, sample_indices=None):
+    """Return an owned frame, or selected rows/columns for a small LCD preview.
+
+    Use advanced indexing while the slot is locked so only the requested
+    pixels are copied. A stale descriptor still fails closed.
+    """
     if not isinstance(reference, dict) or reference.get("transport") != TRANSPORT:
         return None
     fd = None
@@ -90,7 +94,12 @@ def read_frame(reference):
             if "crop" in reference:
                 top, bottom, left, right = reference["crop"]
                 frame = frame[top : shape[0] - bottom, left : shape[1] - right]
-            frame = np.rot90(frame, reference.get("rotation", 0)).copy()
+            view = np.rot90(frame, reference.get("rotation", 0))
+            if sample_indices is None:
+                frame = view.copy()
+            else:
+                frame = view[np.ix_(*sample_indices)]
+            del view
         return frame
     except (OSError, ValueError, KeyError, TypeError):
         return None

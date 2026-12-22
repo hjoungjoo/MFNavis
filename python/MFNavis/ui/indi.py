@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import ImageChops
 
+from PiFinder.ui.lcd_camera import color_enabled, lcd_frame
 from PiFinder import utils
 from PiFinder.board_config import A0_MODE
 from PiFinder.branding import product_label
@@ -475,8 +476,11 @@ class UIIndiGuide(UIIndiBase):
                 (self.display_class.resX, self.display_class.resY),
                 0,
             )
-            image_obj = image_obj.convert("L").convert("RGB")
-            image_obj = ImageChops.multiply(image_obj, self.colors.red_image)
+            if color_enabled(self):
+                image_obj = lcd_frame(self, image_obj)
+            else:
+                image_obj = image_obj.convert("L").convert("RGB")
+                image_obj = ImageChops.multiply(image_obj, self.colors.red_image)
             self.screen.paste(image_obj)
         except Exception:
             self.clear_screen()

@@ -5,7 +5,7 @@
 libinput (keyboard_pi.py) deliberately ignores joystick-class devices, so a
 paired controller connects fine but none of its buttons reach the UI. This
 module reads those devices directly through evdev and dispatches the buttons
-the user has mapped in Settings > Advanced > Joystick.
+the user has mapped in Settings > Controls > Gamepad.
 
 Two kinds of actions exist, on purpose:
 

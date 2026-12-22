@@ -126,9 +126,9 @@
         128,
         128
       ],
-      "sha256": "03a77a2e505efbd60846d9b7e99ad71ebf50569843775850c10bdde854d8ae55",
-      "source_commit": "b7d64439ed1a6bb63a1fdc22047888edab6e8b6d",
-      "source_changes": "Daytime alignment with center zoom and eight-direction numeric adjustment"
+      "sha256": "b2383da0f2543151fc627e415bb68a363bebe0e64370fe0134f4897829b1a838",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Display themes and optional LCD-only colour correction"
     },
     {
       "name": "align_day_fine",
@@ -139,9 +139,9 @@
         128,
         128
       ],
-      "sha256": "0ffaaaa9c4e95a1e3a932d08aa3e97f3e50944a3ddd4cede16ce7bfff2a93749",
-      "source_commit": "b7d64439ed1a6bb63a1fdc22047888edab6e8b6d",
-      "source_changes": "Daytime alignment with center zoom and eight-direction numeric adjustment"
+      "sha256": "161839b8b6eb4af11d9a9c72adeb33b50a208e193afb418902446810b83f697e",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Display themes and optional LCD-only colour correction"
     },
     {
       "name": "gps_status",
@@ -309,28 +309,6 @@
       "sha256": "55966494bcd44ea9a5b941122a1c9fae938b18ad76a2d0f363cb581975c10a0a"
     },
     {
-      "name": "settings_menu",
-      "file": "assets/lcd/ko/settings_menu.png",
-      "ui_class": "UITextMenu",
-      "title": "Settings",
-      "size": [
-        128,
-        128
-      ],
-      "sha256": "0ed638df9e09ddece847a883ac145548e19fa5faa337aa20ee85f3780d59e8ab"
-    },
-    {
-      "name": "setting_select",
-      "file": "assets/lcd/ko/setting_select.png",
-      "ui_class": "UITextMenu",
-      "title": "Language",
-      "size": [
-        128,
-        128
-      ],
-      "sha256": "36f7362a7b40c896e5c88b28d4af552b111dad2fa016d88302d2cc339b8922a4"
-    },
-    {
       "name": "indi_status",
       "file": "assets/lcd/ko/indi_status.png",
       "ui_class": "UIIndiStatus",
@@ -351,6 +329,141 @@
         128
       ],
       "sha256": "ad5ed4e71f7f0130f5ac7e722778b17e51ea27da42d57b9e33ab34daad984c0e"
+    },
+    {
+      "name": "settings_menu",
+      "file": "assets/lcd/ko/settings_menu.png",
+      "ui_class": "UITextMenu",
+      "title": "Settings",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "933699d95c8ef3424b22ffc3f469c5ea37f08459810778ca603ec2ae9c51d1b3",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Quick setup and grouped LCD settings"
+    },
+    {
+      "name": "setting_select",
+      "file": "assets/lcd/ko/setting_select.png",
+      "ui_class": "UITextMenu",
+      "title": "Language",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "e888ffbd800a9df9596684a1a78a7954d7cdea72c7891df78b33095072361f84",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Quick setup and grouped LCD settings"
+    },
+    {
+      "name": "settings_display",
+      "file": "assets/lcd/ko/settings_display.png",
+      "ui_class": "UITextMenu",
+      "title": "Display",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "c23b5af3917e9cc1801568dceaabd0292487199b47def03b6b51b76c99d94c18",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Display themes and optional LCD-only colour correction"
+    },
+    {
+      "name": "theme_night",
+      "file": "assets/lcd/ko/theme_night.png",
+      "ui_class": "UITextMenu",
+      "title": "Theme",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "53f5dfa71b7df60eab19a068a7144529ecdd16ae1660b724ade617bdcedf3b93"
+    },
+    {
+      "name": "theme_red",
+      "file": "assets/lcd/ko/theme_red.png",
+      "ui_class": "UITextMenu",
+      "title": "Theme",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "05ba78c85774a982f3979adee9a55b9802c8e474ba4b1f31c393e5dcd7bd2efa"
+    },
+    {
+      "name": "theme_white",
+      "file": "assets/lcd/ko/theme_white.png",
+      "ui_class": "UITextMenu",
+      "title": "Theme",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "08d1425f489a3a52e60490cc03c111d13be95ea885e48fd5b51603421a15b696"
+    },
+    {
+      "name": "theme_gray",
+      "file": "assets/lcd/ko/theme_gray.png",
+      "ui_class": "UITextMenu",
+      "title": "Theme",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "4f56198fb54de1b579da6d1a0fac4b8d7df1230c7c03af403e9297f31868b1a1"
+    },
+    {
+      "name": "soft_ir_cut",
+      "file": "assets/lcd/ko/soft_ir_cut.png",
+      "ui_class": "UITextMenu",
+      "title": "Soft IR Cut",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "df0440c2a223d80343397eeb79ae595212fe9192442756d2dcbf3b6faf2ab351",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Display themes and optional LCD-only colour correction"
+    },
+    {
+      "name": "settings_mount",
+      "file": "assets/lcd/ko/settings_mount.png",
+      "ui_class": "UITextMenu",
+      "title": "Mount & GoTo",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "bdeb230832d78560dd118f778068e99e149eb2eab9ee21f5b60046a9e59e8f09",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Quick setup and grouped LCD settings"
+    },
+    {
+      "name": "quick",
+      "file": "assets/lcd/ko/quick.png",
+      "ui_class": "UIQuickSetup",
+      "title": "Quick",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "17bc5fb6227e05f43788fee5a618cbba7ad04bd83107d3c295fb0f368a888ea8",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Quick setup and grouped LCD settings"
+    },
+    {
+      "name": "quick_review",
+      "file": "assets/lcd/ko/quick_review.png",
+      "ui_class": "UIQuickSetup",
+      "title": "Quick",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "d6d46f0d10a7df7a58c77327f008ae8448b952ad8b49331802d4be4252987e6b",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Quick setup and grouped LCD settings"
     },
     {
       "name": "indi_guide",
@@ -412,15 +525,17 @@
       "sha256": "8b5752aa22f0594060a1969b49adb1fead750fc92c2843a2a4756898f74e6933"
     },
     {
-      "name": "advanced",
-      "file": "assets/lcd/ko/advanced.png",
+      "name": "sensors",
+      "file": "assets/lcd/ko/sensors.png",
       "ui_class": "UITextMenu",
-      "title": "Advanced",
+      "title": "Sensors",
       "size": [
         128,
         128
       ],
-      "sha256": "e47cafd0841b756339756c13f68fff765782ac5b8829d918d531378b94472685"
+      "sha256": "609e826a9e01a14e863cb3d1bd4b189856413d8fab22a62fbf634ab566d03b14",
+      "source_commit": "316c73a9b773d483299ecd1089c6f399bb8f3704",
+      "source_changes": "Quick setup and grouped LCD settings"
     },
     {
       "name": "status",

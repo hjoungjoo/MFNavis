@@ -1,6 +1,6 @@
 #!/usr/bin/python
 # -*- coding:utf-8 -*-
-"""Physical keyboard mapping UI (Settings > Advanced > Keyboard)."""
+"""Physical keyboard mapping UI (Settings > Controls > Key Mapping)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ CAPTURE_TIMEOUT = 15.0
 
 
 class UIKeyboardMapping(UITextMenu):
-    __title__ = "Keyboard"
+    __title__ = "Key Mapping"
 
     def __init__(self, *args, **kwargs):
         self.manager = keyboard_mapping.manager()
@@ -50,7 +50,7 @@ class UIKeyboardMapping(UITextMenu):
             display = keyboard_mapping.key_label(identifier) if identifier else "-"
             items.append({"name": f"{_(label)}: {display}", "value": action})
         items.append({"name": _("Clear All"), "value": "__clear__"})
-        return {"name": _("Keyboard"), "select": "single", "items": items}
+        return {"name": _("Key Mapping"), "select": "single", "items": items}
 
     def _rebuild_menu(self):
         self.item_definition = self._create_menu_definition()

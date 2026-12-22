@@ -14,10 +14,7 @@ class RecordingCamera(CameraInterface):
         self._gain_mode = "manual" if manual_gain else "profile"
         self._auto_exposure_enabled = regime in ("auto", "auto_star", "snr")
         self._native_ae_enabled = regime == "native"
-        self._auto_exposure_mode = "snr" if regime == "snr" else "pid"
-        self._ae_controller_choice = (
-            "star_count" if regime == "auto_star" else "match_count"
-        )
+        self._auto_exposure_mode = "snr" if regime == "snr" else "auto_star"
         self._auto_exposure_star = object()
         self.controls = []
         self.resets = []
@@ -140,3 +137,19 @@ def test_failed_hold_change_restores_previous_runtime_state(monkeypatch, fail_on
     assert camera._auto_exposure_enabled
     assert camera._gain_mode == "manual"
     assert camera._focus_exposure_token is None
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_auto_returns_to_star_feedback_with_expected_gain(explicit):
+    from unittest.mock import Mock
+
+    camera = RecordingCamera("native", manual_gain=True)
+    camera._auto_exposure_mode = "snr"
+    camera._auto_exposure_star = Mock()
+    camera._enable_auto_exposure(select_profile=explicit)
+    assert camera._auto_exposure_enabled and not camera._native_ae_enabled
+    assert camera._auto_exposure_mode == "auto_star"
+    assert camera._gain_mode == ("profile" if explicit else "manual")
+    assert camera.resets == [not explicit]
+    assert camera.controls
+    camera._auto_exposure_star.reset.assert_called_once()

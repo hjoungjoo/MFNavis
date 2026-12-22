@@ -1,3 +1,4 @@
+from PiFinder.ui.lcd_camera import color_enabled, lcd_frame
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder import utils
@@ -61,10 +62,11 @@ class UISQM(UIModule):
         image_obj = image_obj.resize((self.display_class.resX, self.display_class.resY))
         image_obj = subtract_background(image_obj, percent=0.5)
         image_obj = image_obj.convert("RGB")
-        image_obj = ImageChops.multiply(image_obj, self.colors.red_image)
+        if not color_enabled(self):
+            image_obj = ImageChops.multiply(image_obj, self.colors.red_image)
         image_obj = ImageOps.autocontrast(image_obj)
         image_obj = Image.eval(image_obj, gamma_correct_med)
-        self.screen.paste(image_obj)
+        self.screen.paste(lcd_frame(self, image_obj))
 
         # Draw semi-transparent dark overlay for text readability
         overlay_draw = ImageDraw.Draw(self.screen, "RGBA")
@@ -301,8 +303,8 @@ class UISQM(UIModule):
         Called when a module becomes inactive
         i.e. leaving the SQM screen
         """
-        # Switch back to PID auto-exposure mode
-        self.command_queues["camera"].put("set_ae_mode:pid")
+        # Return to star-based Auto without changing a fixed exposure.
+        self.command_queues["camera"].put("set_ae_mode:auto_star")
 
     def _launch_calibration(self, marking_menu, selected_item):
         """Launch the SQM calibration wizard"""

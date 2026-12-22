@@ -162,9 +162,11 @@ class Starfield:
                 int((256 - self.render_size[1]) / 2) + self.render_size[1],
             ]
         )
+        # Chart is preloaded. Keep cached symbols neutral and apply the
+        # current LCD palette when the chart composites this layer.
         self.pointer_image = ImageChops.multiply(
             _pointer_image,
-            Image.new("RGB", self.render_size, colors.get(64)),
+            Image.new("RGB", self.render_size, (64, 64, 64)),
         )
         # load markers...
         self.markers = {}
@@ -176,9 +178,7 @@ class Starfield:
                     Image.open(f"{marker_path}/mrk_{marker_code}.png"),
                     (self.render_center[0] - 11, self.render_center[1] - 11),
                 )
-                self.markers[marker_code] = ImageChops.multiply(
-                    _image, Image.new("RGB", self.render_size, colors.get(256))
-                )
+                self.markers[marker_code] = _image
 
     def set_mag_limit(self, mag_limit):
         self.mag_limit = mag_limit
@@ -315,11 +315,11 @@ class Starfield:
                 # Draw cross
                 idraw.line(
                     [xp, yp - 5, xp, yp + 5],
-                    fill=self.colors.get(255),
+                    fill=(255, 255, 255),
                 )
                 idraw.line(
                     [xp - 5, yp, xp + 5, yp],
-                    fill=self.colors.get(255),
+                    fill=(255, 255, 255),
                 )
 
                 # Draw pointer.

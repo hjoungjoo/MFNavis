@@ -6,9 +6,33 @@ This module contains all the UI Module classes
 """
 
 from typing import Union
+from PiFinder.board_config import A0_MODE
+from PiFinder.power import BLANK
 from PiFinder.ui.base import GuideKeyMixin, UIModule
 from PiFinder.ui.layout import carousel_layout
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
+
+
+def screen_off_menu():
+    return {
+        "name": _("Off After Dim"),
+        "class": UITextMenu,
+        "select": "single",
+        "config_option": "screen_off_timeout",
+        "items": [
+            {"name": _("Off") if key == "Off" else key, "value": key} for key in BLANK
+        ],
+    }
+
+
+def brightness_choices(items, current):
+    """Include the exact shortcut level without modifying the shared menu."""
+    if current is None or any(item["value"] == current for item in items):
+        return items
+    return sorted(
+        [*items, {"name": str(current), "value": current}],
+        key=lambda item: item["value"],
+    )
 
 
 class UITextMenu(GuideKeyMixin, UIModule):
@@ -28,23 +52,18 @@ class UITextMenu(GuideKeyMixin, UIModule):
         super().__init__(*args, **kwargs)
         self._current_item_index = self.item_definition.get("start_index", 0)
         items = self.item_definition["items"]
-        if any(x.get("config_option") == "sleep_timeout" for x in items):
-            from PiFinder.board_config import A0_MODE
-            from PiFinder.power import BLANK
-
-            if self.config_object.get_option("board_mode") == A0_MODE:
-                # Append so that all existing menu indices remain unchanged.
-                blank = {
-                    "name": _("Screen Off"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "config_option": "screen_off_timeout",
-                    "items": [
-                        {"name": _("Off") if key == "Off" else key, "value": key}
-                        for key in BLANK
-                    ],
-                }
-                self.item_definition = dict(self.item_definition, items=[*items, blank])
+        for index, entry in enumerate(items):
+            if entry.get("config_option") == "sleep_timeout":
+                if self.config_object.get_option("board_mode") == A0_MODE:
+                    local = items.copy()
+                    local.insert(index + 1, screen_off_menu())
+                    self.item_definition = dict(self.item_definition, items=local)
+                break
+        if self.item_definition.get("config_option") == "display_brightness":
+            choices = brightness_choices(
+                items, self.config_object.get_option("display_brightness", 255)
+            )
+            self.item_definition = dict(self.item_definition, items=choices)
         self._menu_items = [x["name"] for x in self.item_definition["items"]]
         self._menu_type = self.item_definition["select"]
 
@@ -119,6 +138,29 @@ class UITextMenu(GuideKeyMixin, UIModule):
                 except Exception:
                     suffix = ""
 
+            if (
+                self.item_definition.get("show_values")
+                and item_def
+                and (key := item_def.get("config_option"))
+            ):
+                value = self.config_object.get_option(
+                    key, "en" if key == "language" else None
+                )
+                choice = next(
+                    (
+                        option["name"]
+                        for option in item_def["items"]
+                        if option.get("value") == value
+                    ),
+                    str(value),
+                )
+                candidate = " " + _(choice)
+                if (
+                    value is not None
+                    and row.font.font.getbbox(_(item_text) + candidate)[2]
+                    <= self.display_class.resX - layout.text_x - 2
+                ):
+                    suffix = candidate
             self._draw_item_text(
                 (layout.text_x, row.y),
                 _(item_text) + suffix,  # I18N: translate item for display, add suffix
@@ -134,6 +176,25 @@ class UITextMenu(GuideKeyMixin, UIModule):
                     self._CHECKMARK,
                     font=row.font.font,
                     fill=self.colors.get(row.brightness),
+                )
+
+        # Warn before a selection that interrupts the app or the whole board.
+        if restart := self.item_definition.get("restart"):
+            value = self.item_definition["items"][self._current_item_index]["value"]
+            if value not in self._selected_values and (
+                restart != "language" or value in ("ko", "zh")
+            ):
+                y = self.display_class.resY - self.fonts.small.height - 2
+                self.draw.rectangle(
+                    (0, y, self.display_class.resX, self.display_class.resY),
+                    fill=self.colors.get(0),
+                )
+                warning = _("May reboot") if restart == "system" else _("Restarts app")
+                self.draw.text(
+                    (3, y),
+                    warning,
+                    font=self.fonts.small.font,
+                    fill=self.colors.get(255),
                 )
 
         return self.screen_update()
@@ -182,6 +243,12 @@ class UITextMenu(GuideKeyMixin, UIModule):
         """
         selected_item = self._menu_items[self._current_item_index]
         selected_item_definition = self.get_item(selected_item)
+
+        if (
+            self.item_definition.get("restart")
+            and selected_item_definition["value"] in self._selected_values
+        ):
+            return
 
         # Is there a callback?
         if selected_item_definition is not None and selected_item_definition.get(

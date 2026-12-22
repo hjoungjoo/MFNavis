@@ -13,6 +13,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 
+from PiFinder.displays import Colors, RED_RGB
 from PiFinder.ui.align_daytime import (
     UIAlignDaytime,
     QUADRANT_KEYS,
@@ -88,6 +89,7 @@ def day():
     page = UIAlignDaytime.__new__(UIAlignDaytime)
     page.display_class = SimpleNamespace(resX=128, resY=128, centerX=64, centerY=64)
     page.config_object = Mock()
+    page.colors = Colors(RED_RGB, (128, 128))
     page.shared_state = Mock()
     page.message = Mock()
     page.remove_from_stack = Mock()
@@ -169,7 +171,9 @@ def test_day_render_magnifies_the_original_selected_region(day):
         day.key_number(key)
     UIAlignDaytime.update(day, force=True)
     crop = day.camera_image.resize((128, 128), box=(128, 128, 192, 192))
-    assert day.screen == ImageOps.autocontrast(crop.convert("L")).convert("RGB")
+    assert day.screen.getchannel("R") == ImageOps.autocontrast(crop.convert("L"))
+    assert day.screen.getchannel("G").getbbox() is None
+    assert day.screen.getchannel("B").getbbox() is None
 
 
 def test_rect_center():

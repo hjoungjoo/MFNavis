@@ -107,13 +107,18 @@ def test_imu_settings_menu_entries_exist():
 
     assert settings_menu is not None, "Settings menu not found"
 
-    imu_menu = None
-    for item in settings_menu["items"]:
-        if item["name"] == "IMU Settings":
-            imu_menu = item
-            break
-
-    assert imu_menu is not None, "IMU Settings menu not found"
+    assert [entry["name"] for entry in settings_menu["items"]] == [
+        "Quick",
+        "Display",
+        "Chart & View",
+        "Camera",
+        "Mount & GoTo",
+        "Controls",
+        "Connections",
+        "Sensors",
+    ]
+    sensors = settings_menu["items"][-1]
+    imu_menu = next(entry for entry in sensors["items"] if entry["name"] == "IMU")
 
     imu_menu_names = [item["name"] for item in imu_menu["items"]]
     assert "Sensitivity" in imu_menu_names
@@ -126,7 +131,7 @@ def test_indi_settings_menu_entries_exist():
     menu = menu_structure.pifinder_menu
     settings_menu = next(item for item in menu["items"] if item["name"] == "Settings")
     setting_menu = next(
-        item for item in settings_menu["items"] if item["name"] == "INDI Setting"
+        item for item in settings_menu["items"] if item["name"] == "Mount & GoTo"
     )
 
     setting_names = [item["name"] for item in setting_menu["items"]]
@@ -170,19 +175,19 @@ def test_indi_menus_are_hidden_unless_mount_control_is_on():
         raise AssertionError("Start menu missing")
 
     original_order = start_menu_names()
-    assert present() == (True, True)
+    assert present() == (True,) * len(menu_manager.INDI_MENU_LABELS)
 
     try:
         menu_manager.dyn_menu_indi(_Cfg(False))
-        assert present() == (False, False)
+        assert present() == (False,) * len(menu_manager.INDI_MENU_LABELS)
         # Re-running must not prune anything else or lose the cached entries.
         menu_manager.dyn_menu_indi(_Cfg(False))
-        assert present() == (False, False)
+        assert present() == (False,) * len(menu_manager.INDI_MENU_LABELS)
 
         menu_manager.dyn_menu_indi(_Cfg(True))
-        assert present() == (True, True)
+        assert present() == (True,) * len(menu_manager.INDI_MENU_LABELS)
         menu_manager.dyn_menu_indi(_Cfg(True))
-        assert present() == (True, True)
+        assert present() == (True,) * len(menu_manager.INDI_MENU_LABELS)
         # Restored in place, not appended to the end.
         assert start_menu_names() == original_order
     finally:
@@ -208,13 +213,24 @@ def test_mount_type_stays_visible_without_mount_control():
     def settings_names():
         for item in menu_structure.pifinder_menu["items"]:
             if item["name"] == "Settings":
-                return [child["name"] for child in item["items"]]
+                mount = next(
+                    entry for entry in item["items"] if entry["name"] == "Mount & GoTo"
+                )
+                return [child["name"] for child in mount["items"]]
         raise AssertionError("Settings menu missing")
 
     try:
         menu_manager.dyn_menu_indi(_Off())
         names = settings_names()
-        assert "Mount Type" in names
-        assert "INDI Setting" not in names
+        assert names == ["Mount Control", "Mount Type"]
     finally:
         menu_manager.dyn_menu_indi(_On())
+    assert settings_names() == [
+        "Mount Control",
+        "Mount Type",
+        "GoTo Type",
+        "Track Guide",
+        "Guide Setup",
+        "Multi Align",
+        "Backlash",
+    ]

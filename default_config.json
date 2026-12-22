@@ -1,5 +1,7 @@
 {
     "display_brightness": 255,
+    "display_theme": "Night",
+    "soft_ir_cut": false,
     "keypad_brightness": "0",
     "camera_exp": "auto_star",
     "camera_gain": "profile",

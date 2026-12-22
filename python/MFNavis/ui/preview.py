@@ -12,6 +12,8 @@ from typing import Any, Optional, TYPE_CHECKING
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
+from PiFinder.ui.lcd_camera import color_enabled, lcd_frame, reference_for
+from PiFinder.camera_controls import exposure_mode as exposure_mode_name
 from PiFinder import focus, mf_wide_focus, utils
 from PiFinder.focus_worker import FocusWorker
 from PiFinder.raw_frame_transport import camera_raw
@@ -415,7 +417,10 @@ class UIPreview(GuideKeyMixin, UIModule):
             reset=moving or context != self._focus_context,
         ):
             self._focus_context = context
-            self._focus_pending = (image, dict(metadata), wide_mode)
+            pending_metadata = dict(metadata)
+            if color_enabled(self):
+                pending_metadata["_lcd_ref"] = reference_for(self, metadata)
+            self._focus_pending = (image, pending_metadata, wide_mode)
             self._last_submitted_time = frame_time
             self._last_submit_at = now
 
@@ -548,7 +553,7 @@ class UIPreview(GuideKeyMixin, UIModule):
         """
         raw_l = raw_image.convert("L")
         res_x, res_y = self.display_class.resolution
-        mosaic = Image.new("L", (res_x, res_y), 0)
+        mosaic = Image.new("RGB" if color_enabled(self) else "L", (res_x, res_y), 0)
 
         for blob, box in zip(self._display_blobs(), self._tile_boxes()):
             left, top, right, bottom = box
@@ -572,10 +577,21 @@ class UIPreview(GuideKeyMixin, UIModule):
                     crop, background=blob.background, peak=blob.peak
                 )
             enlarged = crop.resize(tile_size, resample=Image.Resampling.NEAREST)
+            if color_enabled(self):
+                enlarged = self._color_star_crop(
+                    enlarged, raw_l.size, crop_left, crop_top, crop_w, crop_h
+                )
             mosaic.paste(enlarged, (left, top))
 
+        if color_enabled(self):
+            return mosaic
         # Apply the display's red/grey channel mask without changing luminance.
         return ImageChops.multiply(mosaic.convert("RGB"), self.colors.red_image)
+
+    def _color_star_crop(self, image, source_size, x, y, w, h):
+        width, height = source_size
+        box = (x / width, y / height, (x + w) / width, (y + h) / height)
+        return lcd_frame(self, image, box, metadata=self._focus_metadata)
 
     def _render_brightest_star(self, raw_image: Image.Image) -> Image.Image:
         """Fill the panel with the brightest detected star's raw crop."""
@@ -605,6 +621,10 @@ class UIPreview(GuideKeyMixin, UIModule):
                     crop, background=blob.background, peak=blob.peak
                 )
             rendered = crop.resize(target_size, resample=Image.Resampling.NEAREST)
+            if color_enabled(self):
+                return self._color_star_crop(
+                    rendered, raw_l.size, crop_left, crop_top, crop_w, crop_h
+                )
 
         return ImageChops.multiply(rendered.convert("RGB"), self.colors.red_image)
 
@@ -615,6 +635,8 @@ class UIPreview(GuideKeyMixin, UIModule):
             (self.display_class.resolution[0], self._content_bottom()),
             resample=Image.Resampling.NEAREST,
         )
+        if color_enabled(self):
+            return ImageOps.autocontrast(resized)
         red = ImageChops.multiply(resized.convert("RGB"), self.colors.red_image)
         return ImageOps.autocontrast(red)
 
@@ -672,6 +694,8 @@ class UIPreview(GuideKeyMixin, UIModule):
             (self.display_class.resolution[0], self._content_bottom()),
             resample=Image.Resampling.NEAREST,
         )
+        if color_enabled(self):
+            return resized
         return ImageChops.multiply(resized.convert("RGB"), self.colors.red_image)
 
     def _focus_readout_text(self) -> str:
@@ -943,13 +967,13 @@ class UIPreview(GuideKeyMixin, UIModule):
             else 0
         )
         if self._exposure_hold_active:
-            # The saved setting still reads "auto" during the hold; reporting
+            # The saved setting may still be automatic during the hold. Reporting
             # it would contradict the exposure sitting next to it.
             exposure_mode = "HOLD"
         else:
             exposure_setting = self.config_object.get_option("camera_exp")
             exposure_mode = (
-                "AUTO" if str(exposure_setting).lower() == "auto" else "MANUAL"
+                "MANUAL" if exposure_mode_name(exposure_setting) == "manual" else "AUTO"
             )
         exposure = self._format_exposure(metadata.get("exposure_time"))
         gain = metadata.get("gain")
@@ -1056,6 +1080,12 @@ class UIPreview(GuideKeyMixin, UIModule):
                     rendered = self._bright_preview
                 if rendered is None:
                     rendered = self._render_image_frame(raw_image)
+                if color_enabled(self):
+                    span = 1 / 2**self.image_zoom_level
+                    lo, hi = (1 - span) / 2, (1 + span) / 2
+                    rendered = lcd_frame(
+                        self, rendered, (lo, lo, hi, hi), metadata=metadata
+                    )
                 self.screen.paste(rendered)
             elif self.display_mode == DISPLAY_STATS:
                 self._draw_stats(

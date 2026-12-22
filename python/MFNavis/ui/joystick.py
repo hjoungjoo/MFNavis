@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding:utf-8 -*-
 """
-Joystick button mapping UI (Settings > Advanced > Joystick).
+Joystick button mapping UI (Settings > Controls > Gamepad).
 
 Lists the mappable actions with their assigned buttons; selecting one enters
 capture mode, where the next joystick button pressed becomes the binding. A
@@ -33,7 +33,7 @@ class UIJoystick(UITextMenu):
     Map joystick/gamepad buttons to PiFinder actions.
     """
 
-    __title__ = "Joystick"
+    __title__ = "Gamepad"
 
     def __init__(self, *args, **kwargs):
         self.manager = joystick_input.manager()
@@ -62,7 +62,7 @@ class UIJoystick(UITextMenu):
             display = self._short_button(button) if button else "-"
             items.append({"name": f"{label}: {display}", "value": action})
         items.append({"name": _("Clear All"), "value": "__clear__"})
-        return {"name": _("Joystick"), "select": "single", "items": items}
+        return {"name": _("Gamepad"), "select": "single", "items": items}
 
     def _short_button(self, button: str) -> str:
         # "BTN_SOUTH" -> "SOUTH", "HAT0X-" stays as is.

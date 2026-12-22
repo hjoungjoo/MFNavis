@@ -336,6 +336,7 @@ class SharedStateObj:
             "camera_lens_focal_length_mm", None
         )
         self.__cam_raw = None
+        self._lcd_reference = None
         # Atomic latest-wins 512 frame, metadata and matching full RAW.
         # One manager payload preserves the exposure when capture outruns solve.
         self.__solver_frame = None
@@ -532,6 +533,7 @@ class SharedStateObj:
                 self._camera_raw_reference = self.__cam_raw = self.__raw_live_frame = (
                     None
                 )
+                self._lcd_reference = None
                 self.__solution = PointingEstimate()
                 self.__solve_state = False
             return status
@@ -689,6 +691,28 @@ class SharedStateObj:
 
     def set_last_image_metadata(self, v):
         self.__last_image_metadata = v
+        # The next RAW may already be arriving while the LCD is still showing
+        # this preview. Retain its descriptor, never another copy of the RAW.
+        ref = self.camera_raw_reference()
+        self._lcd_reference = (
+            ref
+            if isinstance(ref, dict)
+            and ref.get("cfa")
+            and isinstance(v, dict)
+            and not v.get("synthetic")
+            and ref.get("frame_id") == v.get("frame_id")
+            else None
+        )
+
+    def lcd_camera_reference(self):
+        ref = self._lcd_reference
+        if ref is None:
+            return None
+        return {
+            **ref,
+            "camera_type": self.__camera_type,
+            "display_rotation": self.__solve_image_rotation or 0,
+        }
 
     def datetime(self):
         """The civil datetime (astronomical epoch), timezone-aware in UTC.
@@ -808,6 +832,7 @@ class SharedStateObj:
         return self.__cam_raw
 
     def set_cam_raw(self, v):
+        self._lcd_reference = None
         self._camera_raw_reference = None
         self.__cam_raw = v
 

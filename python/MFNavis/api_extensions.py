@@ -1248,7 +1248,8 @@ def register_api_routes(app, server_instance, require_auth=True):
         the same frames the LiveCam preview does.
 
         POST body (both keys optional, at least one required):
-          {"exposure": 400000 | "auto" | "auto_star", "gain": 20 | "profile"}
+          {"exposure": 400000 | "auto_star", "gain": 20 | "profile"}
+        The legacy "auto" input is accepted as an alias for "auto_star".
         """
         try:
             if request.method == "GET":

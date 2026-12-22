@@ -7142,3 +7142,123 @@ msgstr "변경한 Wi-Fi 우선순위를 저장하지 못했습니다."
 #: MFNavis/server.py:982
 msgid "Could not apply the saved Wi-Fi settings."
 msgstr "저장된 Wi-Fi 설정을 적용하지 못했습니다."
+
+msgid "Quick"
+msgstr "빠른 설정"
+
+msgid "Display"
+msgstr "화면·절전"
+
+msgid "Key Light"
+msgstr "키 밝기"
+
+msgid "OLED Bright"
+msgstr "OLED 밝기"
+
+msgid "Dim After"
+msgstr "감광 대기"
+
+msgid "Off After Dim"
+msgstr "감광 후 꺼짐"
+
+msgid "Chart & View"
+msgstr "성도·천체"
+
+msgid "Object Image"
+msgstr "천체 이미지"
+
+msgid "Coordinates"
+msgstr "좌표계"
+
+msgid "Camera"
+msgstr "카메라"
+
+msgid "Mount & GoTo"
+msgstr "마운트·GoTo"
+
+msgid "Track Guide"
+msgstr "추적 보정"
+
+msgid "Guide Setup"
+msgstr "보정 상세"
+
+msgid "Retry Angle"
+msgstr "재시도 각도"
+
+msgid "Retarget"
+msgstr "목표 재지정"
+
+msgid "Flip RA/Az"
+msgstr "RA/Az 반전"
+
+msgid "Flip Dec/Alt"
+msgstr "Dec/Alt 반전"
+
+msgid "Controls"
+msgstr "입력장치"
+
+msgid "Key Mapping"
+msgstr "키 설정"
+
+msgid "Gamepad"
+msgstr "게임패드"
+
+msgid "Connections"
+msgstr "연결"
+
+msgid "Sensors"
+msgstr "장치·센서"
+
+msgid "IMU"
+msgstr "IMU"
+
+msgid "Body Type"
+msgstr "본체 유형"
+
+msgid "Restarts app"
+msgstr "앱 재시작"
+
+msgid "May reboot"
+msgstr "재부팅 가능"
+
+msgid "No changes"
+msgstr "변경 없음"
+
+msgid " Finish"
+msgstr " 완료"
+
+msgid " Back"
+msgstr " 이전"
+
+msgid "Review"
+msgstr "변경 확인"
+
+msgid " Save + restart"
+msgstr " 저장 후 재시작"
+
+msgid " Save"
+msgstr " 저장"
+
+msgid " Back  ↑↓ View"
+msgstr " 이전  ↑↓ 확인"
+
+msgid " Change"
+msgstr " 변경"
+
+msgid " Exit  Next "
+msgstr " 취소  다음 "
+
+msgid " Back  Next "
+msgstr " 이전  다음 "
+
+msgid "Night"
+msgstr "야간 적색"
+
+msgid "Red"
+msgstr "적색"
+
+msgid "White"
+msgstr "흰색"
+
+msgid "Soft IR Cut"
+msgstr "IR 색 보정"

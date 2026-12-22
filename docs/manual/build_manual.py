@@ -115,8 +115,8 @@ def make_diagrams():
             (
                 "Settings",
                 [
-                    "User / Chart / Image / Camera / WiFi / Mount",
-                    "INDI Setting * / Advanced / IMU Settings",
+                    "Quick / Display / Chart & View / Camera",
+                    "Mount & GoTo / Controls / Connections / Sensors",
                 ],
             ),
             (
@@ -168,36 +168,34 @@ def make_diagrams():
         "settings_menu",
         "Settings",
         [
+            ("Quick", ["Review settings in order / Save changes together"]),
             (
-                "User Pref...",
+                "Display",
                 [
-                    "Key Bright / Sleep / Animation / Scroll",
-                    "Search Input / Az Arrows / Language",
+                    "Theme / Soft IR Cut / Key Light / OLED Bright",
+                    "Dim After / Off After Dim (A0) / Animation / Scroll / Language",
                 ],
             ),
             (
-                "Chart...",
+                "Chart & View",
                 [
-                    "Coordinates / Reticle / Constellation",
-                    "DSO / RA-DEC / Center Object",
+                    "Center Object / Object Image / Coordinates / Reticle",
+                    "Constellation / DSO / RA-DEC / Az Arrows",
                 ],
             ),
-            ("Image...", ["NSEW Labels / Object Size"]),
-            ("Camera Exp", ["Auto / Star / Fixed exposure"]),
-            ("Camera Gain", ["Profile / Fixed gain"]),
-            ("WiFi Mode", ["Client Mode / AP Mode / AP+STA Mode"]),
-            ("Mount Type", ["Alt/Az / Equatorial"]),
-            ("INDI Setting *", ["Multi Align / Backlash / Goto/Guide"]),
+            ("Camera", ["Exposure / Gain / Lens / Distortion / Camera Type"]),
             (
-                "Advanced",
+                "Mount & GoTo",
                 [
-                    "Hardware / Lens / Distortion / GPS / Time",
-                    "Bluetooth / Joystick / Keyboard / WiFi Recover",
+                    "Mount Control / Mount Type / GoTo Type * / Track Guide *",
+                    "Guide Setup * / Multi Align * / Backlash *",
                 ],
             ),
-            ("IMU Settings", ["Sensitivity / Compass / Calibration"]),
+            ("Controls", ["Key Mapping / Gamepad / Search Input"]),
+            ("Connections", ["WiFi Mode / Bluetooth / WiFi Recover"]),
+            ("Sensors", ["GPS Settings / Time Sync / IMU / Body Type"]),
         ],
-        "* Visible only when Mount Control is On. Values are listed in the manual.",
+        "* Visible only when Mount Control is On.",
     )
     branches(
         "tools_menu",
@@ -218,7 +216,7 @@ def make_diagrams():
             (
                 "Experimental",
                 [
-                    "Polar Align / Mount Control",
+                    "Polar Align",
                     "Dev Tools -> Telemetry -> Record / Images / Load",
                 ],
             ),

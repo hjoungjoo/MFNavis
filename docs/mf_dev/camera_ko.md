@@ -7,24 +7,53 @@
 
 MFNavis A0의 Pi 카메라는 2026-12-22부터 시작과 절전 복귀 때 `FrameDurationLimits`의 최소 프레임 간격을 100,000 µs로 설정한다. 전체 촬영 모드에서 센서 속도 상한은 10 fps다. 최대 간격은 Picamera2 정지 영상 설정의 기존 범위를 유지한다.
 
-Auto(Star)는 이전과 동일하게 프레임별로 노출과 게인을 결정한다. 노출이 20 ms면 센서의 다음 프레임까지 최소 100 ms가 필요하다. 400 ms로 노출하면 읽기 시간까지 포함하여 최대 약 2.5 fps로 동작한다. 처리량과 프레임 누락에 따라 앱에서 읽는 속도는 더 낮을 수 있다. [솔빙 주기와 복구](solver_ko.md)는 별도로 제어한다.
+자동 노출(Auto)은 프레임별로 노출과 게인을 결정한다. 노출이 20 ms면 센서의 다음 프레임까지 최소 100 ms가 필요하다. 400 ms로 노출하면 읽기 시간까지 포함하여 최대 약 2.5 fps로 동작한다. 처리량과 프레임 누락에 따라 앱에서 읽는 속도는 더 낮을 수 있다. [솔빙 주기와 복구](solver_ko.md)는 별도로 제어한다.
 
 카메라 backend는 RAW와 실제 노출·gain 메타데이터를 게시한다.
 수동 제어, native 자동 노출, MFNavis 자동 제어의 소유권을 구분한다.
-매치 수 기반 `ExposurePIDController`, 검출 별 수 기반 `ExposureStarCountController`,
-Pi 카메라의 프레임 단위 Auto(Star) v2는 서로 다른 피드백 경로다.
+LCD의 `Settings → Camera → Exposure`, Quick, 웹 LiveCam에는 자동 노출이 `Auto` 하나로 표시된다.
+기존 Star 방식의 저장값과 API 식별자 `auto_star`를 유지한다. 예전 `auto` 설정과 명령도 이 방식으로 처리한다.
+설정을 읽는 것만으로 저장 파일을 변경하지 않는다. 카탈로그 매치 개수 기반 PID 제어는 촬영 경로에서 제거했다.
+Pi 카메라는 프레임 단위 제어를 우선 사용하고, 이를 사용할 수 없으면 검출 별 수 기반 `ExposureStarCountController`로 조절한다.
+Day Align의 주간 센서 자동 노출과 SQM의 임시 SNR 제어는 별도 기능이다.
 
 Pi backend의 framewise 경로는 `camera_auto_star_framewise`, 컨트롤러 존재,
-star-count 선택, MFNavis AE 활성, 비-SNR·비-native AE 조건이 모두 맞을 때 활성화된다.
+MFNavis AE 활성, 비-SNR·비-native AE 조건이 모두 맞을 때 활성화된다.
 매 캡처 RAW의 공간 통계를 실제 `ExposureTime`/`AnalogueGain`과 함께 측정하고,
 새 exposure/gain 요청과 센서 적용 지연을 추적한다. 이 기능을 지원하지 않는 backend는
 기본 인터페이스의 framewise 활성값이 false이고 기존 선택 경로를 사용한다.
 솔빙 결과의 지연과 센서 제어 적용 지연을 같은 프레임으로 오해하지 않는다.
 
-기기 Camera Gain 메뉴와 LiveCam에서 Profile을 선택하면 카메라가 요청을 적용한 뒤
-저장된 수동 게인을 해제한다. Auto(Star)가 촬영 중 배율을 조절해도 선택한 모드는
+기기 Camera → Gain 메뉴와 LiveCam에서 Profile을 선택하면 카메라가 요청을 적용한 뒤
+저장된 수동 게인을 해제한다. Auto가 촬영 중 배율을 조절해도 선택한 모드는
 Profile로 유지된다. 숫자 게인은 임시로 적용되며, `exp_save` 명령은 현재 노출과
 게인 선택을 함께 저장한다. 이때 Profile 모드는 `profile`로, 수동 배율은 소수점까지 저장한다.
+
+### LCD 색상 테마와 Soft IR Cut
+
+`Settings → Display → Theme`는 `display_theme`에 Night(기본), Red, White, Gray를 저장한다.
+Red는 메뉴·글자·십자선·성도에 Night와 같은 적색 팔레트를 사용하며 카메라 영상에만 컬러를 적용한다.
+`soft_ir_cut`은 기본 false이며 Night에서는 컬러 변환과 보정 모두 건너뛴다.
+두 옵션은 UI에서 즉시 반영하며 다른 화면 설정과 같이 마지막 변경 후 5초 뒤 저장한다.
+
+컬러 센서일 때 UI는 표시할 프레임의 공유 RAW 참조를 사용한다. 원본 전체를 복사하거나 디베이어하지 않고,
+센서 크롭·회전과 표시 영역을 반영해 LCD 픽셀당 Bayer 2×2 한 셀을 읽는다.
+기존 미리보기의 밝기와 결합하고, 최종 표시 크기의 R/G/B에만 보정을 적용한 뒤 글자와 성도를 그린다.
+Red·White·Gray에서 센서가 모노이거나 RAW가 만료되면 무채색으로 표시한다.
+
+IMX678 컬러(`imx678_color`)는 Red·White·Gray에서 백지의 비포화 LCD 표본(R/G 약 0.628, B/G 약 0.601)을 기준으로
+초기 계수(R ×1.59, B ×1.66)를 구했다. 실제 Focus 화면에서 중간 밝기 이상인 백지의 G가 R·B보다
+약 5단계 높게 남아 최종 고정 화이트 밸런스를 R ×1.63, G ×1.00, B ×1.70으로 조정했다.
+측정 조명에 맞춘 값이며 자동으로 변하지 않는다.
+센서 바이어스를 뺀 LCD 크기의 Bayer 샘플에 먼저 적용한 후 밝기를 결합한다. Soft IR Cut을 꺼도 유지된다.
+IR 보정 단계 후 RGB 최댓값이 236을 넘으면 초과분 `d`를 사용해 최댓값을 `236 + 18d/(18+d)`로 압축한다.
+세 채널을 같은 비율로 줄여 표시 과정의 단일 채널 포화를 줄인다. 센서에서 이미 포화된 정보는 복원되지 않는다.
+
+Soft IR Cut은 RGB 정보에 적외선 성분이 따로 존재하지 않으므로 적색·자홍색 과잉을 완화하는 근사 보정이다.
+R이 G보다 큰 차이의 45%를 R에서 빼고, R과 B가 모두 G를 넘는 공통분의 30%를 B에서 뺀다.
+실제 적색도 감쇠될 수 있다. 보정 결과는 RAW·솔버·자동 노출·초점 측정·LiveCam 경로에 전달하지 않는다.
+
+### 초점 화면
 
 Focus 화면의 token 기반 임시 노출 hold는 카메라 프로세스에서 처리한다.
 명시적 노출·gain·AE·Stop 입력이 들어오면 hold를 해제한다.
