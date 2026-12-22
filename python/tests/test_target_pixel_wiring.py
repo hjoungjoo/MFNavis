@@ -34,7 +34,7 @@ from PiFinder.state import SharedStateObj, UIState
 from PiFinder.types.positioning import AlignedResult
 from PiFinder.ui import align as align_module
 from PiFinder.ui.align import UIAlign, align_on_radec
-from PiFinder.ui.align_daytime import UIAlignDaytime
+from PiFinder.ui.align_daytime import FULL_FRAME, UIAlignDaytime
 from PiFinder.ui.menu_manager import MenuManager, find_menu_by_label
 
 GLOBAL_POINT = [310.0, 190.0]
@@ -264,6 +264,7 @@ def test_daytime_alignment_saves_onto_the_active_telescope(cfg, shared_state):
     cfg.set_option("equipment.active_telescope", cfg.equipment.telescopes[1])
     screen = SimpleNamespace(
         selector=(32, 96),
+        region=FULL_FRAME,
         alignment_scope=cfg.alignment_scope(),
         display_class=SimpleNamespace(resX=128, resY=128),
         shared_state=shared_state,

@@ -3,6 +3,7 @@
 from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
+import base64
 import json
 import re
 import shutil
@@ -134,8 +135,22 @@ def test_manual_language_is_explicit_and_public(app, language):
     page = response.text
     assert f'<html lang="{language}">' in page
     assert ("<p>목차</p>" if language == "ko" else "<p>Contents</p>") in page
-    assert page.count('src="data:image/png;base64,') == 59
-    assert page.count("<figure>") == 51
+    # Check the published manual against its source as screenshots evolve.
+    source = ROOT.parent / "docs" / "manual" / f"user_manual_{language}.md"
+    images = re.findall(
+        r"!\[[^\]]*\]\((assets/[^)]+\.png)\)", source.read_text(encoding="utf-8")
+    )
+    captures = [
+        path for path in images if path.startswith(("assets/lcd/", "assets/web/"))
+    ]
+    embedded = re.findall(r'src="data:image/png;base64,([^"]+)"', page)
+    assert len(embedded) == len(images)
+    for path, payload in zip(images, embedded):
+        assert (
+            base64.b64decode(payload, validate=True)
+            == (source.parent / path).read_bytes()
+        ), path
+    assert page.count("<figure>") == len(captures)
     assert 'class="lcd-gallery"' in page
     assert page.count('class="web-gallery"') == 10
     assert "INDI MOUNT" in page

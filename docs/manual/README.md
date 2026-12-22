@@ -17,7 +17,7 @@
 | [user_manual_en.md](user_manual_en.md) | 영문 본문 편집 원본 |
 | [menu_labels_ko.json](menu_labels_ko.json) | 메뉴·선택값·화면 문구의 정식 영문명과 실제 한국어 UI 표시명 대조표 |
 | [assets](assets) | 메뉴 구조와 조작 그림 8개. PNG와 편집 가능한 SVG를 함께 보관 |
-| [assets/lcd](assets/lcd) | 한국어·영문 LCD 화면 캡처 각 41개. 원본 128×128 PNG와 출처·체크섬 목록 |
+| [assets/lcd](assets/lcd) | 한국어·영문 LCD 화면 캡처. 원본 128×128 PNG와 출처·체크섬 목록 |
 | [capture_lcd.py](capture_lcd.py) | 현재 LCD UI의 화면 버퍼를 독립 실행으로 캡처 |
 | [assets/web](assets/web) | 현재 웹 화면 캡처 각 10개와 출처·체크섬 목록 |
 | [capture_web.py](capture_web.py) | 독립된 예시 웹서버에서 실제 웹페이지를 Chromium으로 캡처 |
@@ -27,8 +27,9 @@
 메뉴 구조도와 키패드 그림은 설명용 개념도다. LCD 이미지는 현재 MFNavis의
 실제 UI 클래스가 그린 화면 버퍼를 그대로 저장한 캡처다. 배포용 PDF는 사용자
 매뉴얼의 형태로 읽을 수 있도록 기존 Sphinx 문서와 독립적으로 구성했다.
-한국어·영문판은 같은 14개 장과 8개 구조도·조작 그림을 사용하며, 각 언어의
-LCD 화면 41개와 웹 화면 10개를 해당 절차 옆에 배치한다.
+한국어·영문판은 같은 14개 장으로 구성하며 각 절차 옆에 구조도, 조작 그림, LCD와 웹 화면을 배치한다.
+그림을 추가하거나 교체하면 해당 언어의 Markdown과 HTML을 함께 갱신한다.
+웹 테스트는 본문에 나오는 PNG 순서와 파일 내용을 배포 HTML의 내장 이미지와 대조한다.
 
 ## LCD 화면의 출처
 

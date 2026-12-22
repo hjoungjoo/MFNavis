@@ -64,7 +64,7 @@ class UIStatus(GuideKeyMixin, UIModule):
     """
 
     __title__ = "STATUS"
-    pages = (
+    pages: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("Overview", ("LAST SLV", "GPS", "MOUNT", "CAMERA", "IP", "CPU TMP", "POWER")),
         (
             "Camera",

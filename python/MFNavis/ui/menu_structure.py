@@ -50,7 +50,7 @@ s = _("Language: zh")
 s = s
 del s
 
-pifinder_menu = {
+pifinder_menu: dict[str, Any] = {
     "name": "MFNavis",
     "class": UITextMenu,
     "select": "single",
