@@ -87,17 +87,6 @@ def reset_filters(ui_module: UIModule) -> None:
     return
 
 
-def activate_debug(ui_module: UIModule) -> None:
-    """
-    Sets camera into debug
-    add fake gps info
-    """
-    ui_module.command_queues["camera"].put("debug")
-    ui_module.command_queues["console"].put("Test Mode Activated")
-    ui_module.command_queues["ui_queue"].put("test_mode")
-    ui_module.message(_("Test Mode"))
-
-
 def set_exposure(ui_module: UIModule) -> None:
     """Apply a fixed duration in microseconds or the star-based Auto mode."""
     new_exposure = canonical_exposure(ui_module.config_object.get_option("camera_exp"))

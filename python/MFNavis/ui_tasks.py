@@ -116,7 +116,7 @@ class UIConfig(Config):
         return True
 
     def flush_saves(self):
-        """Only on exit: finish in-flight work before publishing the last edits."""
+        """Finish in-flight edits before exit or an explicit settings transaction."""
         self._finish_save()
         if self._pending:
             self._commit(self._pending)

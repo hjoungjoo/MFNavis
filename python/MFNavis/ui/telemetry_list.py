@@ -8,6 +8,7 @@ Selecting a file triggers replay via the integrator command queue.
 import logging
 
 from PiFinder.ui.text_menu import UITextMenu
+from PiFinder.ui.tool_actions import require_idle
 from PiFinder.telemetry import TELEMETRY_DIR
 
 from typing import Any, TYPE_CHECKING
@@ -100,6 +101,8 @@ class UITelemetryList(UITextMenu):
             logger.info("Stopping telemetry replay")
             return True
 
+        if not require_idle(self):
+            return True
         self.command_queues["camera"].put("stop")
         self.command_queues["integrator"].put(("replay", value))
         self.message("Replay\nstarted", 2)

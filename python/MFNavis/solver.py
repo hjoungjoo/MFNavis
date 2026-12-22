@@ -1542,6 +1542,9 @@ def solver(
     if scheduling_mode not in {"auto", "sync"}:
         logger.warning("Invalid preprocessing mode %r; using auto", scheduling_mode)
         scheduling_mode = "auto"
+    from collections import deque
+
+    recent_results: deque[bool] = deque(maxlen=30)
     solve_scheduling = SolverSchedulingPolicy(scheduling_mode)
     roi_tracker = FieldTracker()
     logger.info("Solver preprocessing scheduling: %s", scheduling_mode)
@@ -3101,8 +3104,11 @@ def solver(
                         solve_scheduling.record_publication(accepted=published_solution)
                         if solve_scheduling.reason == "raw_publication_stalled":
                             preprocess_bias.reset()
+                    recent_results.append(published_solution)
                     _publish_solver_scheduling_status(
                         {
+                            "recent_accepted": sum(recent_results),
+                            "recent_attempts": len(recent_results),
                             **solve_scheduling.status(),
                             "cadence": cadence.status(time.monotonic()),
                             "recovery": recovery.status(),

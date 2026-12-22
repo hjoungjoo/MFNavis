@@ -122,8 +122,8 @@ def make_diagrams():
             (
                 "Tools",
                 [
-                    "Status / Equipment / Place & Time / Console",
-                    "Software Upd / Test / Experimental / Power",
+                    "Status / Equipment / Place & Time / Polar Align",
+                    "Diagnostics / System / Power",
                 ],
             ),
         ],
@@ -201,26 +201,28 @@ def make_diagrams():
         "tools_menu",
         "Tools",
         [
-            ("Status", ["Solve / Network / Device status"]),
+            ("Status", ["Overview / Camera / Mount / Position / Network / Power"]),
             ("Equipment", ["Telescope / Eyepiece"]),
             (
                 "Place & Time",
                 [
-                    "GPS Status / Time Sync / Set Location",
-                    "Set Time/Date / Reset Location / Reset Time/Date",
+                    "GPS Status / Sync Status / Location / Set Time/Date / Reset",
+                    "Location -> Load Location / Enter Coords / Save Location",
                 ],
             ),
-            ("Console", ["System messages"]),
-            ("Software Upd", ["Available update / Cancel"]),
-            ("Test Mode", ["Indoor demonstration using a saved image"]),
+            ("Polar Align", ["Measure / Adjust"]),
             (
-                "Experimental",
+                "Diagnostics",
                 [
-                    "Polar Align",
-                    "Dev Tools -> Telemetry -> Record / Images / Load",
+                    "Console / Test Mode / Telemetry",
+                    "Telemetry -> Record / Images / Replay",
                 ],
             ),
-            ("Power", ["Shutdown / Restart -> Confirm / Cancel"]),
+            (
+                "System",
+                ["Information / Software Upd / Backup / Restore / Factory Reset"],
+            ),
+            ("Power", ["Sleep / Restart App / Reboot / Shutdown"]),
         ],
     )
     d = Diagram(1380, 290, "Observation quick start")

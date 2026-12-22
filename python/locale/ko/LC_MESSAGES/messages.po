@@ -2607,7 +2607,7 @@ msgstr "시간 초기화"
 
 #: PiFinder/ui/menu_structure.py:1681
 msgid "Console"
-msgstr "Console"
+msgstr "콘솔"
 
 #: PiFinder/ui/menu_structure.py:1682
 msgid "Software Upd"
@@ -2631,7 +2631,7 @@ msgstr "개발도구"
 
 #: PiFinder/ui/menu_structure.py:1717
 msgid "Telemetry"
-msgstr "Telemetry"
+msgstr "진단 기록"
 
 #: PiFinder/ui/menu_structure.py:1722
 msgid "Record"
@@ -7262,3 +7262,63 @@ msgstr "흰색"
 
 msgid "Soft IR Cut"
 msgstr "IR 색 보정"
+
+msgid "Overview"
+msgstr "요약"
+
+msgid "Sync Status"
+msgstr "동기화 상태"
+
+msgid "Position"
+msgstr "좌표"
+
+msgid "Reset"
+msgstr "초기화"
+
+msgid "Information"
+msgstr "장비 정보"
+
+msgid "System"
+msgstr "시스템"
+
+msgid "Diagnostics"
+msgstr "진단"
+
+msgid "Reboot"
+msgstr "재부팅"
+
+msgid "Restart App"
+msgstr "앱 재시작"
+
+msgid "Backup"
+msgstr "설정 백업"
+
+msgid "Restore"
+msgstr "설정 복원"
+
+msgid "Factory Reset"
+msgstr "설정 초기화"
+
+msgid "Sleep"
+msgstr "절전"
+
+msgid "Replay"
+msgstr "재생"
+
+msgid "File not found"
+msgstr "파일 없음"
+
+msgid "Action failed"
+msgstr "실행 실패"
+
+msgid "Stop observing\nfirst"
+msgstr "관측 중지 후\n다시 시도"
+
+msgid "Board only"
+msgstr "보드 전용"
+
+msgid "Backup saved"
+msgstr "백업 완료"
+
+msgid "Observing!"
+msgstr "관측 중!"

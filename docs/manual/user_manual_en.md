@@ -37,7 +37,7 @@ There are six top-level menus. Use **Start** before observing, **Chart and Objec
 | Objects | Object catalogs, search, observing lists, and filters | Objects → By Catalog → Messier |
 | SQM | Measure the brightness of the sky seen by the camera | SQM |
 | Settings | Display, camera, communications, INDI, and hardware settings | Settings → Quick |
-| Tools | Status, equipment, location and time, updates, and power | Tools → Status |
+| Tools | Status, equipment, place and time, polar alignment, diagnostics, system and power | Tools → Status |
 
 **Reading a path:** `Objects → By Catalog → Messier` means select Objects and press `→`, select By Catalog and press `→`, then select Messier and press `→`. Follow menu names even if their positions change.
 
@@ -681,6 +681,8 @@ Select each command and press `→` to run it. These functions require the corre
 
 ## 11 Checking status and managing MFNavis with Tools
 
+![Tools menu](assets/lcd/en/tools.png)
+
 ![Tools menu structure](assets/tools_menu.png)
 
 ### 11.1 Status
@@ -689,7 +691,16 @@ Select each command and press `→` to run it. These functions require the corre
 
 ![Status · device-status summary](assets/lcd/en/status.png)
 
-Check current plate-solving, location, communications, and equipment status. After changing WiFi mode, check the connection address. When troubleshooting, check both Status and the relevant function's status screen. Return with `←`.
+Use `→` on the R joystick to advance and `←` to go back. From Overview, `←` returns to Tools. Scroll long pages with `↑ / ↓`. A dash pair indicates missing or unavailable data.
+
+| Page | Readings |
+|---|---|
+| Overview | Last solve, GPS, mount, camera, IP address, CPU temperature and screen state |
+| Camera | Sensor, exposure, gain, capture FPS, processing time and acceptance rate over the latest 30 or fewer solve results |
+| Mount | Connection, GoTo, tracking, guide correction, error in arcminutes and manual speed |
+| Position | RA/Dec, azimuth/altitude, solution source, IMU, GPS, local time and UTC |
+| Network | Wi-Fi mode, IP address, SSID and remote connection count |
+| Power | Screen and camera state, activity keeping the device awake, dim and off timers and CPU temperature |
 
 ### 11.2 Equipment: telescope and eyepiece
 
@@ -703,60 +714,70 @@ Choose the telescope or eyepiece row with `↑ / ↓`, then open its selection l
 
 **Path:** `Tools → Place & Time`
 
+![Place & Time](assets/lcd/en/tools_place.png)
 ![Enter Coords · latitude entry](assets/lcd/en/location_entry.png)
 ![Set Time/Date · time entry](assets/lcd/en/time_entry.png)
 
 | Entry | How to use it |
 |---|---|
 | GPS Status | Check location-fix status and satellite information; return with ←. |
-| Time Sync | Check time synchronization status. Configure it in Settings → Sensors → Time Sync. |
-| Set Location → Enter Coords | Enter latitude → longitude → altitude. Enter digits and press → to advance fields and screens. Confirming the final altitude applies the location. |
-| Set Location → Load Location | Select a saved place with ↑ / ↓ and open its action menu with →. Select Load and press →. The loaded place also becomes the default. |
-| Set Location → Save Location | Enter a name for the current location and confirm with ←. |
+| Sync Status | Check time synchronization status. Configure it in Settings → Sensors → Time Sync. |
+| Location → Load Location | Select a saved place with ↑ / ↓ and open its action menu with →. Select Load and press →. The loaded place also becomes the default. |
+| Location → Enter Coords | Enter latitude → longitude → altitude. Enter digits and press → to advance fields and screens. Confirming the final altitude applies the location. |
+| Location → Save Location | Enter a name for the current location and confirm with ←. |
 | Set Time/Date | Acquire a location first, enter local time, then press → for the date. Both take effect after confirming the date. |
-| Reset Location | Clear the current location, then acquire it again through GPS or manual entry. |
-| Reset Time/Date | Clear current time/date status, then set it again from a time source or manual entry. |
+| Reset → Reset Location → Confirm | Clear the current location, then acquire it again through GPS or manual entry. |
+| Reset → Reset Time/Date → Confirm | Clear current time/date status, then set it again from a time source or manual entry. |
 
 In coordinate entry, use `+` to change sign and check N / S and E / W indicators. `−` deletes the last digit in the current field. In numeric entry, `←` moves to the previous field or cancels at the first field. **Time entry cannot proceed until a location is available.** Use local time at the observing location.
 
 A saved place's action menu also offers Rename and Delete. Confirm the new name with `←`. Selecting Delete and pressing `→` deletes the place directly; `←` closes the action menu.
 
-### 11.4 Console and Software Upd
+### 11.4 Polar Align
 
-**Console:** Open `Tools → Console` to read device messages. Use `↑ / ↓` for older / recent messages and `←` to return. Number keys run test actions and can change time status; use direction keys when reading messages during real observations.
-
-**Software Upd:** With internet access, open `Tools → Software Upd`. If an update is offered, select update or Cancel with `↑ / ↓` and press `→`. Updating cannot start if no update is available or release information cannot be fetched. If an OS migration confirmation appears, review its conditions before continuing. Maintain power throughout installation.
-
-### 11.5 Test Mode
-
-**Path:** `Tools → Test Mode`
-
-Use stored images for indoor demonstrations or checks. Select the entry and press `→`. This mode uses test images instead of the actual sky; check that it is disabled before observing.
-
-### 11.6 Experimental
-
-| Entry | How to use it |
-|---|---|
-| Polar Align | Assist equatorial polar alignment using the procedure below |
-| Dev Tools → Telemetry → Record | Off / On disables / enables coordinate and sensor recording. |
-| Dev Tools → Telemetry → Images | Off / On controls image recording. |
-| Dev Tools → Telemetry → Load | Select a saved recording and press → to replay. Select Stop replay in the same list and press → to stop. Used for reproducing and diagnosing problems. |
-
-**Polar Align path:** `Tools → Experimental → Polar Align`
+Open `Tools → Polar Align` to align an equatorial mount.
 
 Press `□` to begin the instructions. Rotate the equatorial setup, stop at each position, and press `□` to request a plate-solving measurement. After the required measurements, adjust the mount's polar-alignment controls using the displayed altitude and azimuth corrections. `−` cancels the current collection while waiting for a measurement, or resets at other steps. At the AIM step with at least two collected points, `0` can also calculate corrections. On the correction screen, `□` starts a new measurement, so review the result first.
 
-### 11.7 Power: shutdown and restart
+### 11.5 Diagnostics
 
-| Task | Path and control |
+![Diagnostics](assets/lcd/en/diagnostics.png)
+
+- **Console** lets you scroll through messages using `↑ / ↓`. Number keys leave the clock and camera unchanged.
+- **Test Mode → On → Confirm** switches to saved test images while keeping your location and time. When the title bar shows `TEST`, select Off → Confirm before observing. Restarting the app also ends the test.
+- **Telemetry → Record** controls coordinate and sensor recording. Images controls whether to include frames. Replay lets you select a recording. This stops live capture and reproduces the recorded session. Select Stop replay in the same list to resume live operation.
+
+### 11.6 System
+
+![System](assets/lcd/en/system.png)
+
+Information shows the version, commit, board, sensor and storage space.
+
+**Software Upd:** With internet access, open `Tools → System → Software Upd`. If an update is offered, select update or Cancel with `↑ / ↓` and press `→`. Updating cannot start if no update is available or release information cannot be fetched. If an OS migration confirmation appears, review its conditions before continuing. Maintain power throughout installation.
+
+| Entry | What happens after confirmation |
 |---|---|
-| Shut down | Tools → Power → Shutdown → Confirm → |
-| Restart | Tools → Power → Restart → Confirm → |
-| Return without executing | Cancel → on either confirmation screen |
+| Backup | Saves one local copy of preferences, replacing the previous manual backup. |
+| Restore | Applies an LCD backup from the same board mode and restarts the app. |
+| Factory Reset | Restores board defaults for user preferences and restarts the app. If there is no backup, it saves the current preferences first. |
 
-![Shutdown · Confirm / Cancel](assets/lcd/en/shutdown_confirm.png)
+LCD backups cover preferences such as display, controls, exposure, mount and sensor settings. Observations, equipment lists, saved locations, lens and alignment calibration stay in place. Use Web Tools to download a ZIP backup for storage elsewhere (section 14.12).
 
-Shutdown performs a normal shutdown; Restart restarts the system. Wait for shutdown to complete before removing power.
+Stop GoTo, tracking, guiding or capture before starting Test Mode, replaying recordings, resetting location or time, installing updates, restoring settings or resetting preferences.
+
+### 11.7 Power
+
+![Power](assets/lcd/en/power.png)
+![Shutdown · Cancel selected by default](assets/lcd/en/shutdown_confirm.png)
+
+| Entry | Action |
+|---|---|
+| Sleep | Dims the display immediately on MFNavis boards. GoTo slews retain full brightness. Tracking, active capture and remote sessions continue while only the OLED turns off after the configured delay. |
+| Restart App | Restarts the MFNavis application. |
+| Reboot | Restarts the device including its operating system. |
+| Shutdown | Requests a normal shutdown. Wait for completion before disconnecting power. |
+
+Confirmation screens start on **Cancel**. Press `↓` on the R joystick to select Confirm, then `→` to proceed. During observations, restarting, rebooting and shutting down require a second confirmation. Cancel to continue observing.
 
 ## 12 Troubleshooting
 

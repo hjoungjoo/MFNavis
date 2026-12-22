@@ -40,7 +40,6 @@ from PiFinder import config
 from PiFinder import pos_server
 from PiFinder import utils, power
 from PiFinder import server
-from PiFinder import timez
 from PiFinder import keyboard_interface
 from PiFinder import gps_time_sync
 
@@ -460,9 +459,14 @@ class BoardPowerManager:
         self.keys = power.WakeKeys()
         self.screen = "on"
         self.next_check = self.next_log = 0.0
+        self.sleep_pending = False
         self.capture = False
         self.applied = None
         self.previous = None
+
+    def request_sleep(self):
+        # The confirming joystick press may still be held. Wait for release.
+        self.sleep_pending = True
 
     def register_activity(self):
         self.shared_state.power_event("input")
@@ -470,6 +474,7 @@ class BoardPowerManager:
 
     def filter_input(self, key, menu):
         if menu.error_dialog is not None:
+            self.sleep_pending = False
             # The dialog owns releases while visible. Never retain a held
             # key after dismissal, or the board would stay awake forever.
             self.keys.down.clear()
@@ -498,6 +503,10 @@ class BoardPowerManager:
         if now >= self.next_check:
             self.capture = solver_capture.capture_status()["requested_active"]
             self.next_check = now + 0.5
+        if self.sleep_pending and not self.keys.down:
+            self.sleep_pending = False
+            if not local:
+                self.shared_state.power_event("sleep")
         status = self.shared_state.power_tick(
             self.cfg.get_option("sleep_timeout"),
             self.cfg.get_option("screen_off_timeout"),
@@ -1392,26 +1401,10 @@ def main(
                     if catalogs.catalog_filter is not None:
                         catalogs.catalog_filter.mark_dirty()
                     menu_manager.message(_("Catalogs\nFully Loaded"), 2)
-                elif ui_command == "test_mode":
-                    dt = timez.utc(2025, 6, 28, 11, 0, 0)
-                    shared_state.set_datetime(dt)
-                    location.lat = 41.13
-                    location.lon = -120.97
-                    location.altitude = 1315
-                    location.source = "test"
-                    location.error_in_m = 5
-                    location.lock = True
-                    location.lock_type = 3
-                    location.last_gps_lock = timez.local_now().time().isoformat()[:8]
-                    console.write(
-                        f"GPS: Location {location.lat} {location.lon} {location.altitude}"
-                    )
-                    shared_state.set_location(location)
-                    sf_utils.set_location(
-                        location.lat,
-                        location.lon,
-                        location.altitude,
-                    )
+                elif ui_command == "manual_sleep" and isinstance(
+                    power_manager, BoardPowerManager
+                ):
+                    power_manager.request_sleep()
 
                 # Keyboard
                 keycode = None

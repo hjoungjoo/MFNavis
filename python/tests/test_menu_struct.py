@@ -92,7 +92,18 @@ def test_status_and_restart_menu_entries_exist():
 
     power_menu_names = [item["name"] for item in power_menu["items"]]
 
-    assert "Restart" in power_menu_names
+    assert power_menu_names == ["Sleep", "Restart App", "Reboot", "Shutdown"]
+    assert tools_menu_names == [
+        "Status",
+        "Equipment",
+        "Place & Time",
+        "Polar Align",
+        "Diagnostics",
+        "System",
+        "Power",
+    ]
+    for action in power_menu["items"][1:]:
+        assert [option["name"] for option in action["items"]] == ["Cancel", "Confirm"]
 
 
 @pytest.mark.smoke

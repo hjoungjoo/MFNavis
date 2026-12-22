@@ -21,18 +21,17 @@ Tools menu (root → DDD → R) items (0-indexed):
   0: Status        (UIStatus screen)
   1: Equipment     (UIEquipment screen)
   2: Place & Time  (submenu)
-  3: Console       (UIConsole – not tested: dev-only stream)
-  4: Software Upd  (UISoftware)
-  5: Test Mode     (callback, not tested)
-  6: Experimental  (submenu, not tested: hardware/restart-dependent)
-  7: Power         (submenu, not tested: shutdown/restart dangerous)
+  3: Polar Align
+  4: Diagnostics
+  5: System
+  6: Power
 
 Place & Time submenu (0-indexed):
-  0: GPS Status      (UIGPSStatus screen)
-  1: Set Location    (submenu: Enter Coords, Load Location, Save Location)
-  2: Set Time/Date   (UITimeEntry screen; self-gates on a location fix)
-  3: Reset Location  (callback: gps_reset)
-  4: Reset Time/Date (callback: datetime_reset)
+  0: GPS Status
+  1: Sync Status
+  2: Location (Load Location, Enter Coords, Save Location)
+  3: Set Time/Date
+  4: Reset
 
 Key sequences from navigate_to_root_menu() (lands on Objects in root menu):
   DDD  → highlight Tools (index 5, 3 downs from Objects=2)
@@ -165,10 +164,10 @@ def test_tools_set_time_screen(driver):
     navigate_to_root_menu(driver)
 
     # DDDRDDR = enter Place & Time at GPS Status (index 0)
-    # DD = navigate to Set Time/Date (index 2); R = enter UITimeEntry
+    # DDD = navigate to Set Time/Date (index 3); R = enter UITimeEntry
     press_keys_and_validate(
         driver,
-        "DDDRDDRDDR",
+        "DDDRDDRDDDR",
         {
             "ui_type": "UITimeEntry",
         },
@@ -191,7 +190,7 @@ def test_tools_set_time_screen_opens_without_location(driver):
 
     press_keys_and_validate(
         driver,
-        "DDDRDDRDDR",
+        "DDDRDDRDDDR",
         {
             "ui_type": "UITimeEntry",
         },
@@ -202,16 +201,16 @@ def test_tools_set_time_screen_opens_without_location(driver):
 
 @pytest.mark.web
 def test_tools_set_location_screen(driver):
-    """Tools > Place & Time > Set Location > Load Location opens the UILocationList screen."""
+    """Tools > Place & Time > Location > Load Location opens the UILocationList screen."""
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
     # DDDRDDR = enter Place & Time at GPS Status (index 0)
-    # D = navigate to Set Location (index 1); R = enter Set Location submenu
-    # D = navigate to Load Location (index 1); R = enter UILocationList
+    # DD = navigate to Location (index 2); R = enter submenu
+    # R = enter Load Location (index 0)
     press_keys_and_validate(
         driver,
-        "DDDRDDRDRDR",
+        "DDDRDDRDDRR",
         {
             "ui_type": "UILocationList",
         },
@@ -221,20 +220,20 @@ def test_tools_set_location_screen(driver):
 
 
 # ---------------------------------------------------------------------------
-# Tools > Software Upd
+# Tools > System > Software Upd
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.web
 def test_tools_software_update_screen(driver):
-    """Tools > Software Upd opens the UISoftware screen (read-only, no update triggered)."""
+    """Tools > System > Software Upd opens the UISoftware screen (read-only, no update triggered)."""
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
-    # DDDR = enter Tools at Status (0); DDDD = navigate to Software Upd (index 4); R = enter
+    # DDDR = enter Tools at Status (0); DDDDDR = open System; DR = open Software Upd
     press_keys_and_validate(
         driver,
-        "DDDRDDDDR",
+        "DDDRDDDDDRDR",
         {
             "ui_type": "UISoftware",
         },

@@ -39,7 +39,7 @@
 <rect x="330" y="512" width="285" height="56" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
 <text x="347" y="548" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="23">Tools</text>
 <polyline points="615,538 647,538" fill="none" stroke="#ced8e1" stroke-width="3"/>
-<text x="663" y="536" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Status / Equipment / Place &amp; Time / Console</text>
-<text x="663" y="565" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Software Upd / Test / Experimental / Power</text>
+<text x="663" y="536" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Status / Equipment / Place &amp; Time / Polar Align</text>
+<text x="663" y="565" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Diagnostics / System / Power</text>
 <text x="32" y="627" fill="#a53240" font-family="DejaVu Sans,Arial,sans-serif" font-size="19">* Visible only when Mount Control is On. Child lists are abbreviated.</text>
 </svg>

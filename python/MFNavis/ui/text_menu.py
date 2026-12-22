@@ -178,24 +178,25 @@ class UITextMenu(GuideKeyMixin, UIModule):
                     fill=self.colors.get(row.brightness),
                 )
 
-        # Warn before a selection that interrupts the app or the whole board.
-        if restart := self.item_definition.get("restart"):
+        # Show the actual consequence on both setting and action screens.
+        warning = None
+        if self.item_definition.get("tool_action") in ("restore", "reset"):
+            warning = _("Restarts app")
+        elif restart := self.item_definition.get("restart"):
             value = self.item_definition["items"][self._current_item_index]["value"]
             if value not in self._selected_values and (
                 restart != "language" or value in ("ko", "zh")
             ):
-                y = self.display_class.resY - self.fonts.small.height - 2
-                self.draw.rectangle(
-                    (0, y, self.display_class.resX, self.display_class.resY),
-                    fill=self.colors.get(0),
-                )
                 warning = _("May reboot") if restart == "system" else _("Restarts app")
-                self.draw.text(
-                    (3, y),
-                    warning,
-                    font=self.fonts.small.font,
-                    fill=self.colors.get(255),
-                )
+        if warning:
+            y = self.display_class.resY - self.fonts.small.height - 2
+            self.draw.rectangle(
+                (0, y, self.display_class.resX, self.display_class.resY),
+                fill=self.colors.get(0),
+            )
+            self.draw.text(
+                (3, y), warning, font=self.fonts.small.font, fill=self.colors.get(255)
+            )
 
         return self.screen_update()
 

@@ -386,11 +386,16 @@ def capture_screens(cfg, language, runtime, day_frame):
     from PiFinder.ui import status
 
     with patch.object(status.sys_utils, "Network", sys_utils_fake.Network):
+        save("tools", open_screen(["Tools"]))
         save("status", open_screen(["Tools", "Status"]))
+        save("tools_place", open_screen(["Tools", "Place & Time"]))
+        save("diagnostics", open_screen(["Tools", "Diagnostics"]))
+        save("system", open_screen(["Tools", "System"]))
+        save("power", open_screen(["Tools", "Power"]))
     save("equipment", open_screen(["Tools", "Equipment"]))
     save(
         "location_entry",
-        open_screen(["Tools", "Place & Time", "Set Location", "Enter Coords"]),
+        open_screen(["Tools", "Place & Time", "Location", "Enter Coords"]),
     )
     save("time_entry", open_screen(["Tools", "Place & Time", "Set Time/Date"]))
     save("shutdown_confirm", open_screen(["Tools", "Power", "Shutdown"]))

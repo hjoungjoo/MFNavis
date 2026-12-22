@@ -538,15 +538,70 @@
       "source_changes": "Quick setup and grouped LCD settings"
     },
     {
-      "name": "status",
-      "file": "assets/lcd/en/status.png",
-      "ui_class": "UIStatus",
-      "title": "Status",
+      "name": "tools",
+      "file": "assets/lcd/en/tools.png",
+      "ui_class": "UITextMenu",
+      "title": "Tools",
       "size": [
         128,
         128
       ],
-      "sha256": "e58354dadad0c0c63c23f39c035de4e9bc751078b98a44f5009e2a05c371d55a"
+      "sha256": "9a3f6d06302c32ce2dc295e8bb38c1744c22732800aa6b501a4e41c4cd475f7b"
+    },
+    {
+      "name": "status",
+      "file": "assets/lcd/en/status.png",
+      "ui_class": "UIStatus",
+      "title": "Overview",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "b1d9dd8e3071fdf01862633326f465c3cc978e567f5bdf5e013dccc72399253c"
+    },
+    {
+      "name": "tools_place",
+      "file": "assets/lcd/en/tools_place.png",
+      "ui_class": "UITextMenu",
+      "title": "Place & Time",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "881ce00ec0ff8b28d182fefbbbd116e6bc8138408cc228fd3d9b5a52d75fc6c9"
+    },
+    {
+      "name": "diagnostics",
+      "file": "assets/lcd/en/diagnostics.png",
+      "ui_class": "UITextMenu",
+      "title": "Diagnostics",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "299b42139ea90891ae4309c25fd64b7d773d643a45b8ec548b505399cedf878c"
+    },
+    {
+      "name": "system",
+      "file": "assets/lcd/en/system.png",
+      "ui_class": "UITextMenu",
+      "title": "System",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "e384331b2ad3e2d300e4a22dd5f2c9a76fbbced670ea7a148e9615778f53dc6d"
+    },
+    {
+      "name": "power",
+      "file": "assets/lcd/en/power.png",
+      "ui_class": "UITextMenu",
+      "title": "Power",
+      "size": [
+        128,
+        128
+      ],
+      "sha256": "ec177ed3ddcf6997a6ac86d6d3f66b56114980e59ae2e1abef90eb2e60ad1fd1"
     },
     {
       "name": "equipment",
@@ -590,7 +645,7 @@
         128,
         128
       ],
-      "sha256": "f1dd7b6b0f7f99cf65b8edcacd161ff4652929e9b22a340cda28d369c7a29bff"
+      "sha256": "4cf835b99299d383a500ba7c88239a0da3da6c81498052e99a924c3e0b986d64"
     },
     {
       "name": "operation_error",

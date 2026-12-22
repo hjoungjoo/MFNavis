@@ -78,8 +78,18 @@ class PowerPolicy:
         self.reasons = ()
         self.failure = ""
         self.last_event = "startup"
+        self.manual_sleep = False
 
     def event(self, source, value, now):
+        if source == "sleep":
+            if self.guide != "slew" and self.motion not in ("manual", "slew"):
+                self.manual_sleep = True
+                self.last_event = source
+            return
+        if source in ("input", "stop", "alert", "goto") or (
+            source == "stream" and value == "failed"
+        ):
+            self.manual_sleep = False
         if source == "remote":
             self.last_remote = now
         elif source == "connect":
@@ -97,6 +107,7 @@ class PowerPolicy:
                 or old in ("slew", "manual", "waiting")
                 or (not value and not (source == "motion" and self.guide == "tracking"))
             ):
+                self.manual_sleep = False
                 self.last_input = now
         elif source in ("input", "stop", "alert", "goto"):
             self.last_input = now
@@ -131,11 +142,11 @@ class PowerPolicy:
         if moving and not (self.guide or self.motion):
             if self.moving_since is None:
                 self.moving_since = now
-            if now - self.moving_since >= 0.12:
-                self.last_input = now
+            bright = bright or now - self.moving_since >= 0.12
         else:
             self.moving_since = None
         if bright:
+            self.manual_sleep = False
             self.last_input = now
         reasons = self.jobs.union(jobs)
         if self.guide:
@@ -146,12 +157,17 @@ class PowerPolicy:
             reasons.add("local")
         if self.remote or now - self.last_remote < timeout:
             reasons.add("remote")
-        if not timeout:
-            reasons.add("disabled")
-        elif now - self.last_input < timeout:
-            reasons.add("activity")
+        if not self.manual_sleep:
+            if not timeout:
+                reasons.add("disabled")
+            elif now - self.last_input < timeout:
+                reasons.add("activity")
         idle = not reasons
-        screen = "on" if not timeout or now - self.last_input < timeout else "dim"
+        screen = (
+            "dim"
+            if self.manual_sleep or (timeout and now - self.last_input >= timeout)
+            else "on"
+        )
         # Count actual time spent dimmed. A late tick must not skip stage one.
         # Background observation and display timers are independent.
         if screen == "on":

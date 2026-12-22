@@ -5,7 +5,8 @@ from PiFinder.ui.text_menu import UITextMenu
 from PiFinder.ui.quick_setup import UIQuickSetup
 from PiFinder.ui.lens_measurement import UILensMenu
 from PiFinder.ui.object_list import UIObjectList
-from PiFinder.ui.status import UIStatus
+from PiFinder.ui.status import UIStatus, UISystemInfo
+from PiFinder.ui import tool_actions as tools
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
 from PiFinder.ui.gpsstatus import UIGPSStatus
@@ -1864,27 +1865,15 @@ pifinder_menu = {
                     "class": UITextMenu,
                     "select": "single",
                     "items": [
+                        {"name": _("GPS Status"), "class": UIGPSStatus},
+                        {"name": _("Sync Status"), "class": UIGPSTimeSyncStatus},
                         {
-                            "name": _("GPS Status"),
-                            "class": UIGPSStatus,
-                        },
-                        {
-                            "name": _("Time Sync"),
-                            "class": UIGPSTimeSyncStatus,
-                        },
-                        {
-                            "name": _("Set Location"),
+                            "name": _("Location"),
                             "class": UITextMenu,
                             "select": "single",
                             "items": [
-                                {
-                                    "name": _("Enter Coords"),
-                                    "class": UILocationEntry,
-                                },
-                                {
-                                    "name": _("Load Location"),
-                                    "class": UILocationList,
-                                },
+                                {"name": _("Load Location"), "class": UILocationList},
+                                {"name": _("Enter Coords"), "class": UILocationEntry},
                                 {
                                     "name": _("Save Location"),
                                     "callback": callbacks.save_location,
@@ -1893,114 +1882,105 @@ pifinder_menu = {
                         },
                         {
                             "name": _("Set Time/Date"),
-                            # UITimeEntry self-gates on a location fix (it needs
-                            # the observer's zone); it shows a "set location
-                            # first" notice and the user backs out. See ADR 0019.
                             "class": UITimeEntry,
                             "custom_callback": callbacks.set_time,
                         },
-                        {"name": _("Reset Location"), "callback": callbacks.gps_reset},
                         {
-                            "name": _("Reset Time/Date"),
-                            "callback": callbacks.datetime_reset,
+                            "name": _("Reset"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "items": [
+                                tools.confirm(_("Reset Location"), "gps_reset"),
+                                tools.confirm(_("Reset Time/Date"), "time_reset"),
+                            ],
                         },
                     ],
                 },
-                {"name": _("Console"), "class": UIConsole},
-                {"name": _("Software Upd"), "class": UISoftware},
-                {"name": _("Test Mode"), "callback": callbacks.activate_debug},
+                {"name": _("Polar Align"), "class": UIPolarAlign, "stateful": True},
                 {
-                    "name": _("Experimental"),
+                    "name": _("Diagnostics"),
                     "class": UITextMenu,
-                    "select": "Single",
+                    "select": "single",
                     "items": [
+                        {"name": _("Console"), "class": UIConsole},
                         {
-                            "name": _("Polar Align"),
-                            "class": UIPolarAlign,
-                            "stateful": True,
+                            "name": _("Test Mode"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "name_suffix_callback": tools.test_label,
+                            "items": [
+                                tools.confirm(_("Off"), "test_off"),
+                                tools.confirm(_("On"), "test_on"),
+                            ],
                         },
                         {
-                            "name": _("Dev Tools"),
+                            "name": _("Telemetry"),
                             "class": UITextMenu,
                             "select": "single",
                             "items": [
                                 {
-                                    "name": _("Telemetry"),
+                                    "name": _("Record"),
                                     "class": UITextMenu,
                                     "select": "single",
+                                    "config_option": "telemetry_record",
+                                    "post_callback": callbacks.telemetry_record_toggle,
                                     "items": [
                                         {
-                                            "name": _("Record"),
-                                            "class": UITextMenu,
-                                            "select": "single",
-                                            "config_option": "telemetry_record",
-                                            "post_callback": callbacks.telemetry_record_toggle,
-                                            "items": [
-                                                {
-                                                    "name": _("Off"),
-                                                    "value": False,
-                                                },
-                                                {
-                                                    "name": _("On"),
-                                                    "value": True,
-                                                },
-                                            ],
+                                            "name": _("Off"),
+                                            "value": False,
                                         },
                                         {
-                                            "name": _("Images"),
-                                            "class": UITextMenu,
-                                            "select": "single",
-                                            "config_option": "telemetry_images",
-                                            "items": [
-                                                {
-                                                    "name": _("Off"),
-                                                    "value": False,
-                                                },
-                                                {
-                                                    "name": _("On"),
-                                                    "value": True,
-                                                },
-                                            ],
-                                        },
-                                        {
-                                            "name": _("Load"),
-                                            "class": UITelemetryList,
+                                            "name": _("On"),
+                                            "value": True,
                                         },
                                     ],
                                 },
+                                {
+                                    "name": _("Images"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "telemetry_images",
+                                    "items": [
+                                        {
+                                            "name": _("Off"),
+                                            "value": False,
+                                        },
+                                        {
+                                            "name": _("On"),
+                                            "value": True,
+                                        },
+                                    ],
+                                },
+                                {
+                                    "name": _("Replay"),
+                                    "class": UITelemetryList,
+                                },
                             ],
                         },
+                    ],
+                },
+                {
+                    "name": _("System"),
+                    "class": UITextMenu,
+                    "select": "single",
+                    "items": [
+                        {"name": _("Information"), "class": UISystemInfo},
+                        {"name": _("Software Upd"), "class": UISoftware},
+                        tools.confirm(_("Backup"), "backup"),
+                        tools.confirm(_("Restore"), "restore"),
+                        tools.confirm(_("Factory Reset"), "reset"),
                     ],
                 },
                 {
                     "name": _("Power"),
                     "class": UITextMenu,
-                    "select": "Single",
+                    "select": "single",
                     "label": "power",
                     "items": [
-                        {
-                            "name": _("Shutdown"),
-                            "class": UITextMenu,
-                            "select": "Single",
-                            "label": "shutdown",
-                            "items": [
-                                {"name": _("Confirm"), "callback": callbacks.shutdown},
-                                {"name": _("Cancel"), "callback": callbacks.go_back},
-                            ],
-                        },
-                        {
-                            "name": _("Restart"),
-                            "class": UITextMenu,
-                            "select": "Single",
-                            "label": "restart",
-                            "items": [
-                                {
-                                    "name": _("Confirm"),
-                                    "callback": callbacks.restart_system,
-                                },
-                                {"name": _("Cancel"), "callback": callbacks.go_back},
-                            ],
-                        },
+                        {"name": _("Sleep"), "callback": tools.sleep},
+                        tools.confirm(_("Restart App"), "restart", label="restart_app"),
+                        tools.confirm(_("Reboot"), "reboot", label="restart"),
+                        tools.confirm(_("Shutdown"), "shutdown", label="shutdown"),
                     ],
                 },
             ],

@@ -10,7 +10,6 @@ import time
 
 from PiFinder.branding import welcome_image as product_welcome_image
 from PiFinder.ui.base import GPS_ANIM_RATE, UIModule
-from PiFinder import timez
 from PiFinder.ui.layout import rows_below_titlebar
 from PiFinder.image_util import convert_image_to_mode
 
@@ -23,6 +22,7 @@ def singleton(class_):
             instances[class_] = class_(*args, **kwargs)
         return instances[class_]
 
+    getinstance.__wrapped__ = class_
     return getinstance
 
 
@@ -44,21 +44,13 @@ class UIConsole(UIModule):
 
         self.lines = ["---- TOP ---", "Sess UUID:" + self.__uuid__]
         self.scroll_offset = 0
-        self.debug_mode = False
 
     def set_shared_state(self, shared_state):
         self.shared_state = shared_state
 
     def key_number(self, number):
-        if number == 0:
-            self.command_queues["camera"].put("debug")
-            if self.debug_mode:
-                self.debug_mode = False
-            else:
-                self.debug_mode = True
-            self.command_queues["console"].put("Debug: " + str(self.debug_mode))
-        dt = timez.utc(2022, 11, 15, 2, 0, 0)
-        self.shared_state.set_datetime(dt)
+        # Read-only console. Never change camera mode or the observing clock.
+        pass
 
     def key_enter(self):
         # reset scroll offset
@@ -137,7 +129,12 @@ class UIConsole(UIModule):
                 [0, 0, self.display_class.resX, self.display_class.titlebar_height],
                 fill=bg,
             )
-            self.draw.text((6, 1), self.title, font=self.fonts.bold.font, fill=fg)
+            title = (
+                "TEST " + self.title
+                if getattr(self.config_object, "tools_test_mode", False) is True
+                else self.title
+            )
+            self.draw.text((6, 1), title, font=self.fonts.bold.font, fill=fg)
             imu = self.shared_state.imu()
             moving = bool(imu and imu.is_usable() and imu.moving)
 

@@ -5,6 +5,7 @@ This module contains the UI Status class
 
 """
 
+import shutil
 import math
 import time
 
@@ -12,7 +13,8 @@ import quaternion
 
 from PiFinder.board_config import get_imu_mount
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
-from PiFinder.ui.base import GuideKeyMixin, UIModule
+from PiFinder.ui.base import GuideKeyMixin, UIModule, recent_status, mount_ready
+from PiFinder.source_version import get_source_version
 from PiFinder import calc_utils
 from PiFinder import utils
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll, SpaceCalculatorFixed
@@ -62,9 +64,54 @@ class UIStatus(GuideKeyMixin, UIModule):
     """
 
     __title__ = "STATUS"
+    pages = (
+        ("Overview", ("LAST SLV", "GPS", "MOUNT", "CAMERA", "IP", "CPU TMP", "POWER")),
+        (
+            "Camera",
+            (
+                "SENSOR",
+                "EXPOS",
+                "GAIN",
+                "FPS",
+                "SOLVE",
+                "SUCCESS",
+                "LAST SLV",
+                "CAMERA",
+            ),
+        ),
+        ("Mount", ("MOUNT", "LINK", "GOTO", "TRACK", "GUIDE", "ERROR", "RATE")),
+        (
+            "Position",
+            (
+                "RA/DEC",
+                "AZ/ALT",
+                "LAST SLV",
+                "IMU",
+                "IMU AGE",
+                "IMU CAL",
+                "IMU qw,qx",
+                "IMU qy,qz",
+                "T.ALT",
+                "T.TILT",
+                "T.HDG",
+                "GPS",
+                "GPS ALT",
+                "GPS LCK",
+                "GPS MSG",
+                "LCL TM",
+                "UTC TM",
+            ),
+        ),
+        ("Network", ("WIFI", "IP", "SSID", "REMOTE")),
+        ("Power", ("POWER", "CAMERA", "AWAKE", "REMOTE", "DIM", "OFF", "CPU TMP")),
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.page = 0
+        self._refresh_at = 0.0
+        self._new_page = True
+        self._last_capture = None
         self._draw_pos = (0, self.display_class.titlebar_height)
         self.spacecalc = SpaceCalculatorFixed(self.fonts.base.line_length)
         # Horizontal scrollers for values too long for their column (e.g. a long
@@ -124,6 +171,9 @@ class UIStatus(GuideKeyMixin, UIModule):
             self.status_dict["CAMERA"] = power_status["camera"]
             self.status_dict["AWAKE"] = ",".join(power_status["reasons"]) or "--"
             self.status_dict["REMOTE"] = str(power_status["connections"])
+        self._read_device_status()
+        for key in ("LAST SLV", "RA/DEC", "AZ/ALT", "UTC TM", "LCL TM"):
+            self.status_dict[key] = "--"
         if self.shared_state.solve_state():
             solution = self.shared_state.solution()
 
@@ -286,11 +336,77 @@ class UIStatus(GuideKeyMixin, UIModule):
         tilt = math.degrees(math.asin(max(-1.0, min(1.0, lateral.z))))
         return alt, tilt, hdg
 
+    def _read_device_status(self):
+        mount = recent_status("mount_control_status.json")
+        guide = recent_status("indi_goto_guide_status.json")
+        solve = recent_status("solver_scheduling_status.json")
+        error = guide.get("tracking_guide_error_arcmin")
+        if error is None:
+            error = guide.get("last_error_arcmin")
+        md = self.shared_state.last_image_metadata() or {}
+        exp = md.get("actual_exposure_us") or md.get("exposure_time")
+        gain = md.get("actual_gain") or md.get("gain")
+        seq, end = md.get("capture_sequence"), md.get("exposure_end")
+        epoch = md.get("capture_epoch")
+        fps = "--"
+        if seq is not None and end:
+            if self._last_capture:
+                prev, stamp, prev_epoch = self._last_capture
+                if epoch == prev_epoch and seq > prev and end > stamp:
+                    fps = f"{(seq-prev)/(end-stamp):.1f}"
+            self._last_capture = seq, end, epoch
+        attempts = solve.get("recent_attempts")
+        ms = solve.get("processing_ms")
+
+        def flag(key):
+            return {True: "On", False: "Off"}.get(mount.get(key), "--")
+
+        self.status_dict.update(
+            {
+                "MOUNT": mount.get("state") or "--",
+                "LINK": ("OK" if mount_ready(mount) else "Off") if mount else "--",
+                "GOTO": guide.get("phase") or "--",
+                "TRACK": flag("tracking_enabled"),
+                "GUIDE": flag("guide_correction_enabled"),
+                "ERROR": f"{error:.2f}'" if isinstance(error, (float, int)) else "--",
+                "RATE": mount.get("manual_slew_rate", "--"),
+                "SENSOR": self.shared_state.camera_type(),
+                "EXPOS": f"{exp/1000:.2f}ms"
+                if isinstance(exp, (float, int)) and end
+                else "--",
+                "GAIN": f"{gain:.1f}" if isinstance(gain, (float, int)) else "--",
+                "FPS": fps,
+                "SOLVE": f"{ms:.0f}ms" if ms is not None else "--",
+                "SUCCESS": f"{solve['recent_accepted']/attempts:.0%} ({attempts})"
+                if attempts
+                else "--",
+                "DIM": self.config_object.get_option("sleep_timeout"),
+                "OFF": self.config_object.get_option("screen_off_timeout"),
+            }
+        )
+
+    def key_right(self):
+        self.page = (self.page + 1) % len(self.pages)
+        self._new_page = True
+
+    def key_left(self):
+        if not self.page:
+            return True
+        self.page -= 1
+        self._new_page = True
+        return False
+
     def update(self, force=False):
-        self.update_status_dict()
+        # Keep scrolling responsive without polling sensors at the display rate.
+        if time.monotonic() >= self._refresh_at:
+            self.update_status_dict()
+            self._refresh_at = time.monotonic() + 1
+        title, keys = self.pages[self.page]
+        self.title = title
         self.clear_screen()
-        lines = [self._render_row(k, v) for k, v in self.status_dict.items()]
-        self.text_layout.set_text("\n".join(lines), reset_pointer=False)
+        lines = [self._render_row(k, self.status_dict.get(k, "--")) for k in keys]
+        self.text_layout.set_text("\n".join(lines), reset_pointer=self._new_page)
+        self._new_page = False
         self.text_layout.draw(pos=self._draw_pos)
         return self.screen_update()
 
@@ -346,3 +462,28 @@ class UIStatus(GuideKeyMixin, UIModule):
 
     def key_down(self):
         self.text_layout.next()
+
+
+class UISystemInfo(UIStatus):
+    """Read-only board and storage information."""
+
+    pages = (
+        ("Information", ("VERSION", "COMMIT", "BOARD", "SENSOR", "FREE", "TOTAL")),
+    )
+
+    def update_status_dict(self):
+        source = get_source_version()
+        self.status_dict.update(
+            {
+                "VERSION": source["version"],
+                "COMMIT": (source["git_commit"] or "--")[:8],
+                "BOARD": self.config_object.get_option("board_mode") or "legacy",
+                "SENSOR": self.shared_state.camera_type(),
+            }
+        )
+        try:
+            usage = shutil.disk_usage(utils.data_dir)
+            self.status_dict["FREE"] = f"{usage.free/2**30:.1f} GiB"
+            self.status_dict["TOTAL"] = f"{usage.total/2**30:.1f} GiB"
+        except OSError:
+            self.status_dict.update(FREE="--", TOTAL="--")

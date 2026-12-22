@@ -1027,8 +1027,8 @@ class CameraInterface:
                                 raise RuntimeError("Camera not ready for capture")
                         if self._handle_focus_exposure_command(command):
                             continue
-                        if command == "debug":
-                            test_mode_on = not test_mode_on
+                        if command in ("test_mode_on", "test_mode_off"):
+                            test_mode_on = command == "test_mode_on"
 
                         if command.startswith("set_exp"):
                             transient_exposure = command.startswith(

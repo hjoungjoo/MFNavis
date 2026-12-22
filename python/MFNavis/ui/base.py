@@ -584,6 +584,11 @@ class UIModule:
             title_y = max(0, (tb_height - self.fonts.bold.height) // 2)
             icon_y = (tb_height - self.fonts.icon_bold_large.height) // 2
             title_text = str(self.fps) if self.ui_state.show_fps() else _(self.title)
+            if (
+                getattr(getattr(self, "config_object", None), "tools_test_mode", False)
+                is True
+            ):
+                title_text = "TEST " + title_text
             gps_x, _mount_x, camera_x, status_left = self._titlebar_status_positions()
             title_max_px = status_left - 6 - 4
             if self.fonts.bold.font.getbbox(title_text)[2] > title_max_px:

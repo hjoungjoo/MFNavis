@@ -10,6 +10,7 @@ import time
 from typing import Any, Optional, TYPE_CHECKING
 
 import requests
+from PiFinder.ui.tool_actions import require_idle
 
 from PiFinder import utils
 from PiFinder.ui.base import UIModule
@@ -365,7 +366,8 @@ class UISoftware(UIModule):
         # states ran the update script against a release that may not exist.
         if not self._go_for_update:
             return
-        self.update_software()
+        if require_idle(self):
+            self.update_software()
 
 
 class UIMigrationConfirm(UIModule):
@@ -478,7 +480,7 @@ class UIMigrationConfirm(UIModule):
     def key_right(self):
         if self._options[self._option_index] == _("Cancel"):
             self.remove_from_stack()
-        elif self._options[self._option_index] == _("Confirm"):
+        elif self._options[self._option_index] == _("Confirm") and require_idle(self):
             self.add_to_stack(
                 {
                     "class": UIMigrationProgress,
