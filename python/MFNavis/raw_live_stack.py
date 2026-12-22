@@ -40,6 +40,23 @@ from PiFinder.livecam_config import (
 RESAMPLE_BILINEAR = getattr(getattr(Image, "Resampling", Image), "BILINEAR")
 
 
+def _raw_levels(frame: np.ndarray) -> tuple[float, ...]:
+    """Exact linear percentiles without partitioning a full sensor copy."""
+    if abs(frame.strides[0]) < abs(frame.strides[1]):
+        frame = frame.T  # scan along sensor rows even for a rotated preview
+    counts = np.zeros(65536, dtype=np.int64)
+    # Bound bincount's temporary intp conversion on the Pi.
+    for start in range(0, frame.shape[0], 48):
+        block = np.bincount(frame[start : start + 48].ravel())
+        counts[: len(block)] += block
+    cumulative = counts.cumsum()
+    ranks = (frame.size - 1) * np.array([0, 0.01, 0.50, 0.995, 1])
+    lower = np.floor(ranks)
+    lo = np.searchsorted(cumulative, lower, side="right")
+    hi = np.searchsorted(cumulative, np.ceil(ranks), side="right")
+    return tuple(float(x) for x in lo + (hi - lo) * (ranks - lower))
+
+
 @dataclass
 class RawFrameInfo:
     source: str
@@ -83,6 +100,8 @@ class RawFrameInfo:
         arr = np.asarray(frame)
         if arr.size == 0:
             min_value = max_value = p01 = p50 = p995 = 0.0
+        elif arr.dtype == np.uint16 and arr.size >= 1_000_000:
+            min_value, p01, p50, p995, max_value = _raw_levels(arr)
         else:
             min_value = float(np.min(arr))
             max_value = float(np.max(arr))
@@ -135,6 +154,7 @@ def publish_selected_frame(
     cropped_raw: np.ndarray | None,
     metadata: dict[str, Any] | None = None,
     stage_frames: dict[str, np.ndarray] | None = None,
+    camera_reference: dict[str, Any] | None = None,
 ) -> None:
     """Publish the currently selected RAW frame for LiveCam consumers.
 
@@ -183,7 +203,16 @@ def publish_selected_frame(
         return
 
     selected = _rotate_display(selected, display_rotation)
-    selected = np.ascontiguousarray(selected).copy()
+    frame_ref = None
+    if camera_reference is not None and source in (SOURCE_ORIGINAL, SOURCE_CROPPED):
+        # The sensor slot already belongs to this exact capture. Resolve it
+        # in the consumer instead of pickling another 16 MB into the manager.
+        frame_ref = dict(camera_reference)
+        if source == SOURCE_ORIGINAL:
+            frame_ref.pop("crop", None)
+        frame_ref["rotation"] = (rotation_90 + display_rotation // 90) % 4
+    else:
+        selected = selected.copy(order="C")
     timestamp = float(metadata.get("timestamp") or time.time())
     frame_id = int(metadata.get("frame_id") or time.time_ns())
     info = RawFrameInfo.from_array(
@@ -199,7 +228,12 @@ def publish_selected_frame(
         frame_id=frame_id,
         mono=mono,
     )
-    shared_state.set_raw_live_frame({"frame": selected, "info": asdict(info)})
+    payload: dict[str, Any] = {"info": asdict(info)}
+    if frame_ref is not None:
+        payload["frame_ref"] = frame_ref
+    else:
+        payload["frame"] = selected
+    shared_state.set_raw_live_frame(payload)
 
 
 def publish_solver_preprocessed_frame(
@@ -833,6 +867,10 @@ def _shared_entry(
     if not hasattr(shared_state, "raw_live_frame"):
         return None
     entry = shared_state.raw_live_frame()
+    if isinstance(entry, dict) and "frame_ref" in entry:
+        from PiFinder.raw_frame_transport import materialize_raw
+
+        entry = materialize_raw(entry)
     if not entry or not isinstance(entry, dict) or "frame" not in entry:
         return None
     return entry

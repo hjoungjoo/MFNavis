@@ -8,6 +8,8 @@ import numpy as np
 from PIL import Image
 
 from PiFinder.raw_live_stack import (
+    _raw_levels,
+    _shared_entry,
     DisplayFrameBuilder,
     SOURCE_CROPPED,
     SOURCE_ORIGINAL,
@@ -30,6 +32,66 @@ from PiFinder.livecam_config import (
     settings_from_config,
 )
 from PiFinder.sqm.camera_profiles import CameraProfile
+from PiFinder.raw_frame_transport import RawFramePublisher
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+def test_raw_levels_match_linear_percentiles(turns):
+    raw = np.random.default_rng(5).integers(0, 65536, (1003, 1007), dtype=np.uint16)
+    np.testing.assert_allclose(
+        _raw_levels(np.rot90(raw, turns)), np.percentile(raw, [0, 1, 50, 99.5, 100])
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source", [SOURCE_ORIGINAL, SOURCE_CROPPED])
+@pytest.mark.parametrize(
+    "rotation,display", [(0, 0), (0, 270), (1, 90), (2, 270), (3, 180)]
+)
+def test_livecam_reference_matches_owned_image_and_rejects_stale_slot(
+    source, rotation, display
+):
+    raw = np.arange(10 * 14, dtype=np.uint16).reshape(10, 14)
+    crop = (1, 3, 2, 4)
+    profile = CameraProfile(
+        format="R12",
+        raw_size=(14, 10),
+        analog_gain=1,
+        crop_y=crop[:2],
+        crop_x=crop[2:],
+        rotation_90=rotation,
+    )
+    settings = {
+        "processing_enabled": True,
+        "input_frame_source": source,
+        "display_rotation_degrees": display,
+    }
+    shared = DummySharedState()
+    pub = RawFramePublisher(slots=1)
+    try:
+        ref = dict(pub.publish(raw), crop=crop, rotation=rotation)
+        args = (
+            shared,
+            settings,
+            profile,
+            "imx678",
+            raw,
+            profile.crop_and_rotate(raw),
+            {"frame_id": 9, "timestamp": 1.0},
+        )
+        publish_selected_frame(*args)
+        owned = shared.raw_live_frame()
+        publish_selected_frame(*args, camera_reference=ref)
+        assert "frame" not in shared.raw_live_frame()
+        assert ref["crop"] == crop and ref["rotation"] == rotation
+        read = _shared_entry(shared, settings)
+        np.testing.assert_array_equal(read["frame"], owned["frame"])
+        assert read["info"] == owned["info"]
+        pub.publish(raw + 1)
+        assert _shared_entry(shared, settings) is None
+    finally:
+        pub.close()
 
 
 class DummySharedState:

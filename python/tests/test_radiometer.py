@@ -15,6 +15,27 @@ from PiFinder.sqm.radiometer import (
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("name", ["imx678_color", "imx678"])
+@pytest.mark.parametrize("stride", [1, 3, 4])
+def test_sparse_grid_matches_full_photometry_before_reduction(name, stride):
+    profile = replace(
+        get_camera_profile(name), raw_size=(217, 203), crop_x=(0, 0), crop_y=(0, 0)
+    )
+    raw = np.random.default_rng(4).integers(0, 4096, (203, 217), dtype=np.uint16)
+    full = extract_photometry_image(raw, profile)
+    h, w = full.shape
+    by, bx = int(h * 0.1), int(w * 0.1)
+    points = full[by : h - by : stride, bx : w - bx : stride]
+    result = collect_radiometer_sample(
+        raw, profile, 0.1, sequence=1, captured_at=0, stride=stride
+    )
+    assert result["pixels_per_side"] == h
+    assert result["sampled_pixels"] == points.size
+    assert result["background_per_pixel"] == np.median(points)
+    assert result["background_mad"] == np.median(np.abs(points - np.median(points)))
+
+
+@pytest.mark.unit
 def test_extracts_only_averaged_bayer_green():
     profile = get_camera_profile("imx462")
     raw = np.full((64, 64), 999, dtype=np.uint16)

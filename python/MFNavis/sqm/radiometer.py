@@ -17,7 +17,7 @@ import numpy as np
 from PiFinder.optics import optical_train_for_profile
 
 
-def extract_photometry_image(raw, profile) -> Optional[np.ndarray]:
+def extract_photometry_image(raw, profile, *, selection=...) -> Optional[np.ndarray]:
     """Return linear mono or averaged Bayer-green pixels as ``float32``."""
     if raw is None:
         return None
@@ -28,11 +28,12 @@ def extract_photometry_image(raw, profile) -> Optional[np.ndarray]:
         height, width = arr.shape
         if height < 2 or width < 2:
             return None
+        green1 = arr[0 : height - height % 2 : 2, 1:width:2]
+        green2 = arr[1:height:2, 0 : width - width % 2 : 2]
         return (
-            arr[0 : height - height % 2 : 2, 1:width:2].astype(np.float32)
-            + arr[1:height:2, 0 : width - width % 2 : 2].astype(np.float32)
+            green1[selection].astype(np.float32) + green2[selection].astype(np.float32)
         ) / 2.0
-    return arr.astype(np.float32)
+    return arr[selection].astype(np.float32)
 
 
 def _mosaic_phase_is_rggb(profile) -> bool:
@@ -138,16 +139,22 @@ def collect_radiometer_sample(
         return None
     if raw is not None and hasattr(profile, "ensure_cropped"):
         raw = profile.ensure_cropped(np.asarray(raw))
-    image = extract_photometry_image(raw, profile)
-    if image is None or min(image.shape) < 32:
+    if raw is None or np.ndim(raw) != 2:
         return None
-
-    border_y = int(image.shape[0] * border_fraction)
-    border_x = int(image.shape[1] * border_fraction)
-    y_stop = image.shape[0] - border_y
-    x_stop = image.shape[1] - border_x
-    sampled = image[border_y:y_stop:stride, border_x:x_stop:stride]
-    if sampled.size < 64:
+    # Apply the same grid in photometry coordinates before float conversion.
+    height, width = np.shape(raw)
+    if str(profile.format).upper().startswith("SRGGB"):
+        height, width = height // 2, width // 2
+    if min(height, width) < 32:
+        return None
+    by = int(height * border_fraction)
+    bx = int(width * border_fraction)
+    sampled = extract_photometry_image(
+        raw,
+        profile,
+        selection=np.s_[by : height - by : stride, bx : width - bx : stride],
+    )
+    if sampled is None or sampled.size < 64:
         return None
 
     background = float(np.median(sampled))
@@ -170,7 +177,7 @@ def collect_radiometer_sample(
         "background_quadrants": quadrant_medians,
         "background_gradient": max(quadrant_medians) - min(quadrant_medians),
         "sampled_pixels": int(sampled.size),
-        "pixels_per_side": int(image.shape[0]),
+        "pixels_per_side": int(height),
         "method": "sparse_central_median",
     }
     red, green = _sky_red_green(raw, profile, border_fraction, stride)

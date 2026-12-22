@@ -47,6 +47,10 @@ MIN_HARD_SATURATED_PERIPHERAL_REGIONS = 4
 MIN_LOCAL_LIGHT_SKY_REGIONS = 3
 SATURATION_CEILING_PROBE_S = 30.0
 HIGHLIGHT_RAISE_CONFIRM_FRAMES = 3
+# Fast acquisition is limited to a field-wide transition. Keep long exposures
+# on the ordinary servo so a covered lens cannot immediately force 1 s frames.
+FAST_SCENE_REGIONS = 7
+FAST_RAISE_LIMIT_US = 100_000
 # A lost solve must not permanently prevent the exposure needed to reacquire
 # stars. Hold transient obscuration, then probe slowly using measured RAW
 # headroom. These timers affect exposure controls, not solver preprocessing.
@@ -632,6 +636,7 @@ class AutoStarFrameController:
         self._direction_reversals = 0
         self._last_direction = 0
         self._highlight_low_streak = 0
+        self._dark_transition_frames = 0
         self._reacquisition_since: Optional[float] = None
         self._reacquisition_probe_at: Optional[float] = None
 
@@ -909,7 +914,55 @@ class AutoStarFrameController:
         self._last_gain_change_sequence = sample.frame_sequence
         return self._target(sample, exposure, gain, reason)
 
+    def _fast_acquisition(self, sample: FrameExposureSample) -> bool:
+        return bool(
+            sample.hybrid
+            and sample.hybrid.mode == "hybrid"
+            and self._anchor_sample is None
+            and not (self._latest_quality and self._latest_quality.solve_success)
+            and self._trial_gain is None
+            and sample.motion_degrees <= 0.01
+        )
+
+    def _dark_transition(
+        self,
+        sample: FrameExposureSample,
+        previous: Optional[FrameExposureSample],
+        highlight: float,
+    ) -> bool:
+        if (
+            not self._fast_acquisition(sample)
+            or previous is None
+            or sample.actual_exposure_us >= FAST_RAISE_LIMIT_US
+            or highlight >= 0.35
+        ):
+            self._dark_transition_frames = 0
+            return False
+        # Compare unmasked tiles: a changing mask or a single lamp leaving
+        # the field must never be mistaken for a sudden drop in illumination.
+        dark = dropped = 0
+        limit = 0.25 * (sample.white_level - sample.pedestal_adu)
+        for name, region in sample.regions.items():
+            signal = region.p99_adu - sample.pedestal_adu
+            if region.usable and signal < limit:
+                dark += 1
+                old = previous.regions.get(name)
+                if old and old.p99_adu - previous.pedestal_adu > 2 * max(signal, 1.0):
+                    dropped += 1
+        if dark < FAST_SCENE_REGIONS:
+            self._dark_transition_frames = 0
+        elif self._dark_transition_frames:
+            self._dark_transition_frames += 1
+        elif (
+            dropped >= FAST_SCENE_REGIONS
+            and sample.actual_exposure_us * sample.actual_gain
+            >= 0.9 * previous.actual_exposure_us * previous.actual_gain
+        ):
+            self._dark_transition_frames = 1
+        return self._dark_transition_frames >= 2
+
     def on_frame(self, sample: FrameExposureSample) -> Optional[ExposureGainTarget]:
+        previous = self._frames[-1] if self._frames else None
         self._remember_frame(sample)
         summary = self._metering_summary(sample)
 
@@ -937,19 +990,32 @@ class AutoStarFrameController:
         if hard_saturation:
             self._reset_reacquisition()
             self._highlight_low_streak = 0
+            self._dark_transition_frames = 0
             saturated_p999 = max(
                 (region.p999_adu for region in sample.peripheral()),
                 default=sample.white_level,
             )
             ratio = 0.82 * 0.90 * sample.white_level / max(saturated_p999, 1.0)
             ratio = min(0.75, max(0.10, ratio))
+            fast_down = (
+                previous is not None
+                and self._fast_acquisition(sample)
+                and sum(r.saturated_fraction >= 0.15 for r in sample.regions.values())
+                >= FAST_SCENE_REGIONS
+            )
+            if fast_down:
+                ratio = 0.25
             exposure = self.allocator.clamp_exposure(sample.actual_exposure_us * ratio)
             if exposure <= self.allocator.min_exposure_us * 1.02:
                 self._saturation_at_min_streak += 1
             else:
                 self._saturation_at_min_streak = 0
             gain = sample.actual_gain
-            reason = "peripheral_saturation_exposure_down"
+            reason = (
+                "scene_exposure_down"
+                if fast_down
+                else "peripheral_saturation_exposure_down"
+            )
             if (
                 self._saturation_at_min_streak >= 2
                 and not self.gain_locked
@@ -960,8 +1026,11 @@ class AutoStarFrameController:
                 reason = "peripheral_saturation_gain_down"
             target = self._target(sample, exposure, gain, reason, safety=True)
             if target is not None:
-                self._saturation_light_ceiling = target.exposure_us * target.gain
-                self._saturation_ceiling_at = sample.captured_at
+                # A coarse emergency cut may undershoot. Let the ordinary
+                # bounded servo trim it without waiting for a 30 s probe.
+                if not fast_down or gain != sample.actual_gain:
+                    self._saturation_light_ceiling = target.exposure_us * target.gain
+                    self._saturation_ceiling_at = sample.captured_at
                 if self.pending is None:
                     return target
                 pending_light = (
@@ -996,6 +1065,17 @@ class AutoStarFrameController:
         highlight_fraction = highlight_signal / usable_range
         p99_fraction = max(0.0, p99 - sample.pedestal_adu) / usable_range
         background_fraction = max(0.0, p50 - sample.pedestal_adu) / usable_range
+
+        if self._dark_transition(sample, previous, highlight_fraction):
+            self._highlight_low_streak = 0
+            self._saturation_light_ceiling = None
+            ratio = min(4.0, USABLE_HIGHLIGHT_TARGET_FRACTION / highlight_fraction)
+            return self._target(
+                sample,
+                min(FAST_RAISE_LIMIT_US, sample.actual_exposure_us * ratio),
+                sample.actual_gain,
+                "scene_exposure_up",
+            )
 
         # A broad bright cloud has no need to reach the highlight limit: its
         # median itself consumes dynamic range. Keep this independent of the

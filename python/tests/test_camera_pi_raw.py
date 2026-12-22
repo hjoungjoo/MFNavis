@@ -16,11 +16,39 @@ import pytest
 from PiFinder.camera_pi import (
     CONTINUOUS_BUFFER_COUNT,
     CameraPI,
+    _stretch_table,
     estimate_sensor_drops,
     raw_downshift,
 )
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("bits,bias,gain", [(12, 0, 1), (12, 238, 2.5), (10, 64, 1)])
+def test_preview_table_preserves_every_input_level(bits, bias, gain):
+    old = np.arange(65536, dtype=np.float32)
+    old -= bias
+    old *= gain
+    old *= 255
+    old /= 2**bits - bias - 1
+    np.testing.assert_array_equal(
+        _stretch_table(bits, bias, gain), np.clip(old, 0, 255).astype(np.uint8)
+    )
+
+
+@pytest.mark.parametrize("shift", [0, 4])
+def test_raw_copy_excludes_padding_and_survives_request_release(shift):
+    camera = _camera_without_hardware()
+    camera._raw_shift = shift
+    camera._raw_size = (4, 3)
+    pixels = np.arange(18, dtype=np.uint16).reshape(3, 6)
+    dma = pixels << shift
+    result = camera._raw_array(
+        SimpleNamespace(make_array=lambda name: dma.view(np.uint8))
+    )
+    assert not np.shares_memory(result, dma)
+    dma.fill(0)
+    np.testing.assert_array_equal(result, pixels[:, :4])
 
 
 def test_pisp_msb_aligned_16bit_is_shifted_down_to_profile_depth():

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -153,6 +155,95 @@ def _wide_sample(raw, mode="hybrid"):
     )
     assert sample is not None
     return sample
+
+
+def _scene(i, exposure, value, mode="hybrid"):
+    raw = np.full((480, 480), value, dtype=np.uint16)
+    if value == 1600:
+        raw[::40, ::40] = 3400  # settled highlights over a mid-tone background
+    sample = _wide_sample(raw, mode)
+    return replace(
+        sample,
+        frame_id=i,
+        frame_sequence=i,
+        actual_exposure_us=exposure,
+        captured_at=i / 3,
+    )
+
+
+def test_cover_and_reopen_fast_acquisition_waits_for_sensor_and_bounds_steps():
+    controller = AutoStarFrameController(ExposureGainAllocator(), gain_locked=True)
+    controller.on_frame(_scene(1, 1750, 1600))
+    assert controller.on_frame(_scene(2, 1750, 110)) is None
+    up = controller.on_frame(_scene(3, 1750, 110))
+    assert up.reason == "scene_exposure_up"
+    assert up.exposure_us == 7000
+    controller.mark_submitted(up, 3)
+    assert controller.on_frame(_scene(4, 1750, 110)) is None
+    up = controller.on_frame(_scene(5, 7000, 120))
+    assert up.exposure_us == 28000
+    controller.mark_submitted(up, 5)
+    up = controller.on_frame(_scene(6, 28000, 150))
+    assert up.exposure_us == 100000
+    controller.mark_submitted(up, 6)
+    assert controller.on_frame(_scene(7, 100000, 180)) is None
+
+    for i, exp in enumerate([100000, 25000, 6250], 8):
+        down = controller.on_frame(_scene(i, exp, 4095))
+        assert down.reason == "scene_exposure_down" and down.safety
+        assert down.exposure_us == round(exp / 4)
+        assert down.gain == 30
+        controller.mark_submitted(down, i)
+    assert controller.on_frame(_scene(11, down.exposure_us, 1500)) is None
+    assert controller.status()["saturation_ceiling_light"] is None
+    assert controller.status()["pending"] is False
+
+
+def test_reopen_before_dark_request_applies_supersedes_it_once():
+    controller = AutoStarFrameController(ExposureGainAllocator())
+    controller.on_frame(_scene(1, 8000, 1600))
+    controller.on_frame(_scene(2, 8000, 110))
+    up = controller.on_frame(_scene(3, 8000, 110))
+    controller.mark_submitted(up, 3)
+    down = controller.on_frame(_scene(4, 8000, 4095))
+    assert down.safety and down.exposure_us == 2000
+    controller.mark_submitted(down, 4)
+    assert controller.on_frame(_scene(5, 8000, 4095)) is None
+
+
+@pytest.mark.parametrize("mode", ["compare", "legacy"])
+def test_fast_scene_control_is_limited_to_imx678_hybrid(mode):
+    controller = AutoStarFrameController(ExposureGainAllocator())
+    controller.on_frame(_scene(1, 5000, 1600, mode))
+    controller.on_frame(_scene(2, 5000, 110, mode))
+    assert controller.on_frame(_scene(3, 5000, 110, mode)) is None
+    assert controller.on_frame(_scene(4, 5000, 4095, mode)).exposure_us == 3690
+
+
+def test_solved_field_and_one_dark_frame_keep_normal_servo():
+    controller = AutoStarFrameController(ExposureGainAllocator())
+    controller.on_frame(_scene(1, 5000, 1600))
+    assert controller.on_frame(_scene(2, 5000, 110)) is None
+    assert controller.on_frame(_scene(3, 5000, 1600)) is None
+    controller.update_quality(_quality(3, matches=14, candidates=20, success=True))
+    assert controller.on_frame(_scene(4, 5000, 110)) is None
+    assert controller.on_frame(_scene(5, 5000, 110)) is None
+    assert controller.on_frame(_scene(6, 5000, 4095)).exposure_us == 3690
+
+
+def test_moving_light_band_and_static_dark_sky_do_not_trigger_fast_control():
+    controller = AutoStarFrameController(ExposureGainAllocator())
+    raw = np.full((480, 480), 150, dtype=np.uint16)
+    raw[:160] = 4095
+    controller.on_frame(replace(_wide_sample(raw), actual_exposure_us=5000))
+    for i in range(2, 4):
+        target = controller.on_frame(_scene(i, 5000, 150))
+        assert target is None or target.reason == "acquisition_highlight_exposure_up"
+    assert controller.on_frame(_scene(4, 5000, 150)) is None
+    raw[:320] = 4095
+    raw[320:] = 2600  # three bright tiles still require ordinary protection
+    target = controller.on_frame(replace(_wide_sample(raw), actual_exposure_us=5000))
+    assert target.reason == "peripheral_saturation_exposure_down"
 
 
 @pytest.mark.parametrize("tile", range(36))
