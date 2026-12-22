@@ -222,6 +222,7 @@
         <select class="browser-default" id="colorMode">
           <option value="theme">{{ _('Theme') }}</option>
           <option value="color">{{ _('Color') }}</option>
+          <option value="soft_ir_cut">Soft_IR_cut</option>
         </select>
         <label class="active" for="colorMode">{{ _('Color Mode') }}</label>
       </div>
@@ -611,7 +612,7 @@ function renderStatus(data, syncControls = false) {
     // A camera frame id can be shared by original/cropped/star-only products.
     // Include the producer/source so changing Input Frame fetches the cached
     // product immediately even when it belongs to the same exposure.
-    const frameKey = `${frame.producer || frame.source || settings.input_frame_source}:${frameId}`;
+    const frameKey = `${frame.producer || frame.source || settings.input_frame_source}:${frameId}:${settings.color_mode}`;
     if (frameKey !== lastFrameKey || !image.src) {
       lastFrameKey = frameKey;
       image.src = imageUrl();

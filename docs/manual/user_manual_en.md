@@ -1065,6 +1065,8 @@ To collect solving diagnostics, open **Plate-solving diagnostic capture** at `/s
 3. Under **Camera Exposure / Gain**, choose exposure mode/value and gain, then click **Apply Camera**. Auto uses the same star-based exposure control as the LCD. Check actual values and status. Manual exposure is in µs and 400000µs equals 0.4 seconds.
 4. Use Preview zoom, fit, and star overlays. Download the image in the selected format, or use TIFF download for supported RAW data.
 
+Select **Soft_IR_cut** under **Color Mode** and click **Apply** to reduce red and magenta casts in the color preview. This works with both the latest frame and Live Stack. Monochrome images, downloads and LCD settings remain unchanged.
+
 **Preprocess for solving** separately affects the solver's input. Distinguish it from preview brightness, color, and stacking changes. Exposure/gain controls are unavailable when no camera process is attached.
 
 ### Scope of this manual

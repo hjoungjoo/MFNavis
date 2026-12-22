@@ -5,6 +5,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
+from PiFinder.preview_color import soft_ir_cut
 from PiFinder.raw_frame_transport import read_frame
 
 FULL = (0.0, 0.0, 1.0, 1.0)
@@ -14,17 +15,6 @@ FULL = (0.0, 0.0, 1.0, 1.0)
 # Fixed gains avoid chasing stars and moving scenes.
 _IMX678_RED_GAIN = 1.63
 _IMX678_BLUE_GAIN = 1.70
-
-
-def soft_ir_cut(red, green, blue):
-    """Reduce red/magenta cast in the final display planes, in place.
-
-    RGB alone cannot separate visible light and IR. Only reduce red above
-    green and the blue component shared by that excess, preserving neutrals.
-    """
-    excess = np.maximum(red - green, 0)
-    blue -= 0.30 * np.minimum(excess, np.maximum(blue - green, 0))
-    red -= 0.45 * excess
 
 
 def color_enabled(ui):

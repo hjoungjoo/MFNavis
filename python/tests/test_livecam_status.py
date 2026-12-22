@@ -18,6 +18,28 @@ from test_raw_live_stack import DummySharedState
 pytestmark = pytest.mark.unit
 
 
+def test_livecam_soft_ir_cut_option_round_trips_through_control(monkeypatch, tmp_path):
+    from test_raw_live_stack import WritableConfig
+
+    template = (Path(__file__).parents[1] / "views" / "livecam.html").read_text()
+    selector = template.split('id="colorMode">', 1)[1].split("</select>", 1)[0]
+    assert '<option value="soft_ir_cut">Soft_IR_cut</option>' in selector
+    cfg = WritableConfig({"livecam_color_mode": "color", "soft_ir_cut": False})
+    monkeypatch.setattr(api_extensions.config, "Config", lambda: cfg)
+    monkeypatch.setattr(api_extensions.utils, "data_dir", tmp_path)
+    server = SimpleNamespace(shared_state=DummySharedState())
+    app = Flask(__name__)
+    api_extensions.register_api_routes(app, server, require_auth=False)
+    client = app.test_client()
+    url = "/api/camera/raw-stack/control"
+    assert client.get(url).get_json()["settings"]["color_mode"] == "color"
+    updated = client.post(url, json={"color_mode": "soft_ir_cut"})
+    assert updated.get_json()["settings"]["color_mode"] == "soft_ir_cut"
+    (tmp_path / "config.json").touch()  # Simulate the config write for the cache.
+    assert client.get(url).get_json()["settings"]["color_mode"] == "soft_ir_cut"
+    assert cfg.options["soft_ir_cut"] is False
+
+
 @pytest.mark.parametrize("source", ["original_raw", "cropped_raw", "star_only"])
 @pytest.mark.parametrize("preview_enabled", [False, True])
 def test_status_reports_preprocessing_and_solve_for_every_input(

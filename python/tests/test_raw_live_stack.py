@@ -728,6 +728,60 @@ def test_theme_color_mode_tints_luminance_image():
     assert r > g > b
 
 
+@pytest.mark.parametrize("turns", range(4))
+@pytest.mark.parametrize("output", ["latest_selected_raw", "stack"])
+def test_soft_ir_cut_rotated_preview_leaves_raw_and_download_unchanged(turns, output):
+    shared = DummySharedState()
+    settings = normalize_settings(
+        {
+            "processing_enabled": True,
+            "display_rotation_degrees": 90 * turns,
+            "output_source": output,
+            "color_mode": "soft_ir_cut",
+            "display_size": 16,
+            "web_image_format": "png",
+        }
+    )
+    # RGGB, mapped to (200, 100, 180) by Raw Display.
+    raw = np.tile(np.array([[3220, 1610], [1610, 2900]], np.uint16), (40, 40))
+    publish_selected_frame(shared, settings, _bayer_profile(), "imx678_color", raw, raw)
+    processor = RawLiveStackProcessor()
+    payload, _ = processor.render_image(shared, settings)
+    with Image.open(io.BytesIO(payload)) as image:
+        assert image.size == (16, 16)
+        assert image.getpixel((8, 8)) == (155, 100, 156)
+    np.testing.assert_array_equal(
+        shared.raw_live_frame()["frame"], np.rot90(raw, turns)
+    )
+    assert download_color_mode(shared, settings) == "color"
+    download, _ = processor.render_image(
+        shared,
+        settings,
+        color_mode=download_color_mode(shared, settings),
+        accept_new_frame=False,
+        native_resolution=True,
+    )
+    original, _ = processor.render_image(
+        shared,
+        {**settings, "color_mode": "color"},
+        accept_new_frame=False,
+        native_resolution=True,
+    )
+    assert download == original
+
+
+def test_soft_ir_cut_preserves_mono_neutrals_and_green_and_limits_red():
+    builder = DisplayFrameBuilder(color_mode="soft_ir_cut")
+    mono = np.arange(256, dtype=np.uint8).reshape(16, 16)
+    np.testing.assert_array_equal(builder.build(mono), mono)
+    row = [[120, 120, 120], [0, 200, 50], [200, 100, 20], [20, 100, 240]]
+    rgb = np.tile(np.array(row, np.uint8), (129, 1, 1))
+    expected = rgb.copy()
+    expected[:, 2, 0] = 155
+    np.testing.assert_array_equal(builder.build(rgb), expected)
+    np.testing.assert_array_equal(rgb[0], row)
+
+
 def test_download_honors_selected_format():
     """web_image_format is download-only (live preview is always JPEG),
     so the chosen format must come back verbatim -- including webp."""

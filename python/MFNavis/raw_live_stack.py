@@ -20,11 +20,13 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from PiFinder.observation import observation_snapshot
+from PiFinder.preview_color import soft_ir_cut
 from PiFinder.solver_capture import json_value
 from PiFinder.livecam_config import (
     solver_preprocess_status,
     COLOR_MODE_COLOR,
     COLOR_MODE_MONO,
+    COLOR_MODE_SOFT_IR_CUT,
     COLOR_MODE_THEME,
     OUTPUT_LATEST,
     PREVIEW_MODE_RAW,
@@ -348,6 +350,17 @@ class DisplayFrameBuilder:
             image = Image.fromarray(scaled, mode="L")
         if self.display_size > 0 and not self.native_resolution:
             image.thumbnail((self.display_size, self.display_size), RESAMPLE_BILINEAR)
+        if self.color_mode == COLOR_MODE_SOFT_IR_CUT and image.mode == "RGB":
+            # Both scaling paths allocate a private uint8 preview. Only copy
+            # back from Pillow when it actually resized the image.
+            pixels = scaled if image.size == scaled.shape[1::-1] else np.array(image)
+            # Bound temporary float storage even at full preview size.
+            for start in range(0, len(pixels), 64):
+                rows = pixels[start : start + 64]
+                rgb = rows.astype(np.float32)
+                soft_ir_cut(*np.moveaxis(rgb, -1, 0))
+                rows[:] = rgb
+            image = Image.fromarray(pixels)
         return image
 
 
@@ -447,6 +460,19 @@ class RawLiveStackProcessor:
             normalized, frame, info, accept_new_frame
         )
 
+        raw_format = info.get("raw_format")
+        if normalized["color_mode"] == COLOR_MODE_SOFT_IR_CUT:
+            # LiveCam receives the rotated mosaic with the sensor's original
+            # label. Follow the Bayer cell so the filter targets actual red.
+            pattern = _bayer_pattern(raw_format)
+            if pattern and raw_format:
+                turns = (
+                    int(info.get("rotation_90") or 0)
+                    + int(info.get("display_rotation_degrees") or 0) // 90
+                )
+                cell = np.array(list(pattern)).reshape(2, 2)
+                rotated = "".join(np.rot90(cell, turns).ravel())
+                raw_format = raw_format.upper().replace(pattern, rotated)
         builder = DisplayFrameBuilder(
             low_percentile=normalized["low_percentile"],
             high_percentile=normalized["high_percentile"],
@@ -454,7 +480,7 @@ class RawLiveStackProcessor:
             preview_mode=normalized["preview_mode"],
             color_mode=normalized["color_mode"],
             web_theme=web_theme,
-            raw_format=info.get("raw_format"),
+            raw_format=raw_format,
             mono=bool(info.get("mono")),
             native_resolution=native_resolution,
         )
