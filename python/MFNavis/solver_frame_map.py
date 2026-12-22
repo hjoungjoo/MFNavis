@@ -23,9 +23,11 @@ Rotation conventions are pinned by tests against PIL's ``Image.rotate``
 """
 
 import math
-from typing import Tuple
+from typing import Mapping, Optional, Tuple
 
 import numpy as np
+
+from PiFinder.mf_wide_distortion import distort_global_centroids
 
 # The production solve calls tetra3 with (512, 512) and fov_estimate 12.0
 # (solver.py). That makes the plate scale 12 deg across the cropped
@@ -79,6 +81,20 @@ def rotate_centroids(
     new_x = cx + dx * cos_a + dy * sin_a
     new_y = cy - dx * sin_a + dy * cos_a
     return np.column_stack((new_y, new_x)), (h, w)
+
+
+def matched_centroids_to_raw(
+    centroids: np.ndarray,
+    frame_hw: Tuple[int, int],
+    rotation_deg: float,
+    coefficients: Optional[Mapping[str, float]],
+) -> np.ndarray:
+    """Undo the full-frame solve transform for RAW photometry and overlays."""
+    _, canvas = rotate_centroids(np.empty((0, 2)), frame_hw, rotation_deg)
+    native, _ = rotate_centroids(centroids, canvas, -rotation_deg)
+    if coefficients:
+        native = distort_global_centroids(native, frame_hw, coefficients)
+    return native
 
 
 def map_target_pixel_to_frame(

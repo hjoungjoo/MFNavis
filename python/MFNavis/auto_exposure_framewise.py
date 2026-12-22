@@ -38,6 +38,7 @@ USABLE_BACKGROUND_TARGET_FRACTION = 0.52
 USABLE_BACKGROUND_HIGH_FRACTION = 0.60
 PERIPHERAL_SATURATED_AREA_FRACTION = 0.005
 PERIPHERAL_BROAD_HIGHLIGHT_FRACTION = 0.85
+PERIPHERAL_PEAK_FRACTION = 0.94
 MIN_USABLE_PERIPHERAL_REGIONS = 4
 MIN_HARD_SATURATED_PERIPHERAL_REGIONS = 4
 # Three clean peripheral tiles still provide a sky sample when nearby lamps
@@ -71,6 +72,17 @@ class RegionExposureStats:
 
 
 @dataclass(frozen=True)
+class HybridMetering:
+    """Compact comparison data. Never retain the RAW or sparse image."""
+
+    mode: str
+    summary: Mapping[str, Optional[float]]
+    rejected_tiles: int
+    area_fraction: float
+    center_used: bool
+
+
+@dataclass(frozen=True)
 class FrameExposureSample:
     frame_id: int
     frame_sequence: int
@@ -82,6 +94,7 @@ class FrameExposureSample:
     regions: Mapping[str, RegionExposureStats]
     center_contaminated: bool = False
     motion_degrees: float = 0.0
+    hybrid: Optional[HybridMetering] = None
 
     def peripheral(self) -> tuple[RegionExposureStats, ...]:
         return tuple(
@@ -194,17 +207,23 @@ class ExposureGainAllocator:
         return self.clamp_exposure(target_exposure, motion_limit_us), target_gain
 
 
-def _region_stats(values: np.ndarray, white_level: float) -> RegionExposureStats:
+def _region_stats(
+    values: np.ndarray,
+    white_level: float,
+    *,
+    quadrants: Optional[tuple[np.ndarray, ...]] = None,
+) -> RegionExposureStats:
     values = np.asarray(values, dtype=np.float32)
     p50, p90, p99, p999 = np.percentile(values, (50.0, 90.0, 99.0, 99.9))
     mad = float(np.median(np.abs(values - p50)))
-    mid_y, mid_x = values.shape[0] // 2, values.shape[1] // 2
-    quadrants = (
-        values[:mid_y, :mid_x],
-        values[:mid_y, mid_x:],
-        values[mid_y:, :mid_x],
-        values[mid_y:, mid_x:],
-    )
+    if quadrants is None:
+        mid_y, mid_x = values.shape[0] // 2, values.shape[1] // 2
+        quadrants = (
+            values[:mid_y, :mid_x],
+            values[:mid_y, mid_x:],
+            values[mid_y:, :mid_x],
+            values[mid_y:, mid_x:],
+        )
     medians = [float(np.median(part)) for part in quadrants if part.size]
     return RegionExposureStats(
         background_p50_adu=float(p50),
@@ -215,6 +234,68 @@ def _region_stats(values: np.ndarray, white_level: float) -> RegionExposureStats
         saturated_fraction=float(np.mean(values >= white_level - 1.0)),
         background_gradient_adu=max(medians) - min(medians),
         usable=values.size >= 64,
+    )
+
+
+def _tile_contaminated(tile: np.ndarray, white: float) -> bool:
+    peak = PERIPHERAL_PEAK_FRACTION * white
+    if tile.max() < peak:
+        return False
+    # Resolve the common cases with counts. A linearly interpolated P99.9
+    # cannot reach the threshold if even its upper neighbour is below it.
+    if (
+        np.count_nonzero(tile >= white - 1)
+        >= tile.size * PERIPHERAL_SATURATED_AREA_FRACTION
+    ):
+        return True
+    if np.count_nonzero(tile >= peak) <= (tile.size - 1) // 1000:
+        return False
+    p99, p999 = np.percentile(tile, (99.0, 99.9))
+    return bool(p999 >= peak and p99 >= PERIPHERAL_BROAD_HIGHLIGHT_FRACTION * white)
+
+
+def _hybrid_metering(
+    sparse: np.ndarray,
+    white: float,
+    original: Mapping[str, RegionExposureStats],
+    mode: str,
+) -> HybridMetering:
+    """Mask 6x6 light sources but preserve the calibrated 3x3 statistic."""
+    y = np.linspace(0, sparse.shape[0], 7, dtype=int)
+    x = np.linspace(0, sparse.shape[1], 7, dtype=int)
+    clean = {}
+    rejected = area = 0
+    for index, name in enumerate(REGION_NAMES):
+        row, col = divmod(index, 3)
+        good = []
+        for i in (2 * row, 2 * row + 1):
+            for j in (2 * col, 2 * col + 1):
+                tile = sparse[y[i] : y[i + 1], x[j] : x[j + 1]]
+                if _tile_contaminated(tile, white):
+                    rejected += 1
+                else:
+                    good.append(tile)
+        if len(good) < 3:
+            continue
+        # Reuse clean parents. Pool surviving samples, never percentiles.
+        stats = (
+            original[name]
+            if len(good) == 4
+            else _region_stats(
+                np.concatenate([part.ravel() for part in good]),
+                white,
+                quadrants=tuple(good),
+            )
+        )
+        if stats.usable:
+            clean[name] = stats
+            area += sum(part.size for part in good)
+    return HybridMetering(
+        mode=mode,
+        summary=_summarize_regions(tuple(clean.values()), len(REGION_NAMES)),
+        rejected_tiles=rejected,
+        area_fraction=area / sparse.size,
+        center_used="C" in clean,
     )
 
 
@@ -230,6 +311,7 @@ def collect_spatial_frame_sample(
     captured_at: Optional[float] = None,
     motion_degrees: float = 0.0,
     stride: int = 4,
+    metering: str = "legacy",
 ) -> Optional[FrameExposureSample]:
     """Reduce one linear RAW frame to a sparse 3x3 spatial sample.
 
@@ -282,22 +364,20 @@ def collect_spatial_frame_sample(
     hot_threshold = max(
         pedestal_adu + 0.60 * (white_level - pedestal_adu), 0.85 * white_level
     )
-    hot = sparse >= hot_threshold
-    labels, count = ndimage.label(hot)
-    center_contaminated = False
-    if count:
-        center = np.zeros_like(hot, dtype=bool)
-        center[y_edges[1] : y_edges[2], x_edges[1] : x_edges[2]] = True
-        minimum_blob = max(16, int(hot.size * 0.001))
-        for label_id in np.unique(labels[center]):
-            if label_id and np.count_nonzero(labels == label_id) >= minimum_blob:
-                center_contaminated = True
-                break
     center_stats = regions["C"]
-    center_contaminated = center_contaminated or (
+    center_contaminated = (
         center_stats.p999_adu >= 0.92 * white_level
         or center_stats.saturated_fraction >= 0.001
     )
+    center = np.s_[y_edges[1] : y_edges[2], x_edges[1] : x_edges[2]]
+    if not center_contaminated and sparse[center].max() >= hot_threshold:
+        # A component may extend outside the centre. Count it once, avoiding
+        # a full-image scan per hot pixel on noisy, high-gain frames.
+        labels, _ = ndimage.label(sparse >= hot_threshold)
+        sizes = np.bincount(labels.ravel())
+        sizes[0] = 0
+        minimum_blob = max(16, int(sparse.size * 0.001))
+        center_contaminated = bool(np.any(sizes[labels[center]] >= minimum_blob))
 
     return FrameExposureSample(
         frame_id=int(frame_id),
@@ -310,6 +390,11 @@ def collect_spatial_frame_sample(
         regions=regions,
         center_contaminated=center_contaminated,
         motion_degrees=float(motion_degrees),
+        hybrid=(
+            _hybrid_metering(sparse, white_level, regions, metering)
+            if metering in ("hybrid", "compare") and min(sparse.shape) >= 48
+            else None
+        ),
     )
 
 
@@ -472,6 +557,26 @@ def _robust_median(values: list[float]) -> Optional[float]:
     return float(np.median(values)) if values else None
 
 
+def _summarize_regions(
+    regions: tuple[RegionExposureStats, ...], total: int
+) -> dict[str, Optional[float]]:
+    # One bright star or warm-pixel cluster can own a region's maximum.
+    # The upper quartile across spatial regions still follows widespread
+    # stellar headroom, while a local streetlight/horizon band is removed
+    # above. This is the statistic calibrated by the on-sky sweep.
+    p99_values = [r.p99_adu for r in regions]
+    p999_values = [r.p999_adu for r in regions]
+    return {
+        "p50": _robust_median([r.background_p50_adu for r in regions]),
+        "p99": (float(np.percentile(p99_values, 75)) if p99_values else None),
+        "p999": (float(np.percentile(p999_values, 75)) if p999_values else None),
+        "sat": max((r.saturated_fraction for r in regions), default=None),
+        "contrast": _robust_median([r.point_contrast for r in regions]),
+        "usable_regions": float(len(regions)),
+        "contaminated_regions": float(total - len(regions)),
+    }
+
+
 class AutoStarFrameController:
     """Delay-aware supervisory controller for Auto(Star) v2."""
 
@@ -609,7 +714,7 @@ class AutoStarFrameController:
         return bool(
             region.saturated_fraction >= PERIPHERAL_SATURATED_AREA_FRACTION
             or (
-                region.p999_adu >= 0.94 * sample.white_level
+                region.p999_adu >= PERIPHERAL_PEAK_FRACTION * sample.white_level
                 and region.p99_adu
                 >= PERIPHERAL_BROAD_HIGHLIGHT_FRACTION * sample.white_level
             )
@@ -628,21 +733,34 @@ class AutoStarFrameController:
         if not regions:
             regions = all_regions
 
-        # One bright star or warm-pixel cluster can own a region's maximum.
-        # The upper quartile across spatial regions still follows widespread
-        # stellar headroom, while a local streetlight/horizon band is removed
-        # above. This is the statistic calibrated by the on-sky sweep.
-        p99_values = [r.p99_adu for r in regions]
-        p999_values = [r.p999_adu for r in regions]
-        return {
-            "p50": _robust_median([r.background_p50_adu for r in regions]),
-            "p99": (float(np.percentile(p99_values, 75)) if p99_values else None),
-            "p999": (float(np.percentile(p999_values, 75)) if p999_values else None),
-            "sat": max((r.saturated_fraction for r in regions), default=None),
-            "contrast": _robust_median([r.point_contrast for r in regions]),
-            "usable_regions": float(len(regions)),
-            "contaminated_regions": float(len(all_regions) - len(regions)),
-        }
+        return _summarize_regions(regions, len(all_regions))
+
+    @classmethod
+    def _use_hybrid(
+        cls, sample: FrameExposureSample, sky: Mapping[str, Optional[float]]
+    ) -> bool:
+        hybrid = sample.hybrid
+        if hybrid is None or hybrid.mode != "hybrid":
+            return False
+        # Retain the original diffuse-sky guard even when masking a bright
+        # horizon would put the remaining background below its threshold.
+        limit = sample.pedestal_adu + USABLE_BACKGROUND_HIGH_FRACTION * (
+            sample.white_level - sample.pedestal_adu
+        )
+        return (
+            (hybrid.summary["usable_regions"] or 0) >= MIN_USABLE_PERIPHERAL_REGIONS
+            and (sky["p50"] or 0) <= limit
+            and not cls._hard_peripheral_saturation(sample)
+        )
+
+    @classmethod
+    def _metering_summary(
+        cls, sample: FrameExposureSample
+    ) -> Mapping[str, Optional[float]]:
+        sky = cls._peripheral_summary(sample)
+        if sample.hybrid and cls._use_hybrid(sample, sky):
+            return sample.hybrid.summary
+        return sky
 
     @staticmethod
     def _hard_peripheral_saturation(sample: FrameExposureSample) -> bool:
@@ -661,6 +779,11 @@ class AutoStarFrameController:
             if AutoStarFrameController._region_is_broadly_saturated(sample, region)
         )
         usable_regions = len(regions) - saturated_regions
+        if (
+            saturated_regions < MIN_HARD_SATURATED_PERIPHERAL_REGIONS
+            and usable_regions >= MIN_USABLE_PERIPHERAL_REGIONS
+        ):
+            return False
         if usable_regions >= MIN_LOCAL_LIGHT_SKY_REGIONS:
             sky = AutoStarFrameController._peripheral_summary(sample)
             usable_range = max(1.0, sample.white_level - sample.pedestal_adu)
@@ -701,7 +824,7 @@ class AutoStarFrameController:
         current_light = sample.actual_exposure_us * sample.actual_gain
         held_by_background = False
         if not safety and requested_light > current_light:
-            summary = self._peripheral_summary(sample)
+            summary = self._metering_summary(sample)
             p50 = summary["p50"]
             if p50 is not None:
                 background_fraction = max(0.0, p50 - sample.pedestal_adu) / max(
@@ -788,7 +911,7 @@ class AutoStarFrameController:
 
     def on_frame(self, sample: FrameExposureSample) -> Optional[ExposureGainTarget]:
         self._remember_frame(sample)
-        summary = self._peripheral_summary(sample)
+        summary = self._metering_summary(sample)
 
         if self.pending is not None:
             if self._matches(
@@ -927,7 +1050,7 @@ class AutoStarFrameController:
             self._reason = "awaiting_peripheral_solve_anchor"
             return None
 
-        anchor_summary = self._peripheral_summary(self._anchor_sample)
+        anchor_summary = self._metering_summary(self._anchor_sample)
         if (
             highlight_fraction > USABLE_HIGHLIGHT_HIGH_FRACTION
             and p99_fraction >= USABLE_HIGHLIGHT_DOWN_P99_FRACTION
@@ -1006,7 +1129,7 @@ class AutoStarFrameController:
             self._reason = "stale_quality_frame"
             return
 
-        summary = self._peripheral_summary(sample)
+        summary = self._metering_summary(sample)
         usable_range = max(1.0, sample.white_level - sample.pedestal_adu)
         highlight_fraction = (
             max(0.0, float(summary["p999"] or 0.0) - sample.pedestal_adu) / usable_range
@@ -1134,6 +1257,7 @@ class AutoStarFrameController:
     def status(self) -> dict[str, object]:
         latest = self._frames[-1] if self._frames else None
         summary = self._peripheral_summary(latest) if latest else {}
+        hybrid = latest.hybrid if latest else None
         return {
             "version": 2,
             "reason": self._reason,
@@ -1188,6 +1312,14 @@ class AutoStarFrameController:
                 else None
             ),
             "center_contaminated": latest.center_contaminated if latest else None,
+            "metering_mode": hybrid.mode if hybrid else "legacy",
+            "hybrid_active": bool(latest and self._use_hybrid(latest, summary)),
+            "hybrid_p50_adu": hybrid.summary["p50"] if hybrid else None,
+            "hybrid_p99_adu": hybrid.summary["p99"] if hybrid else None,
+            "hybrid_p999_adu": hybrid.summary["p999"] if hybrid else None,
+            "hybrid_rejected_tiles": hybrid.rejected_tiles if hybrid else None,
+            "hybrid_area_fraction": hybrid.area_fraction if hybrid else None,
+            "hybrid_center_used": hybrid.center_used if hybrid else None,
             "peripheral_p50_adu": summary.get("p50"),
             "peripheral_p99_adu": summary.get("p99"),
             "peripheral_p999_adu": summary.get("p999"),

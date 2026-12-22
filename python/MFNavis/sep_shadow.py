@@ -54,7 +54,6 @@ from PiFinder.mf_wide_distortion import (
     projected_fov,
     wide_match_radius,
     active_coefficients,
-    distort_global_centroids,
     undistort_global_centroids,
 )
 from PiFinder.sep_detect import SepDetection
@@ -846,16 +845,12 @@ class SepShadowRunner:
             matched = np.asarray(solution["matched_centroids"], dtype=np.float64)
             if matched.ndim != 2 or len(matched) == 0:
                 return
-            _, canvas = sfm.rotate_centroids(
-                np.empty((0, 2)), tuple(overlay["frame_hw"]), self.rotation_deg
+            unrot = sfm.matched_centroids_to_raw(
+                matched,
+                tuple(overlay["frame_hw"]),
+                self.rotation_deg,
+                self.distortion_coefficients,
             )
-            unrot, _ = sfm.rotate_centroids(
-                matched, canvas, (360.0 - self.rotation_deg) % 360.0
-            )
-            if self.distortion_coefficients is not None:
-                unrot = distort_global_centroids(
-                    unrot, tuple(overlay["frame_hw"]), self.distortion_coefficients
-                )
             overlay["matched"] = unrot.tolist()
         except Exception:
             logger.exception("SEP matched-overlay attach failed")

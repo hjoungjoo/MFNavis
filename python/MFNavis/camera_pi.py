@@ -25,6 +25,7 @@ from PiFinder.sqm import apply_variant, detect_camera_type, get_camera_profile
 from PiFinder.sqm.radiometer import collect_radiometer_sample
 from typing import Any, Optional, Tuple
 import logging
+import os
 import re
 import time
 from PiFinder.multiproclogging import MultiprocLogging
@@ -128,6 +129,11 @@ class CameraPI(CameraInterface):
             # Do not inherit the previous camera's configured variant.
             variant = imx678_variant(self.camera.sensor_modes)
         self.camera_type = apply_variant(detected_type, variant)
+        self._metering_mode = (
+            os.environ.get("MFNAVIS_IMX678_METERING", "hybrid").strip().lower()
+            if detected_type == "imx678"
+            else "legacy"
+        )
         self.profile = get_camera_profile(self.camera_type)
         logger.info(
             f"Loaded profile for {self.camera_type}: "
@@ -294,6 +300,7 @@ class CameraPI(CameraInterface):
                 actual_gain=actual_gain,
                 bit_depth=self.profile.bit_depth,
                 pedestal_adu=self.profile.bias_offset,
+                metering=getattr(self, "_metering_mode", "legacy"),
                 captured_at=time.time(),
             )
             if sample is None:

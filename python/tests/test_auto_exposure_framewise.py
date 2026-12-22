@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from PiFinder.auto_exposure_framewise import (
@@ -137,6 +138,103 @@ def _with_peripheral_regions(
         center_contaminated=sample.center_contaminated,
         motion_degrees=sample.motion_degrees,
     )
+
+
+def _wide_sample(raw, mode="hybrid"):
+    sample = collect_spatial_frame_sample(
+        raw,
+        frame_id=1,
+        frame_sequence=1,
+        actual_exposure_us=200_000,
+        actual_gain=30,
+        bit_depth=12,
+        pedestal_adu=0,
+        metering=mode,
+    )
+    assert sample is not None
+    return sample
+
+
+@pytest.mark.parametrize("tile", range(36))
+def test_hybrid_preserves_three_siblings_and_clean_center(tile):
+    raw = np.full((480, 480), 500, dtype=np.uint16)
+    y, x = divmod(tile, 6)
+    raw[80 * y : 80 * y + 80, 80 * x : 80 * x + 80] = 4095
+    sample = _wide_sample(raw)
+    assert sample.hybrid.center_used
+    assert sample.hybrid.rejected_tiles == 1
+    assert sample.hybrid.area_fraction == pytest.approx(35 / 36)
+    assert sample.hybrid.summary["usable_regions"] == 9
+    assert sample.hybrid.summary["p999"] == 500
+    assert sample.hybrid.summary["sat"] == 0
+    assert not AutoStarFrameController._hard_peripheral_saturation(sample)
+
+
+def test_hybrid_pools_pixels_and_discards_parent_with_two_bad_tiles():
+    raw = np.full((480, 480), 500, dtype=np.uint16)
+    raw[:80, :80] = 4095
+    raw[:80, 80:160] = 2100
+    raw[160:240, 160:320] = 4095
+    raw[320:, 320:] = 3000
+    sample = _wide_sample(raw)
+    assert not sample.hybrid.center_used
+    assert sample.hybrid.rejected_tiles == 3
+    assert sample.hybrid.area_fraction == pytest.approx(31 / 36)
+    # The clean pixels of the partial parent have P99.9 = 2100. Its
+    # percentile contributes a quarter of the step from 500 to 2100.
+    assert sample.hybrid.summary["p999"] == pytest.approx(900)
+
+
+def test_hybrid_rejects_broad_near_white_light_but_keeps_isolated_star():
+    raw = np.full((480, 480), 500, dtype=np.uint16)
+    raw[:80, :80] = 4000
+    raw[-4, -4] = 4095
+    sample = _wide_sample(raw)
+    assert sample.hybrid.rejected_tiles == 1
+    assert sample.hybrid.area_fraction == pytest.approx(35 / 36)
+
+
+def test_hybrid_compare_only_keeps_legacy_decision():
+    raw = np.full((480, 480), 500, dtype=np.uint16)
+    # Two partially masked parents and the centre have bright star peaks.
+    for y, x in [(0, 0), (0, 320), (160, 160)]:
+        raw[y : y + 8, x : x + 8] = 3400
+        raw[y + 80 : y + 160, x : x + 80] = 4095
+    targets = {}
+    for mode in ("legacy", "compare", "hybrid"):
+        controller = _controller()
+        targets[mode] = controller.on_frame(_wide_sample(raw, mode))
+        status = controller.status()
+        assert status["metering_mode"] == mode
+        assert status["hybrid_active"] is (mode == "hybrid")
+        assert status["peripheral_p999_adu"] == 500
+        if mode != "legacy":
+            assert status["hybrid_p999_adu"] == 3400
+    assert targets["legacy"] == targets["compare"]
+    assert targets["legacy"].reason == "acquisition_highlight_exposure_up"
+    assert targets["hybrid"] is None
+
+
+@pytest.mark.parametrize("scene", ["full", "diffuse", "distributed", "insufficient"])
+def test_unmasked_safety_and_legacy_fallback(scene):
+    raw = np.full((480, 480), 500, dtype=np.uint16)
+    if scene == "full":
+        raw.fill(4095)
+    elif scene == "diffuse":
+        raw.fill(3000)
+    elif scene == "distributed":
+        # Each parent still has 3 clean children. Hard saturation must win.
+        for y in (0, 160, 320):
+            for x in (0, 160, 320):
+                raw[y : y + 80, x : x + 80] = 4095
+    else:
+        raw[:320] = 4095
+    controller = _controller()
+    target = controller.on_frame(_wide_sample(raw))
+    assert not controller.status()["hybrid_active"]
+    assert target == _controller().on_frame(_wide_sample(raw, "legacy"))
+    if scene != "insufficient":
+        assert target.safety and target.exposure_us < 200_000
 
 
 def test_spatial_sample_excludes_central_moon_from_peripheral_statistics():

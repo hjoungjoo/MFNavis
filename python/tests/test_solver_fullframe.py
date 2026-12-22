@@ -2,13 +2,33 @@
 # -*- coding:utf-8 -*-
 """Full-frame crop counts, centre-first solve ordering and motion recovery."""
 
+import numpy as np
 import pytest
 
-from PiFinder import solver
+from PiFinder import solver, solver_frame_map
+from PiFinder.mf_wide_distortion import undistort_global_centroids
 
 FULL_H, FULL_W = 1080, 1920
 CROP_W = 980
 TARGET_512 = (300.0, 340.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270, 32])
+@pytest.mark.parametrize("coefficients", [None, {"k1": -0.345606, "k2": 0.150474}])
+def test_matched_centroids_return_to_sensor_for_photometry(rotation, coefficients):
+    shape = (2180, 3856)
+    stars = np.array([[410.3, 1010.5], [1089.5, 1927.5], [1740.8, 2900.2]])
+    corrected = (
+        undistort_global_centroids(stars, shape, coefficients)
+        if coefficients
+        else stars
+    )
+    solved, _ = solver_frame_map.rotate_centroids(corrected, shape, rotation)
+    restored = solver_frame_map.matched_centroids_to_raw(
+        solved, shape, rotation, coefficients
+    )
+    np.testing.assert_allclose(restored, stars, atol=0.01, rtol=0)
 
 
 @pytest.mark.unit

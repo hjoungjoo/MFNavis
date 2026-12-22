@@ -7,8 +7,10 @@ downstream consumer (bias offsets, the 8-bit stretch, saturation checks,
 SQM calibration) assumes profile units, so CameraPI downshifts at capture.
 """
 
+import sys
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from PiFinder.camera_pi import (
@@ -79,6 +81,43 @@ def _camera_without_hardware():
     camera.exposure_time = 200_000
     camera.gain = 30.0
     return camera
+
+
+@pytest.mark.parametrize(
+    "sensor, override, expected",
+    [
+        ("imx462", None, "legacy"),
+        ("imx462", "hybrid", "legacy"),
+        ("imx678", None, "hybrid"),
+        ("imx678", "compare", "compare"),
+        ("imx678", "legacy", "legacy"),
+    ],
+)
+def test_framewise_metering_selection(monkeypatch, sensor, override, expected):
+    driver = FakeCamera()
+    driver.camera = SimpleNamespace(id=sensor)
+    driver.sensor_modes = [{"size": (3856, 2180), "bit_depth": 12, "format": "SRGGB12"}]
+    monkeypatch.setitem(
+        sys.modules, "picamera2", SimpleNamespace(Picamera2=lambda: driver)
+    )
+    monkeypatch.delenv("MFNAVIS_IMX678_METERING", raising=False)
+    if override:
+        monkeypatch.setenv("MFNAVIS_IMX678_METERING", override)
+    cfg = SimpleNamespace(get_option={"camera_auto_star_framewise": True}.get)
+    camera = CameraPI(200_000, cfg)
+    camera._native_ae_enabled = False
+    camera._auto_exposure_mode = "auto_star"
+    camera._auto_exposure_enabled = False
+    raw = np.full((480, 480), 500, dtype=np.uint16)
+    camera._process_framewise_auto_star(raw, {})
+    assert camera.last_auto_star_control["peripheral_p999_adu"] is None
+    camera._auto_exposure_enabled = True
+    camera._process_framewise_auto_star(raw, {})
+    status = camera.last_auto_star_control
+    assert status["metering_mode"] == expected
+    assert status["hybrid_active"] is (expected == "hybrid")
+    assert status["peripheral_p999_adu"] == 500
+    assert (status["hybrid_p999_adu"] == 500) == (expected != "legacy")
 
 
 def test_still_configuration_is_triple_buffered_without_completed_cache():

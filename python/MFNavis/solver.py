@@ -3157,15 +3157,11 @@ def solver(
                             matched = np.asarray(
                                 solution["matched_centroids"], dtype=np.float64
                             )
-                            _, matched_canvas = sfm.rotate_centroids(
-                                np.empty((0, 2)),
+                            matched_raw = sfm.matched_centroids_to_raw(
+                                matched,
                                 ff_frame_hw,
                                 fullframe_geometry["rotation_deg"],
-                            )
-                            matched_raw, _ = sfm.rotate_centroids(
-                                matched,
-                                matched_canvas,
-                                (360.0 - fullframe_geometry["rotation_deg"]) % 360.0,
+                                fullframe_geometry.get("distortion_coefficients"),
                             )
                             exposure_quality = matched_star_exposure_quality(
                                 ff_frame,
