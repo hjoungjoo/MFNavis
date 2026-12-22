@@ -45,6 +45,7 @@ from PiFinder.latest_frame_worker import LatestFrameWorker
 from PiFinder.preprocess_bias import PreprocessBiasTracker
 from PiFinder.solver_scheduling import SolverSchedulingPolicy
 from PiFinder.solver_cadence import SolverCadence
+from PiFinder.solver_recovery import FailureRecovery, verified_recovery
 from PiFinder.solver_roi import FieldTracker, MAX_BACKGROUND_SECONDS, ROI_PATH
 from PiFinder.solver_motion import (
     SolverMotionGate,
@@ -53,6 +54,7 @@ from PiFinder.solver_motion import (
 )
 from PiFinder.solver_capture import CaptureRecorder
 from PiFinder.sep_shadow import (
+    DetectorTimeout,
     MAX_FRAME_AGE_S,
     WARM_MAP_PATH,
     SepShadowRunner,
@@ -175,7 +177,9 @@ def _solver_preprocess_enabled(shared_state) -> bool:
         return False
 
 
-def _read_matching_solver_inputs(shared_state, attempts: int = 2, newer_than=None):
+def _read_matching_solver_inputs(
+    shared_state, attempts: int = 2, newer_than=None, *, defer_raw=False
+):
     """Read the newest 512 frame envelope and its matching full RAW.
 
     Production state embeds the corresponding RAW in the 512 envelope, so
@@ -210,11 +214,14 @@ def _read_matching_solver_inputs(shared_state, attempts: int = 2, newer_than=Non
         )
         from PiFinder.raw_frame_transport import materialize_raw
 
-        candidate_raw = materialize_raw(candidate_raw)
+        if not defer_raw:
+            candidate_raw = materialize_raw(candidate_raw)
         frame_id = candidate_frame["metadata"].get("frame_id")
         if (
             isinstance(candidate_raw, dict)
-            and "frame" in candidate_raw
+            and (
+                "frame" in candidate_raw or (defer_raw and "frame_ref" in candidate_raw)
+            )
             and frame_id is not None
             and candidate_raw.get("frame_id") == frame_id
         ):
@@ -1425,6 +1432,7 @@ def solver(
     focus_paused = False
     power_epoch = None
     cadence = SolverCadence()
+    recovery = FailureRecovery()
     last_inspected = 0.0
 
     def publish_solve(result):
@@ -1484,6 +1492,7 @@ def solver(
     # after startup -- so creation is retried in the loop until it works.
     _sep_cfg = config_mod.Config()
     configure_runtime_detection()
+    detector_timeout = DetectorTimeout()
     sep_emergency_enabled = bool(_sep_cfg.get_option("solver_sep_emergency", True))
     logger.info(
         "Live detection: MFDS only; final SEP emergency=%s", sep_emergency_enabled
@@ -1649,6 +1658,7 @@ def solver(
                 generation_changed = epoch != power_epoch
                 power_epoch = epoch
                 if generation_changed:
+                    recovery.reset()
                     cadence.reset()
                     previous_field = None
                     last_solve_success = None
@@ -1660,6 +1670,7 @@ def solver(
                 if idle or (generation_changed and epoch) or focus_getter() is True:
                     if not focus_paused:
                         cadence.reset()
+                        recovery.reset()
                         roi_tracker.reset("focus")
                         if async_preprocess_worker is not None:
                             async_preprocess_worker.close(wait=False)
@@ -1703,6 +1714,7 @@ def solver(
                             _read_matching_solver_inputs(
                                 shared_state,
                                 newer_than=max(last_solve_attempt, last_inspected),
+                                defer_raw=power_epoch is not None,
                             )
                         )
                     if power_epoch is not None and (
@@ -1795,6 +1807,7 @@ def solver(
                     target_pixel_key = tuple(shared_state.target_pixel())
                     if target_pixel_key != preprocess_target_pixel:
                         cadence.reset()
+                        recovery.reset()
                         roi_tracker.reset("target_pixel")
                         preprocess_target_pixel = target_pixel_key
                         async_preprocess_generation += 1
@@ -1810,6 +1823,7 @@ def solver(
                     field = (mount_key, last_image_metadata.get("capture_epoch"))
                     if previous_field is not None and previous_field != field:
                         cadence.reset()
+                        recovery.reset()
                         roi_tracker.reset("field_changed")
                         solve_motion = SolverMotionGate()
                         solve_continuity = SolveContinuityGate()
@@ -1828,6 +1842,8 @@ def solver(
                         mount_moving=_mount_status_reports_motion(mount),
                         tracking=mode == "tracking",
                     )
+                    if frame_moving or not solver_preprocess_enabled:
+                        recovery.reset()
                     # Only gate the start of a new optical solve. Camera/SQM,
                     # command polling and motion detection continue per frame.
                     if power_epoch is not None:
@@ -1837,21 +1853,31 @@ def solver(
                             if activity.get("guide") == "tracking"
                             else {}
                         )
+                        slew = (
+                            activity.get("guide") == "slew"
+                            or activity.get("motion") == "slew"
+                        )
                         priority = bool(
-                            frame_moving
+                            (frame_moving and not slew)
                             or align_ra
                             or align_dec
                             or lens_measurement.active
                             or distortion_calibration_session is not None
                             or field_capture.request
                             or (
-                                imu_sample
+                                not slew
+                                and imu_sample
                                 and imu_sample.moving
                                 and imu_sample.is_usable(
                                     now=last_image_metadata["exposure_end"]
                                 )
                             )
                         )
+                        if recovery.defer_retry(
+                            time.monotonic(), cadence.last_attempt, activity, priority
+                        ):
+                            last_inspected = last_image_metadata["exposure_end"]
+                            continue
                         if not cadence.due(
                             time.monotonic(),
                             time.time(),
@@ -1862,6 +1888,16 @@ def solver(
                             mode=_sep_cfg.get_option("solver_cadence_mode", "auto"),
                         ):
                             # Never turn a skipped frame into a failed solve.
+                            last_inspected = last_image_metadata["exposure_end"]
+                            continue
+
+                        # Only copy a full RAW after admission. A slot may have
+                        # wrapped while inspecting the lightweight metadata.
+                        from PiFinder.raw_frame_transport import materialize_raw
+
+                        solver_raw_entry = materialize_raw(solver_raw_entry)
+                        if solver_raw_entry is None:
+                            cadence.reset("overwritten")
                             last_inspected = last_image_metadata["exposure_end"]
                             continue
 
@@ -1899,6 +1935,7 @@ def solver(
                                 cached_fullframe_geometry_key,
                                 fullframe_geometry_key,
                             )
+                        recovery.reset()
                         roi_tracker.reset("optics_changed")
                         fullframe_geometry = None
                         cached_fullframe_geometry_key = fullframe_geometry_key
@@ -1914,6 +1951,9 @@ def solver(
                         if sep_shadow is not None:
                             sep_shadow.close_preprocessor("optics_changed")
                         sep_shadow = None
+                        # Camera identity is provisional at startup. Set this
+                        # before the first detection in each optical context.
+                        detector_timeout.apply(fullframe_geometry_key[0])
 
                     if fullframe_geometry is None:
                         fullframe_geometry = _fullframe_geometry(
@@ -2240,6 +2280,8 @@ def solver(
                     # warm/reset/error state are cached for LiveCam; selecting
                     # that view never starts a second accumulator.
                     fast_raw_after_motion = False
+                    failure_only = False
+                    async_preprocess_active = False
                     if not solver_preprocess_enabled:
                         preprocessed_fast_trusted = False
                         preprocess_bias.reset()
@@ -2340,11 +2382,40 @@ def solver(
                                 or distortion_calibration_session is not None
                                 or lens_measurement.active
                             )
-                            execution = solve_scheduling.choose(
-                                raw_solved=raw_solved,
-                                forced_sync=forced_sync,
-                                roi_solved=bool(roi_solution),
+                            failure_only = (
+                                power_epoch is not None
+                                and scheduling_mode == "auto"
+                                and not forced_sync
+                                and not (
+                                    "livecam" in activity.get("reasons", ())
+                                    and (shared_state.livecam_settings() or {}).get(
+                                        "input_frame_source"
+                                    )
+                                    == "star_only"
+                                )
                             )
+                            if not failure_only or raw_solved or roi_solution:
+                                recovery.reset()
+                            if failure_only and not roi_solution:
+                                # No background bias work after successful RAW.
+                                # Warm on failed exposures only, never on a
+                                # candidate waiting for continuity confirmation.
+                                recover = not raw_solved and recovery.failed(
+                                    sep_shadow,
+                                    ff_frame,
+                                    last_image_metadata,
+                                    preprocess_fingerprint,
+                                    mode,
+                                )
+                                execution = solve_scheduling.recovery_step(
+                                    recovery.state, recover
+                                )
+                            else:
+                                execution = solve_scheduling.choose(
+                                    raw_solved=raw_solved,
+                                    forced_sync=forced_sync,
+                                    roi_solved=bool(roi_solution),
+                                )
                             async_preprocess_active = execution == "async"
                             if forced_sync:
                                 preprocess_bias.reset()
@@ -2353,8 +2424,10 @@ def solver(
                                 # Keep the warm window across ROI loss. Never share
                                 # an active accumulator or wait for queued frames.
                                 if async_preprocess_worker is not None:
-                                    if roi_enabled and async_preprocess_worker.drain(
-                                        timeout=5.0
+                                    if (
+                                        not failure_only
+                                        and roi_enabled
+                                        and async_preprocess_worker.drain(timeout=5.0)
                                     ):
                                         sep_shadow.swap_preprocessor(
                                             async_preprocess_runner
@@ -2444,7 +2517,7 @@ def solver(
                                             "Asynchronous preprocessing failed: %s",
                                             completed_preprocess.error,
                                         )
-                            else:
+                            elif execution == "sync":
                                 preprocessed_run = sep_shadow.preprocess_frame(
                                     ff_frame,
                                     fingerprint=preprocess_fingerprint,
@@ -2762,6 +2835,15 @@ def solver(
                                             worker_stats.skipped,
                                             raw_solved,
                                         )
+                                elif execution == "raw":
+                                    _publish_solver_preprocess_status(
+                                        shared_state,
+                                        enabled=True,
+                                        state=recovery.state,
+                                        frame_count=recovery.prepared,
+                                        frame_id=last_image_metadata.get("frame_id"),
+                                        clear_frame=True,
+                                    )
                                 else:
                                     preprocessed_fast_trusted = False
                                     preprocess_status = sep_shadow.preprocess_status()
@@ -2791,7 +2873,16 @@ def solver(
                             clear_frame=True,
                         )
 
-                    if sep_emergency_enabled and not roi_solution:
+                    if not failure_only:
+                        recovery.reset()
+                    if (
+                        sep_emergency_enabled
+                        and not roi_solution
+                        and (
+                            not failure_only
+                            or recovery.state not in ("preparing", "backoff")
+                        )
+                    ):
 
                         def emergency_filter(cents, frame_hw):
                             if not horizon_mask_wanted or not len(cents):
@@ -2845,6 +2936,17 @@ def solver(
                             if capture_token is not None:
                                 capture_counts["emergency_sep"] = sep_count
 
+                    if (
+                        failure_only
+                        and recovery.state == "recovering"
+                        and solve_path.startswith("preprocessed_")
+                    ):
+                        if not verified_recovery(solution, last_solve_attempt):
+                            # A temporal stack proposes IDs only. Do not
+                            # authorize guide pulses using an old mean plate.
+                            solution = {}
+                            sep_fallback_used = False
+                            sep_shadow.clear_matched_overlay()
                     # A single native wide-field pattern must never become
                     # pointing truth by itself. Cold full-frame locks and
                     # >5° jumps need an independent confirmation. With solver
@@ -2915,10 +3017,16 @@ def solver(
                     published_solution = bool(
                         solution and solution.get("RA") is not None
                     )
+                    recovery.finish(
+                        published_solution, confirming=capture_continuity is not None
+                    )
                     if roi_solution:
                         if published_solution:
                             roi_tracker.commit(solution, last_solve_attempt)
-                            if not async_preprocess_worker.stats().busy:
+                            if not async_preprocess_worker.stats().busy and (
+                                not failure_only
+                                or recovery.reference_due(time.monotonic())
+                            ):
                                 async_preprocess_worker.offer(preprocess_job)
                         else:
                             if roi_tracker.plate is not None:
@@ -2997,6 +3105,18 @@ def solver(
                         {
                             **solve_scheduling.status(),
                             "cadence": cadence.status(time.monotonic()),
+                            "recovery": recovery.status(),
+                            "camera_type": fullframe_geometry_key[0],
+                            "mfds_timeout_ms": detector_timeout.milliseconds,
+                            "frame_duration_us": last_image_metadata.get(
+                                "frame_duration_us"
+                            ),
+                            "actual_exposure_us": last_image_metadata.get(
+                                "actual_exposure_us"
+                            ),
+                            "capture_sequence": last_image_metadata.get(
+                                "capture_sequence"
+                            ),
                             "updated": time.time(),
                             "frame_id": last_image_metadata.get("frame_id"),
                             "exposure_end": last_solve_attempt,
@@ -3531,6 +3651,8 @@ def solver(
                             ),
                         )
                 except Exception as e:
+                    recovery.reset()
+                    cadence.reset("solver_error")
                     roi_tracker.reset("solver_error")
                     field_capture.finish(
                         capture_token,

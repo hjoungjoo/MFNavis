@@ -75,6 +75,34 @@ def configure_runtime_detection():
     os.environ["MF_DETECT_SEP_FALLBACK"] = "0"
 
 
+class DetectorTimeout:
+    """Select the MFDS process timeout once the camera has published its type.
+
+    The MFDS client reads the environment at dispatch and replaces its worker
+    when the timeout changes. Remember the original override across sensor
+    changes so our own previous default is never mistaken for a user setting.
+    """
+
+    def __init__(self):
+        self.override = os.environ.get("MF_DETECT_TIMEOUT_MS")
+        self.milliseconds: Optional[float] = None
+
+    def apply(self, camera_type: str):
+        if self.override is None:
+            # Full-resolution IMX678 RAW has about 4x the pixels of IMX462.
+            ms: float = 2000 if camera_type in ("imx678", "imx678_color") else 500
+            os.environ["MF_DETECT_TIMEOUT_MS"] = str(ms)
+        else:
+            ms = float(self.override)
+        self.milliseconds = ms
+        logger.info(
+            "MFDS detector timeout: %s ms (camera=%s, source=%s)",
+            ms,
+            camera_type,
+            "environment" if self.override is not None else "profile",
+        )
+
+
 def detect_primary_stars(frame, **kwargs):
     """Keep native failure local so preprocessing and final recovery can run."""
     try:
@@ -520,6 +548,7 @@ class SepShadowRunner:
         frame_id: Optional[int] = None,
         exposure_end: Optional[float] = None,
         field_mode: str = "unknown",
+        prepare_only: bool = False,
     ) -> Optional[PreprocessedRun]:
         """Build a star-only frame and detect stars in unchanged RAW coordinates.
 
@@ -552,7 +581,7 @@ class SepShadowRunner:
                 "reset_reason": result.diagnostics.reset_reason,
                 "error": None,
             }
-            if result.diagnostics.frame_count < 2:
+            if prepare_only or result.diagnostics.frame_count < 2:
                 return None
             detection = detect_primary_stars(
                 result.frame,

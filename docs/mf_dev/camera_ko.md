@@ -5,6 +5,10 @@
 
 ## 촬영과 노출 제어
 
+MFNavis A0의 Pi 카메라는 2026-12-22부터 시작과 절전 복귀 때 `FrameDurationLimits`의 최소 프레임 간격을 100,000 µs로 설정한다. 전체 촬영 모드에서 센서 속도 상한은 10 fps다. 최대 간격은 Picamera2 정지 영상 설정의 기존 범위를 유지한다.
+
+Auto(Star)는 이전과 동일하게 프레임별로 노출과 게인을 결정한다. 노출이 20 ms면 센서의 다음 프레임까지 최소 100 ms가 필요하다. 400 ms로 노출하면 읽기 시간까지 포함하여 최대 약 2.5 fps로 동작한다. 처리량과 프레임 누락에 따라 앱에서 읽는 속도는 더 낮을 수 있다. [솔빙 주기와 복구](solver_ko.md)는 별도로 제어한다.
+
 카메라 backend는 RAW와 실제 노출·gain 메타데이터를 게시한다.
 수동 제어, native 자동 노출, MFNavis 자동 제어의 소유권을 구분한다.
 매치 수 기반 `ExposurePIDController`, 검출 별 수 기반 `ExposureStarCountController`,

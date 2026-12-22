@@ -11,6 +11,7 @@ This module is the camera
 
 from PIL import Image
 from PiFinder import config
+from PiFinder.board_config import A0_MODE
 from PiFinder.camera_interface import CameraInterface
 from PiFinder.auto_exposure_framewise import (
     AutoStarFrameController,
@@ -42,6 +43,9 @@ import numpy as np
 logger = logging.getLogger("Camera.Pi")
 
 CONTINUOUS_BUFFER_COUNT = 3
+# Limit the shortest frame, not ExposureTime. Preserve Picamera2 still mode's
+# long frame limit so that Auto(Star), manual and native AE can all go slower.
+A0_FRAME_DURATION_LIMITS_US = (100_000, 1_000_000_000)
 
 
 def raw_downshift(delivered_format: str, profile_bit_depth: int) -> int:
@@ -109,6 +113,7 @@ class CameraPI(CameraInterface):
         from picamera2 import Picamera2
 
         self.camera = Picamera2()
+        self._limit_capture_rate = bool(cfg and cfg.get_option("board_mode") == A0_MODE)
         self.exposure_time = exposure_time
 
         # Detect camera type and load complete profile (hardware config + noise
@@ -333,6 +338,12 @@ class CameraPI(CameraInterface):
         )
 
     def start_camera(self) -> None:
+        # Picamera2 consumes the controls on start. Restore the limit on wake
+        # too, independently of the current exposure controller.
+        if getattr(self, "_limit_capture_rate", False):
+            self.camera.set_controls(
+                {"FrameDurationLimits": A0_FRAME_DURATION_LIMITS_US}
+            )
         self.camera.start()
         self._camera_started = True
 

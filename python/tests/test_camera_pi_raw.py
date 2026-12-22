@@ -140,3 +140,27 @@ def test_capture_releases_request_when_raw_copy_fails():
         camera.capture()
 
     assert request.released is True
+
+
+@pytest.mark.parametrize("exposure", [1000, 20_000, 100_000, 400_000, 1_000_000])
+@pytest.mark.parametrize("native", [False, True])
+def test_a0_caps_rate_without_clipping_exposure_on_start_or_resume(exposure, native):
+    camera = _camera_without_hardware()
+    camera.exposure_time = exposure
+    camera._limit_capture_rate = True
+    camera._native_ae_enabled = native
+    camera.initialize()
+    assert camera.camera.controls[-1] == {
+        "FrameDurationLimits": (100_000, 1_000_000_000)
+    }
+    assert camera.camera.controls[-2]["ExposureTime"] == exposure
+    camera.stop_camera()
+    camera.resume_idle_camera()
+    assert camera.camera.controls[-1] == {
+        "FrameDurationLimits": (100_000, 1_000_000_000)
+    }
+    if native:
+        assert camera.camera.controls[-2] == {"AeEnable": True}
+    else:
+        assert camera.camera.controls[-2]["ExposureTime"] == exposure
+    assert camera.exposure_time == exposure

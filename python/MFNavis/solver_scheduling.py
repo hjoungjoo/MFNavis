@@ -29,6 +29,12 @@ class SolverSchedulingPolicy:
         self.execution = "sync"
         self.reason = reason
 
+    def recovery_step(self, state, recover):
+        """A0 auto can bypass temporal processing entirely on a good RAW."""
+        self.reset("failure_" + state if state != "normal" else "healthy_raw")
+        self.execution = "sync" if recover else "raw"
+        return self.execution
+
     def choose(
         self, *, raw_solved: bool, forced_sync: bool = False, roi_solved: bool = False
     ) -> str:

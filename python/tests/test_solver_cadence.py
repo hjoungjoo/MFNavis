@@ -68,15 +68,15 @@ def replay(seconds, **kwargs):
 
 def test_confirm_30_seconds_before_two_second_interval():
     p, attempts = replay(150)
-    assert attempts[:120] == [i / 4 for i in range(120)]
-    assert attempts[120:] == [29.75 + 2 * i for i in range(1, 61)]
-    assert p.interval == 2 and p.skipped == 421
+    assert attempts[:30] == list(range(30))
+    assert attempts[30:] == list(range(31, 151, 2))
+    assert p.interval == 2 and p.skipped == 511
     assert p.status(150)["stable_s"] == 150
 
 
 def test_three_seconds_requires_opt_in_and_full_rate_is_reversible():
     p, attempts = replay(130, mode="extended")
-    assert attempts[-4:] == [119.75, 122.75, 125.75, 128.75]
+    assert attempts[-4:] == [119, 122, 125, 128]
     assert p.interval == 3
     for mode in ("full", "unexpected"):
         assert tick(p, 130, mode=mode)
@@ -122,7 +122,7 @@ def test_immediate_reacquisition_on_new_motion_error_or_stale_context(change):
         observation(32, matches=6),
         observation(32, ra=0.02),
         observation(32, ra=float("nan")),
-        observation(31.75),
+        observation(31),
         observation(1),
         None,
     ],
@@ -193,3 +193,26 @@ def test_solver_result_and_real_power_state_use_aligned_target_not_camera_center
     power.event("goto", True, 361.1)
     assert tick(p, 361.1, activity=power.snapshot(361.1))
     assert p.interval == 0
+
+
+@pytest.mark.parametrize(
+    "extra,interval",
+    [
+        ({}, 2),
+        ({"view": "UIChart"}, 1),
+        ({"view": "UIObjectDetails"}, 1),
+        ({"reasons": ["livecam"]}, 1),
+        ({"guide": "slew", "reasons": ["slew"]}, 0.5),
+        ({"guide": "waiting", "reasons": ["waiting"]}, 0.5),
+    ],
+)
+def test_a0_limits_only_healthy_solves(extra, interval):
+    activity = dict(guide="", motion="", reasons=["activity"]) | extra
+    p, attempts = replay(4, activity=activity)
+    assert attempts == [i * interval for i in range(int(4 / interval) + 1)]
+    p.reset("failed")
+    assert tick(p, 4.1, activity=activity)
+    assert tick(p, 4.2, activity=activity)
+    p.observe(observation(4.2), 4.2, 1004.2)
+    assert not tick(p, 4.3, activity=activity)
+    assert tick(p, 4.4, activity=activity, priority=True)

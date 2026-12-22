@@ -480,7 +480,12 @@ class SharedStateObj:
 
     def power_status(self):
         with self._power_lock:
-            return self._power.snapshot(time.monotonic()) if self._power else None
+            if not self._power:
+                return None
+            status = self._power.snapshot(time.monotonic())
+            view = self.__current_ui_state
+            status["view"] = view.get("ui_type") if isinstance(view, dict) else None
+            return status
 
     def power_work(self):
         with self._power_lock:

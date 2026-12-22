@@ -23,22 +23,35 @@ class SolverCadence:
         self.last_exposure = None
 
     def _plan(self, now, wall, activity, mount, guide, mode):
+        reasons = set(activity["reasons"])
         allowed = {"activity", "disabled", "remote", "tracking"}
-        if set(activity["reasons"]) - allowed or activity["motion"] in (
-            "manual",
-            "slew",
+        if (
+            activity["guide"] in ("slew", "waiting") or activity["motion"] == "slew"
+        ) and (
+            activity["motion"] != "manual"
+            and not reasons - allowed - {"slew", "waiting"}
         ):
-            return None
+            return ("goto", activity["guide"], activity["motion"]), 0.5, "goto"
         if (
             not activity["guide"]
             and not activity["motion"]
             and not mount.get("guide_correction_enabled")
         ):
-            if (
-                "remote" in activity["reasons"]
-                and "tracking" not in activity["reasons"]
-            ):
-                return ("remote",), 1.0, "remote"
+            if not reasons - {"activity", "disabled", "local", "livecam", "remote"}:
+                if "livecam" in reasons or activity.get("view") in {
+                    "UIChart",
+                    "UIObjectDetails",
+                }:
+                    return ("chart",), 1.0, "chart"
+                if "remote" in reasons and "local" not in reasons:
+                    return ("remote",), 1.0, "remote"
+                if "local" not in reasons:
+                    return ("menu",), 2.0, "menu"
+            return None
+        if set(activity["reasons"]) - allowed or activity["motion"] in (
+            "manual",
+            "slew",
+        ):
             return None
         if (
             activity["guide"] != "tracking"
@@ -85,7 +98,7 @@ class SolverCadence:
             return key, 3.0, "long_tracking"
         if elapsed >= 30:
             return key, 2.0, "stable_tracking"
-        return key, 0.0, "confirming"
+        return key, 1.0, "confirming"
 
     def due(self, now, wall, *, activity, mount, guide, priority=False, mode="auto"):
         """On uncertainty run at full speed and require new evidence to slow down."""
