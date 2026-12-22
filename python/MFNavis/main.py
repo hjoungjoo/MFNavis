@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 from pathlib import Path
 from PIL import Image
-from multiprocessing import Process, Queue
+from multiprocessing import Process, Queue, Value
 from multiprocessing import Event
 from PiFinder.tracking_commands import PriorityMountQueue
 from multiprocessing.managers import BaseManager
@@ -204,17 +204,14 @@ def set_keypad_brightness(percentage: float):
             close_keypad_led()
 
 
-def update_keypad_mode(event):
-    numeric_mode = event.get("numeric_mode")
-    if not isinstance(numeric_mode, bool):
+def update_keypad_mode(numeric_mode: bool):
+    if keypad_led is None or keypad_led.numeric_mode == numeric_mode:
         return
-    set_mode = getattr(keypad_led, "set_numeric_mode", None)
-    if set_mode is not None:
-        try:
-            set_mode(numeric_mode)
-        except Exception:
-            logger.exception("Keypad mode light failed; disabling LEDs")
-            close_keypad_led()
+    try:
+        keypad_led.set_numeric_mode(numeric_mode)
+    except Exception:
+        logger.exception("Keypad mode light failed; disabling LEDs")
+        close_keypad_led()
 
 
 def keypad_location_time_status(shared_state):
@@ -572,9 +569,6 @@ def route_keypad_input(keycode, mapping, power_manager, menu):
     """Allow a bound full stop through sleep and modal errors, never through Test Keys."""
     from PiFinder.keyboard_mapping import is_keyboard_event
 
-    # The scanner changes mode on press even if that gesture wakes the OLED.
-    if is_keyboard_event(keycode):
-        update_keypad_mode(keycode)
     stop = mapping.is_stop(keycode)
     if isinstance(power_manager, BoardPowerManager) and not stop:
         keycode = power_manager.filter_input(keycode, menu)
@@ -891,10 +885,16 @@ def main(
         console.write("   Keyboard")
         logger.info("   Keyboard")
         console.update()
+        keypad_mode = (
+            Value("b", False)
+            if _detected_board_mode == A0_MODE and hasattr(keyboard, "KeyboardPi")
+            else None
+        )
         keyboard_process = Process(
             name="Keyboard",
             target=keyboard.run_keyboard,
             args=(keyboard_queue, shared_state, keyboard_logqueue),
+            kwargs={"mode": keypad_mode} if keypad_mode is not None else {},
         )
         keyboard_process.start()
         if script_name:
@@ -1530,6 +1530,10 @@ def main(
 
                         elif keycode == keyboard_base.RIGHT:
                             menu_manager.key_right()
+
+                if controls is not None and keypad_mode is not None:
+                    # Follow the decoder even on wake-up or with queued M events.
+                    update_keypad_mode(controls.sync_numeric_mode(keypad_mode))
 
                 if not cfg.poll_saves():
                     menu_manager.message(_("Save failed"), 2)

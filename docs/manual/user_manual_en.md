@@ -47,6 +47,8 @@ There are six top-level menus. Use **Start** before observing, **Chart and Objec
 
 **MFNavis A0 default controls.** The unit starts in function mode. Press `M` to switch between function and number modes. On `G5`, for example, the first symbol is the function and the second is the digit. `M` and `□` (Square) work in both modes.
 
+**Automatic number mode** applies to Align (Day), catalog object lists, name searches, and fields for text, coordinates, location, date and time. Press `M` to use function keys on that screen. For example, in Align (Day), press `M` to adjust exposure with `+/-`, then press `M` again to select a quadrant. Leaving the input screens restores the previous mode.
+
 **L joystick** moves a connected mount when Mount Control is enabled. Hold up, down, left or right for north, south, west or east. Release to stop manual motion. **R joystick** controls the screen. Arrows in the instructions refer to R. Both center presses are unassigned by default. Hold for one second for a long press.
 
 ![Keypad layout and L and R joystick controls](assets/common_keys.png)
@@ -163,15 +165,16 @@ During star selection, `←` selects a star to the left. Press `0` to cancel sel
 
 **Path:** `Start → Align (Day)` · **Before you start:** Center a distant, easily recognized terrestrial target in the eyepiece.
 
-![Align (Day) · 7 / 9 / 1 / 3 quadrants](assets/lcd/en/align_day_quadrants.png)
-![Align (Day) · fine adjustment with direction keys](assets/lcd/en/align_day_fine.png)
+![Align (Day) · select a corner or the center](assets/lcd/en/align_day_quadrants.png)
+![Align (Day) · 8x zoom and fine adjustment with the keypad](assets/lcd/en/align_day_fine.png)
 
-1. Press `□` to begin.
-2. Choose the quadrant containing the target using number keys: `7` upper left, `9` upper right, `1` lower left, `3` lower right. Quadrant selection can run up to three times.
-3. Press a direction key once to enter fine adjustment. This first press does not move the reference point. Further direction-key presses move it onto the target.
-4. Press `□` to save and return to the previous menu.
+1. Press `□` to begin. The handset enters number mode automatically.
+2. Press **`5` for the center**, `7` for upper left, `9` for upper right, `1` for lower left, or `3` for lower right. Each selection enlarges that part of the current view, progressing through 2x, 4x and 8x.
+3. Fine adjustment starts at 8x. To start earlier, move the R joystick once. The first movement leaves the marker in place.
+4. **Use L to move the mount while adjusting the marker with the keypad.** Each press moves the marker one screen pixel. Use `8 / 2 / 4 / 6` for up / down / left / right and `7 / 9 / 1 / 3` for diagonals. R also moves the marker along either axis. The `5` key is inactive during fine adjustment.
+5. Place the marker over the target centered in the eyepiece. Press `□` to save or `0` in number mode to cancel and keep the previous alignment.
 
-Here, `+ / −` increase / decrease **exposure**. Pressing `0` cancels without saving a new alignment point. The quick menu can reset the reference point to the center or change exposure to Auto.
+Adjust exposure with `+ / −` in function mode. Press `M` to return to number mode. In the quick menu, Center restores the full view and centers the marker. Exp Auto restores automatic exposure.
 
 ### 4.4 GPS Status
 

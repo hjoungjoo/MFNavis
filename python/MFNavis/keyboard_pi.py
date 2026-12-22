@@ -98,10 +98,12 @@ PHYSICAL_MODIFIER_KEYS = PHYSICAL_CTRL_KEYS | PHYSICAL_SHIFT_KEYS | PHYSICAL_ALT
 
 
 class KeyboardPi(KeyboardInterface):
-    def __init__(self, q, board_mode=LEGACY_MODE):
+    def __init__(self, q, board_mode=LEGACY_MODE, *, mode=None):
         self.q = q
         self.board_mode = board_mode
-        self.a0_keypad = A0Keypad(matrix_keys()) if board_mode == A0_MODE else None
+        self.a0_keypad = (
+            A0Keypad(matrix_keys(), mode) if board_mode == A0_MODE else None
+        )
 
         # GPIO pin numbers for the rows and columns of the keyboard matrix
         self.cols = [16, 23, 26, 27]
@@ -520,9 +522,9 @@ class KeyboardPi(KeyboardInterface):
             GPIO.cleanup(self.rows + self.cols)
 
 
-def run_keyboard(q, shared_state, log_queue):
+def run_keyboard(q, shared_state, log_queue, *, mode=None):
     MultiprocLogging.configurer(log_queue)
     from PiFinder.config import Config
 
-    keyboard = KeyboardPi(q, board_mode=get_board_mode(Config()))
+    keyboard = KeyboardPi(q, board_mode=get_board_mode(Config()), mode=mode)
     keyboard.run_keyboard(log_queue)

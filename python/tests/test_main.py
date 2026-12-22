@@ -203,14 +203,14 @@ def test_switch_press_updates_keypad_mode_light_once(monkeypatch):
 
     from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
 
-    led = Mock()
+    led = Mock(numeric_mode=False)
+    led.set_numeric_mode.side_effect = lambda value: setattr(led, "numeric_mode", value)
     monkeypatch.setattr(main, "keypad_led", led)
     keypad = A0Keypad(matrix_keys())
     for timestamp, pressed in enumerate(({MODE}, {MODE}, set(), {MODE}, set())):
-        for event in keypad.update(pressed, timestamp) + keypad.update(
-            pressed, timestamp + 0.04
-        ):
-            main.update_keypad_mode(event)
+        for now in (timestamp, timestamp + 0.04):
+            keypad.update(pressed, now)
+            main.update_keypad_mode(keypad.numeric_mode)
     assert led.set_numeric_mode.call_args_list == [call(True), call(False)]
 
 

@@ -329,6 +329,33 @@ def test_individual_key_states_survive_sleep_and_mode_changes(ws2812_hardware):
     assert not any(red())
 
 
+def test_catalog_auto_mode_and_manual_override_share_led_state(ws2812_hardware):
+    from multiprocessing import Value
+    from types import SimpleNamespace
+
+    from PiFinder import main
+    from PiFinder.a0_controls import A0Controls
+    from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
+    from PiFinder.ui.object_list import UIObjectList
+
+    driver = keypad_led.WS2812Keypad()
+    driver.set_brightness(20 * 100 / 255)
+    driver.update_indicators(dict.fromkeys(range(1, 13), "off"), 1.0)
+    mode = Value("b", False)
+    pad = A0Keypad(matrix_keys(), mode)
+    menu = SimpleNamespace(stack=[object(), UIObjectList.__new__(UIObjectList)])
+    controls = A0Controls(menu, None, {}, None)
+    with patch.object(main, "keypad_led", driver):
+        main.update_keypad_mode(controls.sync_numeric_mode(mode))
+        assert pad.numeric_mode and driver.red_levels[13] == 20
+        assert driver.red_levels[:12] == [20] * 12
+        pad.update({MODE}, 1.0)
+        pad.update({MODE}, 1.04)
+        main.update_keypad_mode(controls.sync_numeric_mode(mode))
+        assert not pad.numeric_mode and driver.red_levels[13] == 0
+        assert driver.red_levels[:12] == [0] * 12
+
+
 @pytest.mark.parametrize(
     "screen,level", [("on", 20), ("dim", 5), ("off", 5), ("on", 0)]
 )
@@ -350,8 +377,8 @@ def test_numeric_mode_lights_all_buttons_and_restores_latest_states(
         for i, keys in enumerate(({MODE}, set())):
             now = t + i * 0.1
             pad.update(keys, now)
-            for event in pad.update(keys, now + 0.04):
-                main.update_keypad_mode(event)
+            pad.update(keys, now + 0.04)
+            main.update_keypad_mode(pad.numeric_mode)
 
     with patch.object(main, "keypad_led", driver):
         toggle(1)

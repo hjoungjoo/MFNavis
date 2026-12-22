@@ -7,10 +7,14 @@ the shared camera-render crop/zoom helper -- without constructing the full UI
 module (no display/camera needed).
 """
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 from PIL import Image
 
 from PiFinder.ui.align_daytime import (
+    UIAlignDaytime,
     QUADRANT_KEYS,
     MAX_QUADRANT_ROUNDS,
     CAMERA_NATIVE_RES,
@@ -52,18 +56,23 @@ def test_quadrant_subrect_works_on_an_offset_region():
     assert quadrant_subrect(region, 3) == (96, 96, 128, 128)
 
 
-def test_quadrant_subrect_rejects_non_corner_keys():
-    for bad in (0, 2, 4, 5, 6, 8):
+def test_center_zoom_is_relative_to_current_region():
+    assert quadrant_subrect((0, 0, 512, 512), 5) == (128, 128, 384, 384)
+    assert quadrant_subrect((256, 0, 512, 256), 5) == (320, 64, 448, 192)
+
+
+def test_quadrant_subrect_rejects_non_zoom_keys():
+    for bad in (0, 2, 4, 6, 8):
         with pytest.raises(ValueError):
             quadrant_subrect((0, 0, 128, 128), bad)
 
 
-def test_three_rounds_reach_the_legibility_floor():
+def test_three_rounds_give_eightfold_magnification():
     """MAX_QUADRANT_ROUNDS of quartering shrink the frame to ~1/8 of its width.
 
     Each pick makes the chosen quadrant the new region, so after three picks the
     region (= the last cell the user selected) is res / 8 wide: 16px on the 128
-    panel, ~22px on 176 -- the floor the on-screen quadrant labels read at.
+    panel, ~22px on 176, before enlarging it to fill the panel.
     """
     for res, expected_cell in ((128, 16), (176, 22)):
         region = (0, 0, res, res)
@@ -72,6 +81,95 @@ def test_three_rounds_reach_the_legibility_floor():
         x0, _y0, x1, _y1 = region
         assert (x1 - x0) == pytest.approx(res / 8)
         assert round(x1 - x0) == expected_cell
+
+
+@pytest.fixture
+def day():
+    page = UIAlignDaytime.__new__(UIAlignDaytime)
+    page.display_class = SimpleNamespace(resX=128, resY=128, centerX=64, centerY=64)
+    page.config_object = Mock()
+    page.shared_state = Mock()
+    page.message = Mock()
+    page.remove_from_stack = Mock()
+    page.update = Mock()
+    page._reset_alignment_state()
+    page.key_square()
+    return page
+
+
+def test_zoomed_day_alignment_saves_original_frame_position(day):
+    for key in (9, 5, 1):
+        day.key_number(key)
+    assert day.region == (320, 128, 384, 192)
+    assert day.fine_mode and day.selector == (64, 64)
+    day.key_number(9)
+    day.key_number(6)
+    day.key_number(5)
+    assert day.selector == (66, 63)
+    day.key_square()
+    day.config_object.save_target_pixel.assert_called_once_with((159.5, 353.0))
+    day.shared_state.set_target_pixel.assert_called_once_with((159.5, 353.0))
+    day.remove_from_stack.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "key,expected",
+    [
+        (7, (63, 63)),
+        (8, (64, 63)),
+        (9, (65, 63)),
+        (4, (63, 64)),
+        (5, (64, 64)),
+        (6, (65, 64)),
+        (1, (63, 65)),
+        (2, (64, 65)),
+        (3, (65, 65)),
+    ],
+)
+def test_day_numeric_directions_after_center_zoom(day, key, expected):
+    for _ in range(3):
+        day.key_number_press(5)
+        day.key_number_release(5)
+    assert day.region == (224, 224, 288, 288)
+    day.key_number_press(key)
+    day.key_number_release(key)
+    assert day.selector == expected
+    assert day.quadrant_round == 3
+
+
+def test_early_fine_mode_limits_reset_and_cancel(day):
+    day.key_number(5)
+    day.key_number(8)
+    assert not day.fine_mode
+    day.key_left()
+    assert day.fine_mode and day.selector == (64, 64)
+    day.selector = (127, 0)
+    day.key_number(9)
+    assert day.selector == (127, 0)
+    day.key_number(1)
+    assert day.selector == (126, 1)
+    day._mm_reset_center(None, None)
+    assert day.region == (0, 0, 512, 512)
+    assert day.selector == (64, 64) and not day.fine_mode
+    day.key_number(0)
+    day.config_object.save_target_pixel.assert_not_called()
+    day.shared_state.set_target_pixel.assert_not_called()
+    day.remove_from_stack.assert_called_once()
+
+
+def test_day_render_magnifies_the_original_selected_region(day):
+    from PIL import ImageOps
+
+    day.camera_image = Image.linear_gradient("L").resize((512, 512)).convert("RGB")
+    day.shared_state.last_image_metadata.return_value = {"exposure_end": 1}
+    day.screen = Image.new("RGB", (128, 128))
+    day._draw_overlay = Mock()
+    day.screen_update = Mock()
+    for key in (7, 5, 3):
+        day.key_number(key)
+    UIAlignDaytime.update(day, force=True)
+    crop = day.camera_image.resize((128, 128), box=(128, 128, 192, 192))
+    assert day.screen == ImageOps.autocontrast(crop.convert("L")).convert("RGB")
 
 
 def test_rect_center():

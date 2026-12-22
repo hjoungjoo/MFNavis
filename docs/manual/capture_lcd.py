@@ -82,6 +82,7 @@ def capture(language, day_frame):
 
 
 def capture_screens(cfg, language, runtime, day_frame):
+    from builtins import _  # Installed for the selected language in capture().
     from PiFinder.catalogs import CatalogBuilder, CatalogFilter
     from PiFinder.displays import get_display
     from PiFinder.state import Location, SharedStateObj, SQM, UIState
@@ -260,7 +261,8 @@ def capture_screens(cfg, language, runtime, day_frame):
     day.key_square()
     day.update(force=True)
     save("align_day_quadrants", day)
-    day.key_right()
+    for digit in (5, 5, 5, 6, 8):
+        day.key_number(digit)
     save("align_day_fine", day)
     save("gps_status", open_screen(["Start", "GPS Status"]))
     save("chart", open_screen(["Chart"]))

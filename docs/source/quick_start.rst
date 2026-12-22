@@ -524,8 +524,8 @@ Opening the screen switches the camera to a short daytime exposure so you can se
 pointing at. Press **SQUARE** to begin.
 
 The view splits into four quadrants, labelled to match the keypad corners: **7** top-left,
-**9** top-right, **1** bottom-left, **3** bottom-right. Press the key for the quadrant your
-object sits in.
+**9** top-right, **1** bottom-left, **3** bottom-right. Press **5** to zoom into the
+centre instead. Each selection doubles the magnification, up to 8x.
 
 .. image:: images/quick_start/align_day_quad1.png
 
@@ -537,8 +537,9 @@ marker into a smaller area. Repeat for up to three rounds:
 .. image:: images/quick_start/align_day_quad3.png
    :width: 45%
 
-From there the arrow keys nudge the marker a pixel at a time for fine placement. The first
-arrow press also leaves quadrant mode, so you can switch to fine adjustment at any point.
+At 8x the eight numbers around **5** move the marker one pixel per press, including
+diagonals. On MFNavis the L joystick can still move the mount during adjustment.
+The first arrow press on R can end zoom selection early. Subsequent arrows move the marker.
 
 .. image:: images/quick_start/align_day_fine.png
 

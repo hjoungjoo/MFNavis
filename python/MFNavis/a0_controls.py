@@ -10,15 +10,44 @@ from PiFinder.keyboard_interface import KeyboardInterface as K
 from PiFinder.keypad_a0 import KEYS
 from PiFinder.pointing_coordinate_service import valid_radec
 from PiFinder.tracking_commands import control_epoch
+from PiFinder.ui.align_daytime import UIAlignDaytime
 from PiFinder.ui.base import GuideKeyMixin, UIModule, mount_ready, recent_status
 from PiFinder.ui.chart import UIChart
-from PiFinder.ui.indi import UIIndiGuide, UIIndiMultiPointAlign
+from PiFinder.ui.dateentry import UIDateEntry
+from PiFinder.ui.indi import UIIndiBacklash, UIIndiGuide, UIIndiMultiPointAlign
+from PiFinder.ui.locationentry import UILocationEntry
 from PiFinder.ui.object_details import UIObjectDetails
+from PiFinder.ui.object_list import UIObjectList
+from PiFinder.ui.radec_entry import UIRADecEntry
+from PiFinder.ui.sqm_sweep import SweepState, UISQMSweep
+from PiFinder.ui.textentry import UITextEntry
+from PiFinder.ui.timeentry import UITimeEntry
 
 if TYPE_CHECKING:
 
     def _(a) -> Any:
         return a
+
+
+def prefers_numbers(page):
+    # A numeric shortcut (e.g. 0 to cancel) alone doesn't make an input page.
+    if isinstance(page, UIIndiMultiPointAlign):
+        return page._stage in (page._STAGE_POINTS, page._STAGE_MODE)
+    if isinstance(page, UISQMSweep):
+        return page.state == SweepState.ASK_SQM
+    return isinstance(
+        page,
+        (
+            UIAlignDaytime,
+            UIObjectList,
+            UITextEntry,
+            UIRADecEntry,
+            UILocationEntry,
+            UIDateEntry,
+            UITimeEntry,
+            UIIndiBacklash,
+        ),
+    )
 
 
 def number_role(page):
@@ -51,6 +80,21 @@ class A0Controls:
         self.next_led = 0.0
         self.previous_rate = None
         self.changing_rate = None
+        self._numeric_page = None
+        self._previous_mode = False
+
+    def sync_numeric_mode(self, mode):
+        # Apply once per entry. M remains authoritative on redraws and while
+        # overlays are open. Adjacent input pages share the same return mode.
+        page = self.page
+        target = page if prefers_numbers(page) else None
+        if target is not self._numeric_page:
+            with mode.get_lock():
+                if self._numeric_page is None:
+                    self._previous_mode = bool(mode.value)
+                mode.value = target is not None or self._previous_mode
+            self._numeric_page = target
+        return bool(mode.value)
 
     @property
     def page(self):

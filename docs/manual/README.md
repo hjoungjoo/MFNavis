@@ -38,8 +38,7 @@ PNG의 픽셀을 다시 그리거나 보정하지 않는다. HTML은 확대 시 
 PDF에는 읽을 수 있는 크기로 캡션과 함께 배치한다. 기기를 촬영한 사진이나
 실시간 관측 기록으로 소개하지 않는다.
 
-카메라의 별 영상은 저장소의 `test_images/pleiades.png`를 사용한다.
-주간 정렬은 저장된 장비 카메라 프레임으로 UI를 캡처했다. 위치·시각·SQM·
+카메라와 주간 정렬 UI의 예시 영상은 저장소의 `test_images/pleiades.png`를 사용한다. 위치·시각·SQM·
 마운트 상태는 설명용 예시이며, 연결 성공이나 실제 마운트 동작을 검증한
 기록이 아니다. 각 언어 폴더의 `manifest.json`에 소스 커밋, UI 클래스,
 해상도와 PNG SHA-256을 기록한다. 일부 화면만 다시 캡처한 경우 해당 항목의
@@ -96,8 +95,7 @@ python3 docs/manual/build_manual.py
 
 LCD UI가 바뀌면 먼저 아래 명령으로 캡처를 갱신한다. 개발 가상환경의 MFNavis
 실행 의존성이 필요하다. 저장된 주간 카메라 프레임을 사용할 때는
-`--day-frame /path/to/frame.png`를 추가한다. 생략하면 번들 예제 별 영상을 사용하므로
-주간 정렬 그림의 배경이 달라진다. `--language ko` 또는 `--language en`으로
+`--day-frame /path/to/frame.png`를 추가한다. 생략하면 번들 예제 별 영상을 사용한다. `--language ko` 또는 `--language en`으로
 한 언어만 갱신할 수도 있다.
 
 ```bash

@@ -12,7 +12,7 @@
   "example_datetime": "2026-10-09T13:00:00+00:00",
   "camera_frame": "test_images/pleiades.png",
   "camera_frame_sha256": "9530f303023ad293de7f2f0a1dc5a83767fc2de28b74810a8508e33209c51d74",
-  "day_frame": "supplied device camera frame",
+  "day_frame": "test_images/pleiades.png",
   "captures": [
     {
       "name": "main_menu",
@@ -126,7 +126,9 @@
         128,
         128
       ],
-      "sha256": "4d51a83109ccf8c101ade21c2574f069ce605eaf605dbd3e4f26c8fc95adc850"
+      "sha256": "aa35d4299097dc8fc7354c10d6c9a6925f93adc2e4fed74c4359c140fef463a6",
+      "source_commit": "b7d64439ed1a6bb63a1fdc22047888edab6e8b6d",
+      "source_changes": "Daytime alignment with center zoom and eight-direction numeric adjustment"
     },
     {
       "name": "align_day_fine",
@@ -137,7 +139,9 @@
         128,
         128
       ],
-      "sha256": "7539350af05e2d1cd23df4c8151d04a2825f3ed5115bb2a397e0422fe501958c"
+      "sha256": "c15d9dfa005cef77e8b230feb1ca2d0d22571a94883c01c4369a8b11bc2e4316",
+      "source_commit": "b7d64439ed1a6bb63a1fdc22047888edab6e8b6d",
+      "source_changes": "Daytime alignment with center zoom and eight-direction numeric adjustment"
     },
     {
       "name": "gps_status",

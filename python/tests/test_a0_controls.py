@@ -1,5 +1,6 @@
 """Exercise actual A0 events, UI routing and the PCB's one-based LED order."""
 
+from multiprocessing import Value
 from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -12,7 +13,15 @@ from PiFinder import a0_controls, keyboard_mapping, pos_server
 from PiFinder.board_config import A0_MODE
 from PiFinder.keyboard_interface import KeyboardInterface as K
 from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
+from PiFinder.ui.align import UIAlign
+from PiFinder.ui.align_daytime import UIAlignDaytime
 from PiFinder.ui.chart import UIChart
+from PiFinder.ui.dateentry import UIDateEntry
+from PiFinder.ui.indi import UIIndiBacklash
+from PiFinder.ui.locationentry import UILocationEntry
+from PiFinder.ui.sqm_sweep import SweepState, UISQMSweep
+from PiFinder.ui.textentry import UITextEntry
+from PiFinder.ui.timeentry import UITimeEntry
 from PiFinder.ui.indi import UIIndiGuide, UIIndiMultiPointAlign
 from PiFinder.ui.object_details import UIObjectDetails
 from PiFinder.ui.object_list import UIObjectList
@@ -46,7 +55,8 @@ def rig(monkeypatch):
     manager = keyboard_mapping.KeyboardMappingManager()
     manager.start(Queue(), queues["mountcontrol"], config)
     manager.attach_controls(controls)
-    pad = A0Keypad(matrix_keys())
+    mode = Value("b", False)
+    pad = A0Keypad(matrix_keys(), mode)
     now = 0.0
 
     def press(*indices):
@@ -75,6 +85,7 @@ def rig(monkeypatch):
     screen(UITextMenu)
     return SimpleNamespace(
         controls=controls,
+        sync=lambda: controls.sync_numeric_mode(mode),
         menu=menu,
         screen=screen,
         values=values,
@@ -105,6 +116,31 @@ def test_left_stick_is_independent_of_input_page_and_mode(rig, index, direction)
     assert rig.commands.empty()
 
 
+def test_day_align_numeric_marker_during_left_joystick_motion(rig):
+    day = rig.screen(UIAlignDaytime)
+    day.display_class = SimpleNamespace(resX=128, resY=128, centerX=64, centerY=64)
+    day.update = Mock()
+    day.started = True
+    day._reset_zoom()
+    assert rig.sync()
+    for _ in range(3):
+        press, release = rig.tap(13)
+        assert release == K.number_release_key(5)
+        day.key_number_press(K.number_from_press_keycode(press))
+    assert day.fine_mode
+    rig.press(20)
+    assert rig.commands.get_nowait()["direction"] == "north"
+    for index, digit in ((14, 6), (7, 1), (18, 8), (17, 7)):
+        assert rig.press(20, index) == [K.number_press_key(digit)]
+        day.key_number_press(digit)
+        assert rig.press(20) == [K.number_release_key(digit)]
+    assert day.selector == (63, 63)
+    assert rig.commands.empty() and rig.goto.empty()
+    rig.press()
+    assert rig.commands.get_nowait() == {"type": "stop_movement"}
+    assert rig.commands.empty()
+
+
 def test_loss_during_jog_stops_keepalives_and_does_not_restart(rig):
     rig.press(20)
     rig.commands.get_nowait()
@@ -115,6 +151,92 @@ def test_loss_during_jog_stops_keepalives_and_does_not_restart(rig):
     rig.press()
     assert rig.commands.get_nowait() == {"type": "stop_movement"}
     assert rig.commands.empty()
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [
+        UIAlignDaytime,
+        UIObjectList,
+        UITextEntry,
+        UIRADecEntry,
+        UILocationEntry,
+        UIDateEntry,
+        UITimeEntry,
+        UIIndiBacklash,
+    ],
+)
+def test_input_page_selects_numbers_once_and_restores_on_exit(rig, cls):
+    assert not rig.sync()
+    page = rig.screen(cls)
+    assert rig.sync()
+    for index, digit in [(17, 7), (13, 5), (14, 6), (9, 3), (3, 0)]:
+        assert rig.tap(index) == [
+            K.number_press_key(digit),
+            K.number_release_key(digit),
+        ]
+    assert rig.goto.empty() and rig.commands.empty()
+    rig.tap(MODE)
+    rig.menu.marking_menu_stack.append(object())
+    assert not rig.sync()
+    rig.menu.marking_menu_stack.clear()
+    assert not rig.sync()
+    assert rig.tap(14) == [None, K.PLUS]
+    rig.tap(MODE)
+    assert rig.sync()
+    rig.screen(UIObjectDetails)
+    assert not rig.sync()
+    rig.menu.stack = [page]
+    assert rig.sync()
+
+
+def test_adjacent_inputs_and_existing_manual_mode(rig):
+    rig.tap(MODE)
+    for cls in (UIChart, UIObjectDetails, UIIndiGuide, UIAlign, UITextMenu):
+        rig.screen(cls)
+        assert rig.sync()
+    rig.screen(UITextEntry)
+    assert rig.sync()
+    rig.tap(MODE)
+    assert not rig.sync()
+    rig.screen(UIObjectList)
+    assert rig.sync()
+    rig.tap(MODE)
+    assert not rig.sync()
+    rig.screen(UIChart)
+    assert rig.sync()
+
+
+def test_auto_mode_preserves_held_keys_across_page_changes(rig):
+    assert rig.press(14) == [None]
+    rig.screen(UIAlignDaytime)
+    assert rig.sync()
+    assert rig.press() == [K.PLUS]
+    assert rig.press(14) == [K.number_press_key(6)]
+    rig.screen(UITextMenu)
+    assert not rig.sync()
+    assert rig.press() == [K.number_release_key(6)]
+
+
+def test_only_numeric_stages_prefer_numbers(rig):
+    page = rig.screen(UIIndiMultiPointAlign)
+    page._stage = page._STAGE_POINTS
+    assert rig.sync()
+    rig.tap(MODE)
+    page._stage = page._STAGE_MODE
+    assert not rig.sync()
+    rig.tap(MODE)
+    page._stage = page._STAGE_ADJUST
+    assert not rig.sync()
+    page._stage = page._STAGE_POINTS
+    assert rig.sync()
+    page._stage = page._STAGE_STAR
+    assert not rig.sync()
+    page = rig.screen(UISQMSweep)
+    page.state = SweepState.ASK_SQM
+    assert rig.sync()
+    page.state = SweepState.CONFIRM
+    assert not rig.sync()
 
 
 def test_corner_keys_only_block_mount_shortcuts(rig):

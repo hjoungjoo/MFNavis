@@ -18,11 +18,10 @@ alignment") for the vocabulary. Both write the same ``target_pixel``, stored as
 Interaction (the screen starts inactive, like the solve-based Align screen):
 
 * SQUARE starts the alignment process.
-* Coarse selection: up to three rounds of 2x2 quadrant picks using the keypad
-  corners (7 = top-left, 9 = top-right, 1 = bottom-left, 3 = bottom-right),
-  each round shrinking the selected region. The first arrow press (or the third
-  round) switches to fine mode.
-* Fine mode: arrow keys nudge the selector one display pixel at a time.
+* Pick a corner (7/9/1/3) or the centre (5) to magnify that part of the
+  current view. Three selections reach 8x. An arrow can finish zooming early.
+* In fine mode the eight digits around 5 or the screen arrows move the mark
+  one display pixel. The mount joystick remains available throughout.
 * ``+`` / ``-`` override the exposure manually; the long-press marking menu can
   recentre the selector or hand exposure back to auto.
 * SQUARE saves (writes ``target_pixel`` and exits); ``0`` cancels.
@@ -31,7 +30,6 @@ Interaction (the screen starts inactive, like the solve-based Align screen):
 from PIL import ImageOps
 
 from PiFinder.ui.base import UIModule
-from PiFinder.ui.camera_render import resize_for_display
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 
 # Native camera/solver frame size. target_pixel is stored in this (square)
@@ -39,13 +37,19 @@ from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 # daytime screen tracks the selector in display space and converts on save.
 CAMERA_NATIVE_RES = 512
 
-# Keypad corners that pick a quadrant, matching the TKL layout (789 is the top
-# row): 7 = top-left, 9 = top-right, 1 = bottom-left, 3 = bottom-right.
-QUADRANT_KEYS = (7, 9, 1, 3)
-
-# Coarse rounds before fine mode is forced. Three rounds shrink a full-frame
-# region to ~1/8 of the display width (16px cells on the 128 panel, ~22px on
-# 176) -- the legibility floor for the on-screen quadrant labels.
+QUADRANT_KEYS = (7, 9, 1, 3, 5)
+# Numeric keypad as viewed on the handset, with display Y increasing down.
+FINE_STEPS = {
+    7: (-1, -1),
+    8: (0, -1),
+    9: (1, -1),
+    4: (-1, 0),
+    6: (1, 0),
+    1: (-1, 1),
+    2: (0, 1),
+    3: (1, 1),
+}
+FULL_FRAME = (0, 0, CAMERA_NATIVE_RES, CAMERA_NATIVE_RES)
 MAX_QUADRANT_ROUNDS = 3
 
 WHITE = (255, 255, 255)
@@ -53,15 +57,9 @@ GRID = (128, 128, 128)
 
 
 def quadrant_subrect(region, corner):
-    """Return the sub-rectangle for a keypad corner within ``region``.
-
-    ``region`` is ``(x0, y0, x1, y1)`` in display space; ``corner`` is one of
-    7/9/1/3 (top-left, top-right, bottom-left, bottom-right). Coordinates are
-    kept as floats so repeated subdivision doesn't accumulate rounding error.
-    """
+    """Halve each axis around the requested corner or the current centre."""
     x0, y0, x1, y1 = region
-    mx = (x0 + x1) / 2
-    my = (y0 + y1) / 2
+    mx, my = rect_center(region)
     if corner == 7:  # top-left
         return (x0, y0, mx, my)
     if corner == 9:  # top-right
@@ -70,27 +68,25 @@ def quadrant_subrect(region, corner):
         return (x0, my, mx, y1)
     if corner == 3:  # bottom-right
         return (mx, my, x1, y1)
-    raise ValueError(f"Not a quadrant corner key: {corner!r}")
+    if corner == 5:
+        return ((x0 + mx) / 2, (y0 + my) / 2, (mx + x1) / 2, (my + y1) / 2)
+    raise ValueError(f"Invalid zoom key: {corner!r}")
 
 
 def rect_center(region):
-    """Centre point ``(x, y)`` of a ``(x0, y0, x1, y1)`` display-space rect."""
+    """Centre point ``(x, y)`` of a ``(x0, y0, x1, y1)`` rect."""
     x0, y0, x1, y1 = region
     return ((x0 + x1) / 2, (y0 + y1) / 2)
 
 
-def display_to_native(selector, resolution, native_res=CAMERA_NATIVE_RES):
-    """Convert a display-space ``(x, y)`` selector to a native ``(Y, X)`` pixel.
-
-    ``target_pixel`` is stored as (Y, X) in the square native camera frame; the
-    daytime image fills the whole display, so the mapping is a straight per-axis
-    scale from the display resolution to the native frame.
-    """
-    res_x, res_y = resolution
-    sel_x, sel_y = selector
-    native_x = sel_x * native_res / res_x
-    native_y = sel_y * native_res / res_y
-    return (native_y, native_x)
+def display_to_native(
+    selector, resolution, native_res=CAMERA_NATIVE_RES, *, region=None
+):
+    """Map the cursor in the enlarged view to the full camera frame (Y, X)."""
+    x0, y0, x1, y1 = region or (0, 0, native_res, native_res)
+    x, y = selector
+    width, height = resolution
+    return (y0 + y * (y1 - y0) / height, x0 + x * (x1 - x0) / width)
 
 
 class UIAlignDaytime(UIModule):
@@ -132,9 +128,12 @@ class UIAlignDaytime(UIModule):
     def _reset_alignment_state(self):
         """Return to the inactive, full-frame starting state."""
         self.started = False
+        self._reset_zoom()
+
+    def _reset_zoom(self):
         self.fine_mode = False
         self.quadrant_round = 0
-        self.region = (0, 0, self.display_class.resX, self.display_class.resY)
+        self.region = FULL_FRAME
         self.selector = (self.display_class.centerX, self.display_class.centerY)
 
     def active(self):
@@ -175,8 +174,11 @@ class UIAlignDaytime(UIModule):
 
         if last_image_time > self.last_update or force:
             raw_image = self.camera_image.copy()
-            frame = resize_for_display(
-                raw_image, (self.display_class.resX, self.display_class.resY)
+            # region is always in the original 512x512 frame. Resample once,
+            # even after several off-centre zooms.
+            frame = raw_image.resize(
+                (self.display_class.resX, self.display_class.resY),
+                box=self.region if self.started else None,
             )
             # Full-brightness grayscale: dark adaptation is irrelevant in
             # daylight, so skip the red night-vision mask. autocontrast lifts a
@@ -198,9 +200,30 @@ class UIAlignDaytime(UIModule):
 
         if not self.fine_mode:
             self._draw_quadrant_grid()
-        self._draw_crosshair(self.selector)
+        else:
+            # Show the keypad in its physical orientation, away from the mark.
+            for digit, (dx, dy) in FINE_STEPS.items():
+                self.draw.text(
+                    (self.display_class.resX - 17 + dx * 9, 28 + dy * 11),
+                    str(digit),
+                    font=self.fonts.small.font,
+                    anchor="mm",
+                    fill=WHITE,
+                    stroke_width=1,
+                    stroke_fill="black",
+                )
         self._draw_exposure_label()
+        self.draw.text(
+            (self.display_class.resX - 4, 2),
+            f"{2**self.quadrant_round}x",
+            anchor="ra",
+            font=self.fonts.small.font,
+            fill=WHITE,
+            stroke_width=1,
+            stroke_fill="black",
+        )
         self._draw_hint(_("{icon} SAVE  0 CANCEL").format(icon=self._SQUARE_))
+        self._draw_crosshair(self.selector)
 
     def _draw_inactive_overlay(self):
         # Show the current saved alignment point for context, then the start hint.
@@ -213,33 +236,38 @@ class UIAlignDaytime(UIModule):
         self._draw_hint(_("  {icon} START ALIGN").format(icon=self._SQUARE_))
 
     def _draw_quadrant_grid(self):
-        """Draw the 2x2 grid over the current region with corner labels."""
-        x0, y0, x1, y1 = (round(v) for v in self.region)
-        mx = round((x0 + x1) / 2)
-        my = round((y0 + y1) / 2)
-
-        self.draw.rectangle([x0, y0, x1 - 1, y1 - 1], outline=GRID)
-        self.draw.line([mx, y0, mx, y1], fill=GRID)
-        self.draw.line([x0, my, x1, my], fill=GRID)
-
-        # Corner digit in the top-left of each cell.
-        cells = {7: (x0, y0), 9: (mx, y0), 1: (x0, my), 3: (mx, my)}
-        for digit, (cx, cy) in cells.items():
-            self.draw.text(
-                (cx + 3, cy + 2),
-                str(digit),
-                font=self.fonts.bold.font,
-                fill=WHITE,
+        """Mark the four quadrants and bracket the overlapping centre crop."""
+        w, h = self.display_class.resX, self.display_class.resY
+        mx, my = w // 2, h // 2
+        self.draw.line([mx, 0, mx, h], fill=GRID)
+        self.draw.line([0, my, w, my], fill=GRID)
+        for digit, x, y in ((7, 1, 1), (9, 3, 1), (1, 1, 3), (3, 3, 3)):
+            cx, cy = x * w // 4, y * h // 4
+            self.draw.line(
+                [(cx + (2 - x) * 7, cy), (cx, cy), (cx, cy + (2 - y) * 7)], fill=WHITE
             )
+            self._draw_digit(digit, cx + (x - 2) * 10, cy)
+        self._draw_digit(5, mx + 13, my - 11)
+
+    def _draw_digit(self, digit, x, y):
+        self.draw.text(
+            (x, y),
+            str(digit),
+            anchor="mm",
+            font=self.fonts.bold.font,
+            fill=WHITE,
+            stroke_width=1,
+            stroke_fill="black",
+        )
 
     def _draw_crosshair(self, pos):
         """Draw a centred cross (with a gap) at a display-space point."""
         x = round(pos[0])
         y = round(pos[1])
-        self.draw.line([x, y - 8, x, y - 3], fill=WHITE)
-        self.draw.line([x, y + 3, x, y + 8], fill=WHITE)
-        self.draw.line([x - 8, y, x - 3, y], fill=WHITE)
-        self.draw.line([x + 3, y, x + 8, y], fill=WHITE)
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            arm = (x + 3 * dx, y + 3 * dy, x + 8 * dx, y + 8 * dy)
+            self.draw.line(arm, fill="black", width=3)
+            self.draw.line(arm, fill=WHITE)
 
     def _exposure_text(self):
         if self.exposure_mode == "auto":
@@ -258,7 +286,9 @@ class UIAlignDaytime(UIModule):
             (2, 1),
             self._exposure_text(),
             font=self.fonts.small.font,
-            fill=GRID,
+            fill=WHITE,
+            stroke_width=1,
+            stroke_fill="black",
         )
 
     def _draw_hint(self, text):
@@ -267,6 +297,8 @@ class UIAlignDaytime(UIModule):
             text,
             font=self.fonts.base.font,
             fill=WHITE,
+            stroke_width=1,
+            stroke_fill="black",
         )
 
     # ------------------------------------------------------------------ #
@@ -275,10 +307,9 @@ class UIAlignDaytime(UIModule):
 
     def _select_quadrant(self, corner):
         self.region = quadrant_subrect(self.region, corner)
-        self.selector = rect_center(self.region)
+        self.selector = (self.display_class.centerX, self.display_class.centerY)
         self.quadrant_round += 1
         if self.quadrant_round >= MAX_QUADRANT_ROUNDS:
-            # Cells are at the legibility floor -- finish with fine nudges.
             self.fine_mode = True
         self.update(force=True)
 
@@ -311,6 +342,7 @@ class UIAlignDaytime(UIModule):
         target_pixel = display_to_native(
             self.selector,
             (self.display_class.resX, self.display_class.resY),
+            region=self.region,
         )
         try:
             self.config_object.save_target_pixel(target_pixel)
@@ -337,10 +369,7 @@ class UIAlignDaytime(UIModule):
         if not self.started:
             self.started = True
             self.alignment_scope = self.config_object.alignment_scope()
-            self.fine_mode = False
-            self.quadrant_round = 0
-            self.region = (0, 0, self.display_class.resX, self.display_class.resY)
-            self.selector = (self.display_class.centerX, self.display_class.centerY)
+            self._reset_zoom()
             self.update(force=True)
         else:
             self._save_alignment()
@@ -350,7 +379,12 @@ class UIAlignDaytime(UIModule):
             # Cancel / exit without changing the alignment.
             self._cancel()
             return
-        if self.started and not self.fine_mode and number in QUADRANT_KEYS:
+        if not self.started:
+            return
+        if self.fine_mode:
+            if number in FINE_STEPS:
+                self._arrow(*FINE_STEPS[number])
+        elif number in QUADRANT_KEYS:
             self._select_quadrant(number)
 
     def key_up(self):
@@ -383,10 +417,7 @@ class UIAlignDaytime(UIModule):
     # ------------------------------------------------------------------ #
 
     def _mm_reset_center(self, marking_menu, menu_item):
-        self.region = (0, 0, self.display_class.resX, self.display_class.resY)
-        self.selector = (self.display_class.centerX, self.display_class.centerY)
-        self.quadrant_round = 0
-        self.fine_mode = False
+        self._reset_zoom()
         self.update(force=True)
         return True  # exit the marking menu
 

@@ -7,6 +7,7 @@ assign a function to a reserved A0 key. Defaults remain separate from bindings.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from multiprocessing import Value
 
 from PiFinder.keyboard_interface import KeyboardInterface as K
 
@@ -116,9 +117,10 @@ class A0Keypad:
     HOLD_SECONDS = 1.0
     REPEAT_SECONDS = 0.08
 
-    def __init__(self, keys: dict[int, Key]):
+    def __init__(self, keys: dict[int, Key], mode=None):
         self.keys = keys
-        self.numeric_mode = False
+        # The UI can switch the hardware decoder before the next matrix scan.
+        self._mode = mode if mode is not None else Value("b", False)
         self._candidates: set[int] = set()
         self._changed: dict[int, float] = {}
         self._pressed: dict[int, tuple[float, Key]] = {}
@@ -126,6 +128,10 @@ class A0Keypad:
         self._held: set[int] = set()
         self._repeated: dict[int, float] = {}
         self._square_used = False
+
+    @property
+    def numeric_mode(self) -> bool:
+        return bool(self._mode.value)
 
     def _event(
         self, index: int, key: Key, pressed: bool, keycode=0, *, repeat=False
@@ -135,8 +141,6 @@ class A0Keypad:
 
         event = make_event(key.code, pressed, keycode, repeat=repeat)
         event.update(key_id=key.identifier, source="MFNavis_A0", matrix_index=index)
-        if index == MODE and pressed:
-            event["numeric_mode"] = self.numeric_mode
         return event
 
     def update(self, raw: set[int], now: float) -> list[dict]:
@@ -170,11 +174,16 @@ class A0Keypad:
             self._alt.discard(index)
             self._held.discard(index)
             self._repeated.pop(index, None)
-        if MODE in added:
-            self.numeric_mode = not self.numeric_mode
+        if added:
+            # All presses in a single scan use the same mode, even if the UI
+            # changes pages while we build the events.
+            with self._mode.get_lock():
+                if MODE in added:
+                    self._mode.value = not self.numeric_mode
+                numeric = self.numeric_mode
         for index in sorted(added, key=lambda i: i != SQUARE):
             key = self.keys[index]
-            if not self.numeric_mode:
+            if not numeric:
                 key = _DEFAULT_MODE_KEYS.get(key.identifier, key)
             # Once pressed, the key keeps its action even across a mode change.
             self._pressed[index] = (now, key)
@@ -188,7 +197,10 @@ class A0Keypad:
                 if key.number is not None and index not in self._alt
                 else 0
             )
-            events.append(self._event(index, key, True, keycode))
+            event = self._event(index, key, True, keycode)
+            if index == MODE:
+                event["numeric_mode"] = numeric
+            events.append(event)
         for index, (started, key) in self._pressed.items():
             if (
                 index not in raw

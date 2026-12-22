@@ -1,15 +1,9 @@
 #!/usr/bin/python
 # -*- coding:utf-8 -*-
 """
-Shared helpers for rendering a native camera frame onto the display.
-
-Both the Focus/Camera preview (``UIPreview``) and the daytime alignment screen
-(``UIAlignDaytime``) need to take the square native camera frame and crop/zoom
-it before scaling it to the (possibly non-square) display resolution. That
-geometry is the part they share; the colour treatment afterwards differs
-(the preview applies a background-anchored stretch + red night-vision mask;
-daytime alignment shows full-brightness grayscale). These helpers cover only
-the shared crop/zoom/resize step so each screen keeps its own colour pipeline.
+Centred crop and zoom for the Focus/Camera preview (UIPreview).
+Daytime alignment uses an arbitrary camera region so that the selected
+point can be mapped back to the original frame.
 """
 
 from PIL import Image
