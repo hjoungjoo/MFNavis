@@ -23,7 +23,9 @@
         128,
         128
       ],
-      "sha256": "af17dcfb1fd33dda7b213d0f5d143929a6fa4398583e5a56ae8e59a2717272ca"
+      "sha256": "f70fd414e9cb749ac79d5a96a30dee17c471475b8aad43de33b3e6aeec673ab0",
+      "source_commit": "95129dffef37bbd3123bce7dcb6ee5e49baf4d23",
+      "source_changes": "Main menu with Chart directly after Start (six top-level items)"
     },
     {
       "name": "quick_menu",
@@ -34,7 +36,9 @@
         128,
         128
       ],
-      "sha256": "768e196dba3a4c6fe9f20d7b3a29ef9cd4af9b978cca194cb235aaaf815a9dff"
+      "sha256": "db90ad12082f2833d0b028511a126796b1526de5f1d4e80ee163461c4c04daa7",
+      "source_commit": "95129dffef37bbd3123bce7dcb6ee5e49baf4d23",
+      "source_changes": "Main menu with Chart directly after Start (six top-level items)"
     },
     {
       "name": "focus_image",

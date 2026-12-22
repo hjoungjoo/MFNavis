@@ -5,6 +5,7 @@ from PIL import Image
 from PiFinder import utils
 from PiFinder.operation_errors import requires_error_dialog
 from PiFinder.ui.base import UIModule
+from PiFinder.ui.chart import UIChart
 from PiFinder.ui import callbacks, menu_structure
 from PiFinder.ui.object_details import UIObjectDetails
 from PiFinder.displays import DisplayBase
@@ -527,6 +528,8 @@ class MenuManager:
             self.update()
             return
 
+        if number == 5 and isinstance(self.stack[-1], UIChart):
+            return self.key_goto()
         self.stack[-1].key_number(number)
 
     def key_number_press(self, number):
@@ -536,6 +539,8 @@ class MenuManager:
             self.update()
             return
 
+        if number == 5 and isinstance(self.stack[-1], UIChart):
+            return self.key_goto()
         self.stack[-1].key_number_press(number)
 
     def key_number_release(self, number):
@@ -623,8 +628,6 @@ class MenuManager:
         pass
 
     def key_long_right(self):
-        if not self.stack[-1].allow_object_details:
-            return
         # jump to recent objects
         if self.stack[-1].item_definition.get("label") != "object_details":
             recent_list = self.ui_state.recent_list()

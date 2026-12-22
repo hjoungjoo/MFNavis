@@ -1,20 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1380" height="365" viewBox="0 0 1380 365" role="img">
-<title>Common keypad navigation</title>
-<rect width="1380" height="365" fill="white"/>
-<text x="28" y="46" fill="#a53240" font-family="DejaVu Sans,Arial,sans-serif" font-size="28">MFNavis / Common controls (schematic)</text>
-<rect x="125" y="82" width="94" height="65" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
-<text x="133" y="121" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="20">UP</text>
-<rect x="25" y="167" width="94" height="65" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
-<text x="33" y="206" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="20">LEFT</text>
-<rect x="125" y="252" width="94" height="65" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
-<text x="133" y="291" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="20">DOWN</text>
-<rect x="225" y="167" width="94" height="65" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
-<text x="233" y="206" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="20">RIGHT</text>
-<rect x="125" y="167" width="94" height="65" rx="12" fill="#a53240" stroke="#ced8e1" stroke-width="2"/>
-<text x="133" y="206" fill="#ffffff" font-family="DejaVu Sans,Arial,sans-serif" font-size="20">SQUARE</text>
-<text x="400" y="115" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">UP / DOWN: choose an item</text>
-<text x="400" y="162" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">RIGHT: open / select   LEFT: go back</text>
-<text x="400" y="209" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">Hold LEFT: return to MFNavis menu</text>
-<text x="400" y="256" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">Hold SQUARE: Quick Menu</text>
-<text x="400" y="303" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">SQUARE + PLUS / MINUS: LCD brightness</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1380" height="395" viewBox="0 0 1380 395" role="img">
+<title>MFNavis A0 keypad and joystick controls</title>
+<rect width="1380" height="395" fill="white"/>
+<text x="28" y="46" fill="#a53240" font-family="DejaVu Sans,Arial,sans-serif" font-size="28">MFNavis / A0 keypad</text>
+<rect x="28" y="78" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="59" y="118" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">A7</text>
+<rect x="136" y="78" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="167" y="118" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">&lt;8</text>
+<rect x="244" y="78" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="275" y="118" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">&gt;9</text>
+<rect x="28" y="154" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="59" y="194" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">B4</text>
+<rect x="136" y="154" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="167" y="194" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">G5</text>
+<rect x="244" y="154" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="275" y="194" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">+6</text>
+<rect x="28" y="230" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="59" y="270" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">C1</text>
+<rect x="136" y="230" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="167" y="270" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">S2</text>
+<rect x="244" y="230" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="275" y="270" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">-3</text>
+<rect x="28" y="306" width="96" height="64" rx="12" fill="#a53240" stroke="#ced8e1" stroke-width="2"/>
+<text x="68" y="346" fill="#ffffff" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">M</text>
+<rect x="136" y="306" width="96" height="64" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
+<text x="167" y="346" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">X0</text>
+<rect x="244" y="306" width="96" height="64" rx="12" fill="#a53240" stroke="#ced8e1" stroke-width="2"/>
+<text x="275" y="346" fill="#ffffff" font-family="DejaVu Sans,Arial,sans-serif" font-size="30">□</text>
+<text x="390" y="98" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">M   Function / Number mode    G5   GoTo / 5</text>
+<text x="390" y="149" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">L   Hold to move the mount, release to stop</text>
+<text x="390" y="200" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">R   Up / Down to choose, Right to open, Left to go back</text>
+<text x="390" y="251" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">Hold R Left to return to the main menu</text>
+<text x="390" y="302" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">Hold □ for the quick menu</text>
+<text x="390" y="353" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="25">Function mode   □ + Plus / Minus adjusts OLED brightness</text>
 </svg>

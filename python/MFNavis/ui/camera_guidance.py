@@ -9,29 +9,33 @@ from PiFinder import utils
 from PiFinder.solver_frame_map import map_target_pixel_to_frame
 
 
-def render_camera_view(screen, camera_image, color, zoom_level, target_pixel, *, top=0):
-    """Draw the rotated 512-space preview; return (reticle centre, image side).
-
-    Zoom stays centred on the saved alignment pixel, padding sensor edges in
-    black. ``top`` reserves the Push title bar; Finder uses the whole screen.
-    """
-    width, height = screen.size
-    side = min(width, height - top)
-    left = (width - side) // 2
-    image_top = top + (height - top - side) // 2
+def preview_crop(zoom_level, target_pixel):
+    """Origin and size of the square sampled from the rotated 512px frame."""
     valid_target = (
         target_pixel is not None
         and len(target_pixel) == 2
         and all(math.isfinite(v) and 0 <= v < 512 for v in target_pixel)
     )
-    crop_size = 512 / 2**zoom_level
-    crop_x = crop_y = (512 - crop_size) / 2
+    size = 512 / 2**zoom_level
+    if zoom_level > 0 and valid_target:
+        y, x = target_pixel
+        return x + 0.5 - size / 2, y + 0.5 - size / 2, size, True
+    return (512 - size) / 2, (512 - size) / 2, size, valid_target
+
+
+def render_camera_view(screen, camera_image, color, zoom_level, target_pixel, *, top=0):
+    """Draw the rotated 512-space preview; return (reticle centre, image side).
+
+    Zoom stays centred on the saved alignment pixel, padding sensor edges in
+    black. ``top`` reserves space for the Push title bar.
+    """
+    width, height = screen.size
+    side = min(width, height - top)
+    left = (width - side) // 2
+    image_top = top + (height - top - side) // 2
+    crop_x, crop_y, crop_size, valid_target = preview_crop(zoom_level, target_pixel)
     frame = camera_image.copy().convert("L")
     if zoom_level > 0:
-        if valid_target:
-            y, x = target_pixel
-            crop_x = x + 0.5 - crop_size / 2
-            crop_y = y + 0.5 - crop_size / 2
         scale = crop_size / side
         frame = frame.transform(
             (side, side),

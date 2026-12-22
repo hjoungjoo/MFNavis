@@ -16,7 +16,7 @@
 <rect x="330" y="168" width="285" height="56" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
 <text x="347" y="204" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="23">Chart</text>
 <polyline points="615,194 647,194" fill="none" stroke="#ced8e1" stroke-width="3"/>
-<text x="663" y="192" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Live sky chart / Zoom / Center object</text>
+<text x="663" y="192" fill="#596a7b" font-family="DejaVu Sans,Arial,sans-serif" font-size="21">Live sky chart / Zoom / Center object details</text>
 <polyline points="295,280 330,280" fill="none" stroke="#ced8e1" stroke-width="3"/>
 <rect x="330" y="254" width="285" height="56" rx="12" fill="#f6f8fa" stroke="#ced8e1" stroke-width="2"/>
 <text x="347" y="290" fill="#243345" font-family="DejaVu Sans,Arial,sans-serif" font-size="23">Objects</text>

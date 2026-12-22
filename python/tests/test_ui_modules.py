@@ -116,7 +116,7 @@ _COMMAND_QUEUE_KEYS = (
 )
 
 # Modules that need the Hipparcos catalogue to construct (build plot.Starfield)
-_HIP_REQUIRED = {"UIChart", "UIFinder", "UIAlign"}
+_HIP_REQUIRED = {"UIChart", "UIAlign"}
 
 # Modules the generic sweep can't fairly exercise, with the reason. These are
 # still constructed and covered by the completeness guard -- only the key sweep
@@ -353,6 +353,13 @@ def _fast_timezonefinder():
     so a constant-"UTC" stub is fine.
     """
     with mock.patch("PiFinder.state.TimezoneFinder", _StubTimezoneFinder):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _restore_ui_language():
+    """The Language menu installs its translation in builtins for the entire process."""
+    with mock.patch.object(builtins, "_", builtins._):
         yield
 
 

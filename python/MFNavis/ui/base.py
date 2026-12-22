@@ -57,6 +57,30 @@ INDI_PROBLEM_STATES = {
 }
 
 
+def recent_status(filename):
+    """Use the existing atomic tmpfs snapshots. Idle mount heartbeat is 2 s."""
+    try:
+        data = json.loads((utils.runtime_dir / filename).read_text())
+        if isinstance(data, dict) and 0 <= time.time() - float(data["updated"]) < 5:
+            return data
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return {}
+
+
+def mount_ready(mount):
+    state = str(mount.get("state", ""))
+    return (
+        mount.get("connection_established") is True
+        and mount.get("mount_connected", True) is True
+        and state not in INDI_PROBLEM_STATES
+        and state
+        not in {"", "idle", "connecting", "recovering", "unknown", "stopped_service"}
+        and not state.endswith("_failed")
+        and not mount.get("sync_fault_recovery_pending")
+    )
+
+
 class GuideKeyMixin:
     """Keyboard guide controls for passive LCD screens.
 
@@ -169,7 +193,6 @@ class UIModule:
     show_overlay: Callable[[Image.Image, float], None] | None = None
     __title__ = "BASE"
     __help_name__ = ""
-    allow_object_details = True
     __uuid__ = str(uuid.uuid1()).split("-")[0]
     _config_options: dict
     _CAM_ICON = ""
@@ -918,8 +941,8 @@ class UIModule:
         5=GoTo, 7=Sync, 9=Speed+, 3=Speed-.
 
         Directional keys (2/4/6/8) are handled as hold-to-move by _mount_key_*,
-        not here. GoTo (5) needs an explicit ``target`` (ra, dec) — the screen
-        that owns a selected object (Object Details) passes it. On plain menus /
+        not here. GoTo (5) needs an explicit ``target`` (ra, dec) — Chart and
+        Object Details supply it. On plain menus /
         status screens there is no selected object, so 5 does nothing. Returns
         True if the mount was addressed.
         """
@@ -943,7 +966,7 @@ class UIModule:
         elif number == 1:
             self._toggle_goto_method()
         elif number == 5:
-            # GoTo is only available where an object is selected. Without a
+            # Chart can also supply a coordinate without a catalog object. Without a
             # target (plain menus / status) the key is unused.
             if target is None:
                 return False

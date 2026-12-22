@@ -273,11 +273,10 @@ class KeyboardDispatcher:
                 if pressed:
                     self.controls.execute(action)
                 return True
-        if identifier in LEFT_JOG:
-            if self.controls is None or not self.controls.connected():
-                return True
-            if pressed:
-                self.controls.cancel_pending_goto()
+        if identifier in LEFT_JOG and (
+            self.controls is None or not self.controls.connected()
+        ):
+            return True
         if (
             self.controls is not None
             and identifier in FUNCTION_LABELS

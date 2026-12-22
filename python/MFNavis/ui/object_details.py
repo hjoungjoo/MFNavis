@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from pydeepskylog.exceptions import InvalidParameterError
 
+from PiFinder.ui.camera_chart import CameraChart
 from PiFinder.ui.camera_guidance import (
     camera_fov,
     draw_pointer,
@@ -137,6 +138,10 @@ class UIObjectDetails(UIModule):
     __title__ = "OBJECT"
     __ACTIVATION_TIMEOUT = 10
 
+    _camera_chart = None
+    _chart_overlay = False
+    _chart_visible = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -151,6 +156,11 @@ class UIObjectDetails(UIModule):
             self.object_list, self.object, self.item_definition.get("object_index")
         )
         self.object_display_mode = DM_CAMERA
+        field = self.item_definition.get("chart_starfield")
+        if field is not None:
+            self._camera_chart = CameraChart(
+                field, self.object_list, self.item_definition.get("chart_imu_pose")
+            )
         self.object_image = None
 
         # Marking Menu - Just default help for now
@@ -1011,11 +1021,39 @@ class UIObjectDetails(UIModule):
             top=top,
         )
 
+        self._chart_visible = False
+        if center is not None or self._chart_overlay:
+            if not hasattr(self, "_camera_optics"):
+                self._camera_optics = OpticalTrainResolver()
+            fov = self._camera_optics.resolve(
+                self.shared_state.camera_type(),
+                self.shared_state.camera_lens(),
+                manual_focal_from_state(self.shared_state),
+            ).fov_degrees
+            solution = self.shared_state.solution()
+            fov = camera_fov(solution, fov)
+            if self._chart_overlay:
+                self._chart_visible = self._camera_chart.draw(
+                    self.screen,
+                    solution,
+                    fov,
+                    target,
+                    self.camera_zoom_level,
+                    top,
+                    side,
+                    self.object,
+                    self.config_object,
+                    PUSH_SOLVE_STALE_SECONDS,
+                )
+
         # Dim the text bands enough for readability while retaining the image.
         header = (
             f"{zoom_factor}x  "
             f"{_(OBJ_TYPES.get(self.object.obj_type, 'Unknown'))}  {self.object.const}"
         )
+        if self._chart_overlay:
+            label = "IMU MAP" if self._camera_chart.estimated else "MAP"
+            header = (label if self._chart_visible else "MAP?") + " " + header
         header_bottom = (
             top
             + self._push_text_height(self.fonts.small.font, header)
@@ -1051,14 +1089,6 @@ class UIObjectDetails(UIModule):
         # no extra camera or telescope rotation should be applied here.
         if center is not None:
             cx, cy = center
-            if not hasattr(self, "_camera_optics"):
-                self._camera_optics = OpticalTrainResolver()
-            fov = self._camera_optics.resolve(
-                self.shared_state.camera_type(),
-                self.shared_state.camera_lens(),
-                manual_focal_from_state(self.shared_state),
-            ).fov_degrees
-            fov = camera_fov(self.shared_state.solution(), fov)
             draw_reticle(
                 self.draw,
                 (cx, cy),
@@ -1241,6 +1271,7 @@ class UIObjectDetails(UIModule):
         for a module.  Invoked when the square
         key is pressed
         """
+        self._chart_overlay = self._chart_visible = False
         # Cycle: LOCATE -> CAMERA -> POSS -> DESC -> CONTRAST -> LOCATE
         if self.object_display_mode == DM_LOCATE:
             self.object_display_mode = DM_CAMERA
@@ -1383,16 +1414,26 @@ class UIObjectDetails(UIModule):
         self.scroll_object(-1)
 
     def key_left(self):
+        if self._chart_overlay:
+            self._chart_overlay = self._chart_visible = False
+            self.update()
+            return False
         self.maybe_add_to_recents()
         return True
 
     def key_right(self):
-        """
-        When right is pressed, move to
-        logging screen
-        """
+        """From Chart, insert the mapped camera view before the log."""
+        if (
+            self._camera_chart is not None
+            and self.object_display_mode == DM_CAMERA
+            and not self._chart_overlay
+        ):
+            self._chart_overlay = True
+            self.update()
+            return
         self.maybe_add_to_recents()
-        if not self.shared_state.solution().has_pointing():
+        solution = self.shared_state.solution()
+        if solution is None or not solution.has_pointing():
             return
         object_item_definition = {
             "name": _("LOG"),
@@ -1507,6 +1548,10 @@ class UIObjectDetails(UIModule):
             return {
                 "object": object_info,
                 "display_mode": display_modes.get(self.object_display_mode, "unknown"),
+                "chart_overlay": self._chart_overlay,
+                "chart_overlay_visible": self._chart_visible,
+                "chart_overlay_estimated": self._chart_visible
+                and self._camera_chart.estimated,
                 # `is not None`, not truthiness: a Nearby-sorted list arrives as
                 # the NumPy object array get_closest_objects returns, and
                 # bool() on a multi-element array raises. The raise was caught

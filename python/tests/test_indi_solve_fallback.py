@@ -1,6 +1,7 @@
 """GoTo lifecycle across indoor operation and repeated camera outages."""
 
 from queue import Queue
+from types import SimpleNamespace
 
 import pytest
 
@@ -123,6 +124,49 @@ def acknowledge(rig):
     service._tick_state_machine()
     clock[0] += 2
     service._tick_state_machine()
+
+
+@pytest.mark.parametrize("readout,expected", [("On", (110, 30)), ("Off", (100, 20))])
+def test_chart_uses_imu_for_sync_and_displayed_destination_for_goto(
+    rig, monkeypatch, readout, expected
+):
+    import PiFinder.i18n  # noqa: F401
+    from PiFinder.ui import chart
+
+    service, clock, mount, pointing = rig
+    service.config_values.update(
+        indi_goto_allow_unaligned_imu=False, chart_center_object=readout
+    )
+    pointing["imu"]["metadata"].update(
+        heading_reference="startup_magnetic", startup_heading_status="acquired"
+    )
+    mount["connection_established"] = True
+    monkeypatch.setattr(chart, "recent_status", lambda name: mount)
+    page = chart.UIChart.__new__(chart.UIChart)
+    page.config_object = SimpleNamespace(get_option=service.config_values.get)
+    page.shared_state = SimpleNamespace(
+        imu=lambda: SimpleNamespace(is_usable=lambda: True)
+    )
+    page.solution = SimpleNamespace(estimate_time=clock[0])
+    page._chart_imu_epoch = clock[0]
+    page._chart_center = (100, 20)
+    page._center_tracker = SimpleNamespace(
+        center_object=SimpleNamespace(ra=110, dec=30)
+    )
+    guide = Queue()
+    page.command_queues = {
+        "goto_guide": guide,
+        "mountcontrol": service.mountcontrol_queue,
+    }
+    page.message = lambda *args: None
+    page.key_goto()
+    service.handle_command(guide.get_nowait())
+    command = commands(service)[-1]
+    assert command["type"] == "sync_and_goto"
+    assert command["pointing_source"] == "imu_provisional"
+    assert (command["sync_ra"], command["sync_dec"]) == (100, 20)
+    assert (command["ra"], command["dec"]) == expected
+    assert service.phase == "native_goto"
 
 
 def test_initial_indoor_goto_uses_provisional_imu_and_verified_transaction(rig):

@@ -12,7 +12,7 @@ from PiFinder import a0_controls, keyboard_mapping, pos_server
 from PiFinder.board_config import A0_MODE
 from PiFinder.keyboard_interface import KeyboardInterface as K
 from PiFinder.keypad_a0 import A0Keypad, MODE, matrix_keys
-from PiFinder.ui.finder import UIFinder
+from PiFinder.ui.chart import UIChart
 from PiFinder.ui.indi import UIIndiGuide, UIIndiMultiPointAlign
 from PiFinder.ui.object_details import UIObjectDetails
 from PiFinder.ui.object_list import UIObjectList
@@ -62,11 +62,10 @@ def rig(monkeypatch):
 
     def screen(cls):
         page = cls.__new__(cls)
+        if cls is UIChart:
+            page._chart_center = None
         if cls is UIObjectDetails:
             page.object = SimpleNamespace(ra=42, dec=0)
-        if cls is UIFinder:
-            page._goto_due_at = None
-            page._displayed_center = None
         page.config_object = config
         page.command_queues = queues
         page.message = Mock()
@@ -121,7 +120,7 @@ def test_loss_during_jog_stops_keepalives_and_does_not_restart(rig):
 def test_corner_keys_only_block_mount_shortcuts(rig):
     rig.tap(MODE)
     for index, digit in [(17, 7), (19, 9), (7, 1), (9, 3)]:
-        for cls in (UIObjectDetails, UITextMenu, UIIndiGuide, UIFinder):
+        for cls in (UIObjectDetails, UITextMenu, UIIndiGuide):
             rig.screen(cls)
             assert rig.tap(index) == [None, None]
         for cls in (UIObjectList, UIRADecEntry):
@@ -204,9 +203,8 @@ def test_alignment_and_goto_follow_target_and_connection(rig):
     assert rig.leds()[7] == rig.leds()[5] == "dim"
 
 
-def test_stop_cancels_held_jog_and_pending_finder_even_without_connection(rig):
-    page = rig.screen(UIFinder)
-    page._goto_due_at = 45
+def test_stop_cancels_held_jog_on_chart_even_without_connection(rig):
+    rig.screen(UIChart)
     rig.press(0)
     rig.commands.get_nowait()
     rig.mount["connection_established"] = False
@@ -214,7 +212,6 @@ def test_stop_cancels_held_jog_and_pending_finder_even_without_connection(rig):
     rig.press(0, 3)
     rig.manager.tick(25)
     rig.press()
-    assert page._goto_due_at is None
     for q in (rig.commands, rig.goto):
         assert q.get_nowait() == dict(type="stop_movement", stop_tracking=True)
         assert q.empty()
@@ -227,14 +224,42 @@ def test_non_target_does_not_align_or_slew_and_capture_suppresses_stop(rig):
     rig.tap(3)
     assert rig.manager.take_captured() == "A0_F0"
     assert rig.goto.empty() and rig.commands.empty()
-    page = rig.screen(UIFinder)
-    page._displayed_center = (12, 20)
-    page._chart_pointing_source = "imu"
+
+
+@pytest.mark.parametrize("source", ["imu", "solve"])
+def test_chart_goto_and_led_use_the_same_target_without_changing_align(
+    rig, source, monkeypatch
+):
+    page = rig.screen(UIChart)
+    rig.menu.key_goto.side_effect = page.key_goto
+    monkeypatch.setattr("PiFinder.ui.chart.recent_status", lambda name: rig.mount)
+    assert rig.leds()[7] == "dim"
     rig.tap(13)
-    rig.menu.key_goto.assert_not_called()
-    page._chart_pointing_source = "solve"
+    assert rig.goto.empty()
+    page._chart_center = (12, 20)
+    page._chart_imu_epoch = time.time() if source == "imu" else None
+    page.solution = SimpleNamespace(estimate_time=time.time())
+    page.shared_state = SimpleNamespace(
+        imu=lambda: SimpleNamespace(is_usable=lambda: True)
+    )
+    page._center_tracker = SimpleNamespace(center_object=SimpleNamespace(ra=13, dec=21))
+    assert rig.leds()[7] == "on"
+    assert rig.controls.alignment_target() is None
     rig.tap(13)
-    rig.menu.key_goto.assert_called_once()
+    assert rig.goto.get_nowait() == dict(type="goto_target", ra=13, dec=21)
+    rig.values["chart_center_object"] = "Off"
+    rig.tap(13)
+    assert rig.goto.get_nowait() == dict(type="goto_target", ra=12, dec=20)
+    rig.values["session.indi_goto_method"] = "off"
+    assert rig.leds()[7] == "dim"
+    rig.tap(13)
+    rig.mount["tracking_enabled"] = True
+    assert rig.leds()[7] == "blink"
+    rig.mount["connection_established"] = False
+    rig.values["session.indi_goto_method"] = "mfnavis"
+    assert rig.leds()[7] == "dim"
+    rig.tap(13)
+    assert rig.goto.empty() and rig.commands.empty()
 
 
 def test_keypad_alignment_is_session_only_and_ignores_socket_target(monkeypatch):

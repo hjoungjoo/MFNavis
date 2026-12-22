@@ -21,7 +21,7 @@ from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.ui.camera_guidance import draw_reticle
 from PiFinder.obj_types import OBJ_TYPE_MARKERS
 from PiFinder import plot
-from PiFinder.ui.base import UIModule
+from PiFinder.ui.base import UIModule, mount_ready, recent_status
 from PiFinder import calc_utils, gps_time_sync, timez
 from PiFinder.composite_object import MagnitudeObject
 from PiFinder.nearby import ClosestObjectsFinder
@@ -36,6 +36,7 @@ from PiFinder.ui.ui_utils import TextLayouterScroll
 from PiFinder.pointing_coordinate_service import PointingCoordinateService, valid_radec
 from PiFinder.state import Location
 from PiFinder.types.positioning import (
+    IMU_SAMPLE_MAX_AGE_SECONDS,
     Pointing,
     PointingAxis,
     PointingEstimate,
@@ -84,6 +85,7 @@ class UIChart(UIModule):
 
     __title__ = "CHART"
     __help_name__ = "chart"
+    zero_is_stop = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -120,11 +122,7 @@ class UIChart(UIModule):
         # The finished chart, cached so the readout strip can be repainted every
         # frame -- the starfield under it is only redrawn on a new solve.
         self._chart_backdrop = None
-        self._center_arrow_px = (
-            int(self.fonts.base.font.getlength(self._RIGHT_ARROW))
-            if self.allow_object_details
-            else 0
-        )
+        self._center_arrow_px = int(self.fonts.base.font.getlength(self._RIGHT_ARROW))
 
         # Marking menu definition
         self.marking_menu = MarkingMenu(
@@ -487,13 +485,12 @@ class UIChart(UIModule):
         self.screen.paste(self._chart_backdrop.crop(box), (box[0], box[1]))
 
         self._center_scroller.draw((0, strip_y))
-        if self.allow_object_details:
-            self.draw.text(
-                (self.display_class.resX - self._center_arrow_px, strip_y),
-                self._RIGHT_ARROW,
-                font=font.font,
-                fill=self.colors.get(255),
-            )
+        self.draw.text(
+            (self.display_class.resX - self._center_arrow_px, strip_y),
+            self._RIGHT_ARROW,
+            font=font.font,
+            fill=self.colors.get(255),
+        )
 
     def active(self):
         """
@@ -506,7 +503,53 @@ class UIChart(UIModule):
         # Selection/settings can change behind this cached, stateful chart
         # even when the pointing timestamp has not advanced.
         self.last_update = 0
+        self._chart_center = None  # Wait for the first frame after returning.
         self._build_center_scroll()
+
+    def goto_target(self):
+        """Return the target on the displayed frame for both G and its LED."""
+        if self._chart_center is None or self.solution is None:
+            return None
+        if not self._fresh_pointing(self.solution, self._chart_imu_epoch is not None):
+            return None
+        obj = (
+            self._center_tracker.center_object
+            if self._center_readout_enabled()
+            else None
+        )
+        coords = (
+            valid_radec(obj.ra, obj.dec)
+            if obj is not None
+            else valid_radec(*self._chart_center)
+        )
+        return (coords, obj) if coords is not None else None
+
+    def key_goto(self):
+        # Numeric input can arrive without going through A0Controls.
+        if (
+            self._mount_control_queue() is None
+            or self._goto_guide_queue() is None
+            or not mount_ready(recent_status("mount_control_status.json"))
+        ):
+            self.message(_("Mount offline"), 1)
+            return
+        target = self.goto_target()
+        if target is None:
+            self.message(_("No target"), 1)
+            return
+        if self._chart_imu_epoch is not None:
+            imu = self.shared_state.imu()
+            if imu is None or not imu.is_usable():
+                self.message(_("No target"), 1)
+                return
+        coords, obj = target
+        self._mount_command(5, target=coords, target_object=obj)
+
+    def key_number(self, number):
+        if number == 5:
+            self.key_goto()
+        elif number == 0:
+            self._mount_command(0)
 
     def key_right(self):
         """
@@ -520,7 +563,7 @@ class UIChart(UIModule):
         """
         from PiFinder.ui.object_details import UIObjectDetails
 
-        if not self.allow_object_details or not self._center_readout_enabled():
+        if not self._center_readout_enabled():
             return
         obj = self._center_tracker.center_object
         if obj is None:
@@ -534,6 +577,9 @@ class UIChart(UIModule):
                 # Nearest-first, so UP/DOWN inside details walks outward
                 # through the chart's own markers.
                 "object_list": list(self._center_tracker.ranked),
+                # Share the loaded sky catalog, never the chart's screen rotation.
+                "chart_starfield": self.starfield,
+                "chart_imu_pose": self._camera_imu_pose,
                 "label": "object_details",
             }
         )
@@ -612,6 +658,50 @@ class UIChart(UIModule):
             pass
         return None
 
+    def _chart_imu_sample(self, dt):
+        return self._imu_coordinates.imu_sample(
+            self.shared_state,
+            dt,
+            # The chart fallback is independent of SkySafari's display setting.
+            config_get=lambda key, default=None: (
+                True
+                if key == "skysafari_imu_fallback"
+                else self.config_object.get_option(key, default)
+            ),
+            default_location_provider=self._chart_observer_location,
+        )
+
+    def _camera_imu_pose(self):
+        """Use the same live projection as Chart without publishing a solution."""
+        from PiFinder.ui.camera_chart import imu_camera_pose
+
+        sample = self._chart_imu_sample(self.shared_state.datetime() or timez.utc_now())
+        if sample.radec() is None:
+            return None
+        location = self._chart_observer_location()
+        if location is None:
+            return None
+        rotation = getattr(self.shared_state, "solve_image_rotation", lambda: None)()
+        return imu_camera_pose(sample, location.lat, rotation)
+
+    @staticmethod
+    def _fresh_pointing(solution, raw_imu=False):
+        # Match the GoTo service's camera and integrated IMU age windows.
+        stamp = solution.estimate_time
+        if stamp is None or not math.isfinite(stamp):
+            return False
+        now = time.time()
+        if raw_imu:
+            return 0 <= now - stamp <= IMU_SAMPLE_MAX_AGE_SECONDS
+        observed = getattr(solution, "imu_observed_time", None)
+        if observed is not None and observed >= stamp and 0 <= now - observed <= 5:
+            return True  # Stationary, still being observed by the integrator.
+        imu = getattr(solution, "solve_source", None) in (
+            SolveSource.IMU,
+            SolveSource.CAMERA_FAILED,
+        )
+        return 0 <= now - stamp <= (5 if imu else 12)
+
     def _chart_solution(self):
         """Prefer plate-anchored estimates, then project the absolute IMU.
 
@@ -624,12 +714,9 @@ class UIChart(UIModule):
         solution = self.shared_state.solution()
         if solution is not None and solution.has_pointing():
             aligned = solution.pointing.aligned.estimate
-            timestamp = solution.estimate_time
-            if (
-                valid_radec(aligned.RA, aligned.Dec) is not None
-                and timestamp is not None
-                and math.isfinite(timestamp)
-            ):
+            if valid_radec(
+                aligned.RA, aligned.Dec
+            ) is not None and self._fresh_pointing(solution):
                 source = getattr(solution, "solve_source", None)
                 self._chart_pointing_source = (
                     "imu"
@@ -640,17 +727,7 @@ class UIChart(UIModule):
 
         self._chart_pointing_source = None
         dt = self.shared_state.datetime() or timez.utc_now()
-        sample = self._imu_coordinates.imu_sample(
-            self.shared_state,
-            dt,
-            # The chart fallback is independent of SkySafari's display setting.
-            config_get=lambda key, default=None: (
-                True
-                if key == "skysafari_imu_fallback"
-                else self.config_object.get_option(key, default)
-            ),
-            default_location_provider=self._chart_observer_location,
-        )
+        sample = self._chart_imu_sample(dt)
         radec = sample.radec()
         if radec is None or valid_radec(*radec) is None:
             return None

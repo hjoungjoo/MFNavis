@@ -76,22 +76,25 @@ prepared before reboot. Missing headers or build failures stop installation.
 Code-only updates remain code-only: use full setup or
 `sudo bash scripts/install_imx678.sh --install` for driver updates.
 
-**MFNavis_A0 keypad detection:** at startup, release GPIO12 reset and read
-register `0x10` at I2C address `0x5B`. ID `0x23` selects the AW9523BTQR driver
-and persists `"board_mode": "MFNavis_A0"` in `~/MFNavis_data/config.json`.
-This uses the actual chip, not the CM5 model string. Reprobe on each startup;
-unchanged modes do not rewrite the file. An absent chip selects and saves
-`legacy` with the existing GPIO13 PWM, regardless of the previously saved mode.
-Switching legacy → A0 → legacy requires no manual option or config deletion.
-A missing ACK is retried three times. Bus faults, permission errors and timeouts
-are not interpreted as absence: preserve the saved mode and disable illumination.
+**MFNavis_A0 board identification and keypad lighting** (2026-12-22, `95129dff`)
 
-Detection lives in `python/MFNavis/keypad_led.py`; shared mode names and the
-`get_board_mode(cfg)` accessor live in `python/MFNavis/board_config.py`.
-Future A0-specific behavior should use that accessor, not infer a carrier from
-the CPU model. Detection itself changes only `board_mode`. Legacy keeps the
-existing settings; A0 uses the FRAM synchronization policy below. Power off before replacing
-boards; identification runs on the next application startup.
+At startup, [detect_board_mode](../../python/MFNavis/hardware_detect.py) checks for
+I2C acknowledgements from both the BNO086 (`0x4B`) and FRAM (`0x50`). Both must
+respond for `MFNavis_A0`. If either address fails to acknowledge after three
+attempts, the result is `legacy`. Bus errors, permission failures and lock
+timeouts leave the saved mode intact. [Startup](../../python/MFNavis/main.py)
+saves `board_mode` when it changes. A0 uses the FRAM synchronization policy
+below. Power off before replacing a board. Detection runs again at startup.
+
+The [lighting driver](../../python/MFNavis/keypad_led.py) selects `WS2812Keypad`
+on GPIO12 with RP1 PIO for A0 and `PWMKeypad` on GPIO13 for legacy hardware.
+Lighting failures preserve the detected board mode. LEDs 1–12 indicate button
+states. LEDs 13–16 indicate R, number mode, location/time and L respectively.
+
+**A0 controls** start in function mode. Press M (SW3) to switch between function
+and number modes. Use L (SW1) for manual motion of a connected, enabled mount
+and R (SW2) for navigation. See [the user manual](../manual/user_manual_en.md)
+chapters 3 and 5 and the [physical key and LED layout](../MFNAVIS_A0_KEYPAD_ko.md).
 
 **A0 IMU selection:** the same detected `board_mode` selects BNO086 at I2C1
 address `0x4B` on A0, and BNO055 on legacy boards. Normal installation includes
@@ -117,8 +120,8 @@ priority.
 runtime `.venv-trixie` for both IMU drivers. The packages
 are verified through package metadata without importing GPIO drivers or requiring
 connected sensors. A shared helper normalizes Pi 5/CM5 I2C1 to 400 kHz and retains
-software I2C3 on earlier Pis. Full updates apply this and the GPIO12 AW9523 reset
-reservation after legacy migrations. Camera/fan settings and user configuration
+software I2C3 on earlier Pis. Full updates apply this and the GPIO12 initial low
+output setting after legacy migrations. Camera/fan settings and user configuration
 are preserved. Reboot when boot settings change. No A0 or IMU installation option
 is needed; application startup detects the carrier and acquires its compass seed.
 
@@ -152,23 +155,10 @@ errors. No magnetic reports arrived after the initial packet drain; only acceler
 gyro, linear acceleration and Game RV reports remained active. The device report is
 `MFNavis_data/test_data/bno086-20261029/startup-heading.json`.
 
-No extra option or package is required. Setup reserves GPIO12 for reset with
-`gpio=12=op,dl,pd`, and prepares only GPIO13 for legacy PWM using
-`dtoverlay=pwm,pin=13,func=4`. A0 never starts PWM output. Old `pwm-2chan`
-settings are removed; reboot after changing boot settings.
-
-The chip uses I2C1 (SDA GPIO2, SCL GPIO3), address `0x5B` (AD0/AD1 HIGH),
-and active-low reset GPIO12 (header pin 32). DIM0..15 correspond to LED1..16.
-Existing keypad offsets, Off, display brightness linkage and quarter-brightness
-sleep behavior remain. GCR ISEL=3 and DIM<=128 limit each LED to approximately
-4.64 mA typical, based on the
-[AW9523B V2.4 datasheet](https://xpulabs.github.io/files/datasheet/DS_AW9523B_EN_V2.4.pdf).
-The retained menu scale gives approximately 1.20 mA at display brightness 255
-with keypad offset 0, or 2.36 mA with +3. Very dim nonzero settings use DIM=1;
-Off uses DIM=0. All DIM registers are cleared before enabling LED mode.
-Shutdown/SIGTERM or communication failure asserts reset to turn LEDs off.
-A failed A0 initialization disables illumination without stopping navigation;
-a successfully identified A0 is not treated as legacy on an LED write failure.
+**Keypad boot settings** initialize GPIO12 low with `gpio=12=op,dl,pd` and
+prepare GPIO13 for legacy PWM using `dtoverlay=pwm,pin=13,func=4`. A0 sends
+WS2812 data on GPIO12 and leaves PWM inactive. Remove the old `pwm-2chan`
+setting and reboot after boot configuration changes.
 
 When replacing an older CM5 carrier with A0, rerun setup and reboot.
 Code-only updates do not migrate boot settings. On kernel
@@ -183,7 +173,11 @@ source mfnavis_paths.sh
 mfnavis_configure_keypad_boot "$(mfnavis_boot_config_path)"
 ```
 
-Then reboot. Mock tests cover initialization order, all 16 channels, current
+Then reboot.
+
+**Earlier AW9523 board tests** (2026-10-29)
+
+Mock tests covered initialization order, all 16 channels, current
 limits, failure shutdown, menu/sleep integration, chip identification, persistent
 mode reload and boot setup. On 2026-10-29, CM5/A0 hardware passed three
 initialization cycles and acknowledged 12 brightness writes, with chip ID and

@@ -103,7 +103,7 @@ def make_diagrams():
         "MFNavis",
         [
             ("Start", ["Focus / Align / Align (Day) / GPS Status", "INDI *"]),
-            ("Chart", ["Live sky chart / Zoom / Center object"]),
+            ("Chart", ["Live sky chart / Zoom / Center object details"]),
             (
                 "Objects",
                 [
@@ -243,45 +243,51 @@ def make_diagrams():
         if i < len(labels) - 1:
             d.line([(x + 202, 157), (x + 223, 157)], RED)
     d.save("quick_start")
-    d = Diagram(1380, 365, "Common keypad navigation")
-    d.text(28, 18, "MFNavis / Common controls (schematic)", 28, RED)
-    for x, y, label in [
-        (125, 82, "UP"),
-        (25, 167, "LEFT"),
-        (125, 252, "DOWN"),
-        (225, 167, "RIGHT"),
-        (125, 167, "SQUARE"),
-    ]:
-        d.rect(x, y, 94, 65, RED if label == "SQUARE" else "#f6f8fa")
-        d.text(x + 8, y + 19, label, 20, PAPER if label == "SQUARE" else INK)
+    d = Diagram(1380, 395, "MFNavis A0 keypad and joystick controls")
+    d.text(28, 18, "MFNavis / A0 keypad", 28, RED)
+    for row, values in enumerate(
+        [("A7", "<8", ">9"), ("B4", "G5", "+6"), ("C1", "S2", "-3"), ("M", "X0", "□")]
+    ):
+        for col, label in enumerate(values):
+            x, y = 28 + col * 108, 78 + row * 76
+            fixed = label in ("M", "□")
+            d.rect(x, y, 96, 64, RED if fixed else "#f6f8fa")
+            d.text(
+                x + (40 if label == "M" else 31),
+                y + 10,
+                label,
+                30,
+                PAPER if fixed else INK,
+            )
     for i, value in enumerate(
         [
-            "UP / DOWN: choose an item",
-            "RIGHT: open / select   LEFT: go back",
-            "Hold LEFT: return to MFNavis menu",
-            "Hold SQUARE: Quick Menu",
-            "SQUARE + PLUS / MINUS: LCD brightness",
+            "M   Function / Number mode    G5   GoTo / 5",
+            "L   Hold to move the mount, release to stop",
+            "R   Up / Down to choose, Right to open, Left to go back",
+            "Hold R Left to return to the main menu",
+            "Hold □ for the quick menu",
+            "Function mode   □ + Plus / Minus adjusts OLED brightness",
         ]
     ):
-        d.text(400, 90 + i * 47, value, 25)
+        d.text(390, 73 + i * 51, value, 25)
     d.save("common_keys")
     d = Diagram(1380, 390, "INDI Guide numeric direction keys")
     d.text(28, 18, "MFNavis / INDI Guide", 28, RED)
     for row, values in enumerate(
-        [("7", "8 N", "9 +"), ("4 W", "5", "6 E"), ("1", "2 S", "3 -")]
+        [("7", "8 N", "9"), ("4 W", "5", "6 E"), ("1", "2 S", "3")]
     ):
         for col, value in enumerate(values):
             x, y = 28 + col * 105, 86 + row * 87
-            active = value not in ("7", "5", "1")
+            active = value in ("8 N", "4 W", "6 E", "2 S")
             d.rect(x, y, 94, 70, "#f9e9eb" if active else "#f6f8fa")
             d.text(x + 10, y + 19, value, 25, RED if active else MUTED)
     for i, value in enumerate(
         [
             "8 / 2 / 4 / 6: hold to move N / S / W / E",
             "Release direction key: stop manual motion",
-            "9 / 3: speed up / down",
+            "Function mode   < slower / > faster",
             "SQUARE: Sync   0: Guide Correction toggle",
-            "Object details: 5 = GoTo, 0 = Stop + tracking off",
+            "Function mode   X stops motion and tracking",
         ]
     ):
         d.text(390, 87 + i * 49, value, 24, RED if i == 4 else INK)
@@ -298,7 +304,7 @@ def make_html(language):
             "home": "웹 화면으로 돌아가기",
             "language": "Language / 언어",
             "korean": "한국어",
-            "footer": "MFNavis · 사용자 매뉴얼 초안 · 2026년 10월 10일",
+            "footer": "MFNavis · 사용자 매뉴얼 초안 · 2026년 12월 22일",
         },
         "en": {
             "title": "MFNavis User Manual LCD and Web",
@@ -308,7 +314,7 @@ def make_html(language):
             "home": "Back to web interface",
             "language": "Language",
             "korean": "Korean",
-            "footer": "MFNavis · Draft user manual · October 10, 2026",
+            "footer": "MFNavis · Draft user manual · December 22, 2026",
         },
     }[language]
     source = (HERE / f"user_manual_{language}.md").read_text(encoding="utf-8")
@@ -366,6 +372,17 @@ def make_html(language):
         'src="assets/menu_overview.png"',
         'class="menu-overview" src="assets/menu_overview.png"',
     )
+    # Keep the keypad and Chart control tables compact on A4.
+    for chapter in (3, 5):
+        start = content.index(f'<h2 id="chapter-{chapter}">')
+        end = content.index(f'<h2 id="chapter-{chapter + 1}">')
+        content = (
+            content[:start]
+            + '<section class="controls">'
+            + content[start:end]
+            + "</section>"
+            + content[end:]
+        )
     web_start = content.index('<h2 id="chapter-14">')
     web_content = re.sub(
         r"<h3\b[^>]*>[^<]*</h3>\s*<p>(?:(?!</p>).)*</p>\s*"
@@ -446,7 +463,14 @@ button { border: 0; border-radius: 5px; background: #982d3b; color: white; paddi
  html[lang="en"] table { margin: 14px 0 20px; }
  thead { display: table-header-group; } tr { break-inside: avoid; }
  img { max-height: 195mm; object-fit: contain; break-inside: avoid; margin: 14pt auto; }
- .menu-overview { width: 80%; margin: 8pt auto; }
+ #chapter-2 + p + .lcd-gallery { float: left; width: 24%; margin: 8pt 0; }
+ .menu-overview { width: 74%; margin: 8pt 0 8pt auto; }
+ .controls p:has(+ table) { break-after: avoid; }
+ .controls table { margin: 9pt 0; line-height: 1.5; }
+ .controls th, .controls td { padding: 4pt; }
+ .controls .lcd-gallery { margin: 6pt 0; }
+ .controls .lcd-gallery figure { flex-basis: 35mm; }
+ .controls h3 { margin: 12pt 0 6pt; }
  .lcd-gallery { gap: 6mm; margin: 12pt 0; }
  .lcd-gallery figure { flex-basis: 43mm; }
  .lcd-gallery img { margin: 0; max-height: none; }

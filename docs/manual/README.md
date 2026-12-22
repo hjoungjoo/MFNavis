@@ -42,7 +42,8 @@ PDF에는 읽을 수 있는 크기로 캡션과 함께 배치한다. 기기를 �
 주간 정렬은 저장된 장비 카메라 프레임으로 UI를 캡처했다. 위치·시각·SQM·
 마운트 상태는 설명용 예시이며, 연결 성공이나 실제 마운트 동작을 검증한
 기록이 아니다. 각 언어 폴더의 `manifest.json`에 소스 커밋, UI 클래스,
-해상도와 PNG SHA-256을 기록한다.
+해상도와 PNG SHA-256을 기록한다. 일부 화면만 다시 캡처한 경우 해당 항목의
+`source_commit`이 파일 상단의 기본 커밋보다 우선한다. `source_changes`가 있는 화면은 해당 커밋에 설명된 변경을 적용한 상태에서 캡처했다.
 
 캡처 과정은 설정·관측 DB·상태 파일을 임시 폴더로 분리하고, 명령은 소비자가
 없는 큐에 넣는다. 실행 중인 서비스, 카메라, SPI 장치와 연결된 마운트를
@@ -136,12 +137,19 @@ SVG의 텍스트는 별도 벡터 편집기에서도 편집할 수 있다.
 다운로드 범위와 동시 실행 수, 진행 표시·로그, 정지·재개, 서비스 재시작·재부팅
 후 재개를 설명하고 한국어·영문 Tools 캡처와 HTML·PDF를 함께 갱신했다.
 
+2026년 12월 22일에는 작업 트리에서 [A0 본체 키맵](../MFNAVIS_A0_KEYPAD_ko.md)과
+3·5·6·8·9·10장의 키 동작을 대조했다. `main_menu`와 `quick_menu`를 두 언어로
+다시 캡처했다. Guide와 Multi Align의 `9/3` 안내는 실제 UI에 남아 있어
+본체에서 사용할 기능키 `<`와 `>`를 해당 절차에 적었다.
+
 | 확인 대상 | 코드 |
 |---|---|
 | 정적 메뉴와 선택값 | `python/MFNavis/ui/menu_structure.py` |
 | 메뉴 이동·길게 누르기·퀵 메뉴 | `python/MFNavis/ui/menu_manager.py:515`, `python/MFNavis/ui/text_menu.py:144` |
 | INDI 메뉴 표시 조건·장비 목록 | `python/MFNavis/ui/menu_manager.py:94` |
-| LCD 밝기·화면 저장 | `python/MFNavis/main.py:1164` |
+| 본체 모드·키별 LED | `python/MFNavis/keypad_a0.py`, `a0_controls.py`, `keypad_led.py` |
+| Chart와 천체 상세 | `python/MFNavis/ui/chart.py`, `python/MFNavis/ui/object_details.py` |
+| LCD 밝기·화면 저장 | `python/MFNavis/main.py` |
 | 초점 화면 | `python/MFNavis/ui/preview.py:949` |
 | 밤·낮 정렬 | `python/MFNavis/ui/align.py:457`, `python/MFNavis/ui/align_daytime.py:323` |
 | 천체 목록·상세·기록 | `python/MFNavis/ui/object_list.py:855`, `python/MFNavis/ui/object_details.py:984`, `python/MFNavis/ui/log.py:286` |

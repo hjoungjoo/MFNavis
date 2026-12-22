@@ -1,6 +1,6 @@
 # MFNavis User Manual LCD and Web
 
-**Draft user manual · October 10, 2026**
+**Draft user manual · December 22, 2026**
 
 MFNavis identifies stars in camera images to show where your telescope is pointing and guide you toward an observing target. This manual explains how to prepare for observing, find objects, and change settings using the LCD, keypad, and web interface. A connected INDI mount also supports automatic and manual movement. **INDI MOUNT connection and detailed settings are available on the web server's INDI page.** See [chapter 14](#chapter-14) for connecting to the web interface and using each page.
 
@@ -16,7 +16,7 @@ Follow these steps for your first session. **Plate solving** identifies the star
 2. **Check location and time:** Open `Start → GPS Status` and check that a location is available. If GPS is unavailable, use `Tools → Place & Time` to enter your location first, then the time and date.
 3. **Align the observing center:** Center a bright star in the telescope eyepiece and open `Start → Align`. Press `□` to start star selection, use the direction keys to select the same star, then press `□` again.
 4. **Choose an object:** Open `Objects → By Catalog → Messier`. Select an object with `↑ / ↓` and press `→` to open its details.
-5. **Find the object:** Move the telescope using the direction indicators and remaining angle in the details screen. For automatic movement, check the mount connection first, then press `5` in object details. After GoTo completes and the mount tracks the selected object, a rectangular border appears around the Push view.
+5. **Find the object:** Move the telescope using the direction indicators and remaining angle in the details screen. For automatic movement, check the mount connection first, then press `G` in function mode or `5` in number mode in object details. After GoTo completes and the mount tracks the selected object, a rectangular border appears around the Push view.
 6. **Log the observation:** From object details, press `→` to open LOG and enter your ratings. Select the save entry and press `→` to save.
 7. **Shut down:** Select `Tools → Power → Shutdown → Confirm`. Wait for shutdown to finish before switching off power.
 
@@ -45,9 +45,11 @@ There are six top-level menus. Use **Start** before observing, **Chart and Objec
 
 ### 3.1 Buttons and press types
 
-In this manual, `□` means the keypad's **SQUARE** button. A short press means press and release once. A long press means hold until the long-press action runs.
+**MFNavis A0 default controls.** The unit starts in function mode. Press `M` to switch between function and number modes. On `G5`, for example, the first symbol is the function and the second is the digit. `M` and `□` (Square) work in both modes.
 
-![Basic direction-key and square-button controls](assets/common_keys.png)
+**L joystick** moves a connected mount when Mount Control is enabled. Hold up, down, left or right for north, south, west or east. Release to stop manual motion. **R joystick** controls the screen. Arrows in the instructions refer to R. Both center presses are unassigned by default. Hold for one second for a long press.
+
+![Keypad layout and L and R joystick controls](assets/common_keys.png)
 
 | Button | Action in list menus | Other screens |
 |---|---|---|
@@ -55,16 +57,34 @@ In this manual, `□` means the keypad's **SQUARE** button. A short press means 
 | → | Open an entry, select a value, or execute a command | Advance or confirm in entry screens; open the observation log from object details |
 | ← | Go back one level | May move to a previous field or move a reference point during entry or alignment |
 | Hold ← | Return to the top-level menu | Check the screen's cancellation procedure if a task is in progress |
-| Hold → | Open details of the most recently viewed object | Requires a recent object; does not open a new screen while already in object details |
+| Hold → | Open the most recent object | Requires a recent object. Disabled in object details |
 | Short press □ | Depends on the active screen | Switch views or start / confirm alignment. Use → to select ordinary menu entries |
 | Hold □ | Open / close the current screen's quick menu | Available on screens with a quick menu |
-| + / − | Adjust the active screen's function | Zoom the chart, scroll descriptions, and more; see individual procedures |
-| Hold □ and press + / − | Increase / decrease LCD brightness | Settings → Key Bright controls keypad lighting separately |
-| Hold □ and press 0 | Save the current LCD screen | Useful when reporting a problem |
+| Function + / − | Adjust the current view | Zoom, scroll through text or adjust values |
+| Function □ with + / − | Brighten / dim OLED | The last value, e.g. `OLED 120/255`, appears for 1.5 seconds or until the next key |
+| Number □ + 0 | Save the LCD screen | Check the mode first. Function X stops all motion |
+| Both modes □ + ← / → | Save a camera frame after two seconds | → also saves debug data |
+
+**Default function keys**
+
+| Key | Action |
+|---|---|
+| `A` | Temporary SkySafari-style alignment using the selected object in details or the active GoTo or tracking target elsewhere. Requires a target. Preserves the optical alignment saved in Start → Align |
+| `<` / `>` | Decrease / increase manual mount speed by one step |
+| `G` | GoTo the center object or field center in Chart, or the selected object in details |
+| `C` | Cycle Off → INDI Mount → MFNavis → Off for this session. Restart to use the saved setting |
+| `X` | Stop movement and tracking and clear GoTo and fine correction targets |
+| `B` / `S` | Unassigned |
+
+**Reading the LEDs.** In function mode, unassigned keys are off. Unavailable keys use 20% brightness and available keys use 100%. Even if `+ / −` are dim in a menu, hold `□` with them to adjust OLED brightness. With mount control disabled or the mount disconnected, `< > G X` stay dim. `A` is independent of the mount connection. With a working connection, `G` blinks and `X` lights during GoTo and tracking.
+
+**Number mode** lights the mode indicator and all 12 buttons. All buttons use the same brightness for the current sleep stage unless keypad lighting is off.
 
 ### 3.2 Selecting and saving
 
 **Single-choice menus:** Choose a value with `↑ / ↓`, then press `→`. Check the selected-value indicator. Settings apply when selected; some menus return to the previous screen or restart MFNavis afterward. Pressing `←` does not restore the previous value.
+
+Brightness, sleep settings and key assignments take effect immediately on the unit. Changes are saved five seconds after the last edit or on normal shutdown. A power cut before saving can lose the latest changes.
 
 **Multiple-choice menus:** In filter menus Catalogs and Type, each `→` press toggles the selected entry. Choose all the entries you need, then leave with `←`. Select All and Select None select or clear all entries in the current list.
 
@@ -82,8 +102,11 @@ On screens with help, select **HELP** at the top of the quick menu. Use `↑ / �
 
 Number keys have different roles on different screens: object-number search in catalogs, numeric entry in forms, and movement in mount-control screens.
 
+On the unit, `7, 9, 1, 3` have no mount shortcuts for Sync, speed or GoTo mode. Search, data entry and screen-specific choices such as Multi Align still use digits.
+
 | Current screen | Meaning of 0 | Meaning of □ |
 |---|---|---|
+| Chart | Stop movement and tracking | Restore default field of view |
 | Objects → selected object · object details | Stop mount movement, tracking, and Goto/Guide corrections | Cycle object views |
 | Start → INDI → Guide | Toggle Guide Correction | Sync the mount to the current pointing direction |
 | Start → Align, during star selection | Cancel selection | Request alignment with the selected star |
@@ -92,6 +115,8 @@ Number keys have different roles on different screens: object-number search in c
 | SQM → quick menu CALIB → SQM Calibration | Cancel or skip sky frames, depending on the step | Advance / finish |
 
 **In Guide, 0 does not stop all mount activity.** Releasing a manual direction key stops that movement. In object details, `0` also stops tracking.
+
+Use function `X` to stop across screens. Test Keys and assignment capture take priority during key setup.
 
 ## 4 Preparing to observe with Start
 
@@ -162,7 +187,7 @@ Check the location-fix status and satellite information. If a fix is unavailable
 
 The menu contains STATUS, INIT, and Guide. Changing Mount Control restarts MFNavis. Connection, automatic movement, mount alignment, and Guide controls are described in chapter 9.
 
-## 5 Viewing the sky with Chart
+## 5 Inspecting the center object in Chart
 
 **Path:** `Chart` · **Before you start:** A pointing direction must be available to draw the chart.
 
@@ -172,14 +197,26 @@ The menu contains STATUS, INIT, and Guide. Changing Mount Control restarts MFNav
 |---|---|
 | + | Zoom in |
 | − | Zoom out |
-| □ | Restore the default field of view |
-| → | Open details of the object at the chart center |
-| ← | Return to the previous menu |
-| Hold □ | Open the chart quick menu |
+| Tap □ | Restore the default 10.2° field of view |
+| Tap → | With Center Object on and an object identified at the center, open its details in camera view |
+| ← / Hold ← | Previous screen / main menu |
+| Hold → | Open the most recent object if available |
+| ↑ / ↓ / R center | No default action |
+| Hold □, then ↓ | Open settings from the chart quick menu |
 
 As you move the telescope, the chart updates to the current direction. Change orientation, reticle, constellation lines, deep-sky objects, and coordinate display in `Settings → Chart...`.
 
-Opening details with `→` requires **Center Object to be On** and a selectable object at the chart center. If No solve appears, check Focus and plate-solving status first. Holding `→` opens the most recently viewed object instead of the object at the chart center.
+The field of view steps are 5°, 10.2°, 20°, 30° and 60°. The chart follows the telescope.
+
+**Overlay the sky chart on the camera image**
+
+1. Check the center object name in Chart and tap `→` to open its camera view.
+2. Tap `→` again. Stars, constellation lines and object markers appear over the image. A diamond marks the selected object. Use `+ / −` to zoom the image and map together at 1×, 2× or 4×.
+3. Tap `←` for the camera alone, then `←` again for Chart. With the map on, `→` opens LOG if pointing is available.
+
+`IMU MAP` is an estimated chart and may be offset from the camera image. A successful solve switches to `MAP`. `MAP?` means neither source is available. The map returns automatically when pointing updates. `□` clears the overlay and advances to the next detail view.
+
+**GoTo in Chart** uses `G` or number `5`. With Center Object on and an object selected, the mount targets that object. With the setting off or no object selected, it targets the field center. An aligned IMU or initial magnetic heading allows GoTo before a solve. Stop with `X` or number `0`.
 
 ## 6 Finding targets with Objects
 
@@ -254,22 +291,22 @@ Choose the input method in `Settings → User Pref... → Search Input`. You can
 ![M45 · camera view and tracking border](assets/lcd/en/object_camera.png)
 ![M45 · description view](assets/lcd/en/object_description.png)
 
-Each `□` press cycles through **movement guidance → camera → object image → description → contrast information**. In guidance view, follow the direction arrows and remaining angle toward the target.
+Details open in **camera view**. Press `□` to cycle through **object image → description → contrast information → movement guidance → camera**. Follow the arrows and remaining angle in guidance view.
 
 | Control | Action |
 |---|---|
 | ↑ / ↓ | Previous / next object in the current list |
 | + / − | Zoom in / out in camera view; next / previous portion of a description; change eyepiece in other views |
-| → | Open LOG when a current pointing direction is available |
-| ← | Return to the list |
-| 5 | Request GoTo to the selected object using the connected mount |
-| 0 | Stop mount movement, tracking, and Goto/Guide corrections |
-| 7 | Request mount Sync using the current pointing direction |
-| 1 | Cycle GoTo Type |
-| 8 / 2 / 4 / 6 | Move the mount north / south / west / east while held |
-| 9 / 3 | Increase / decrease manual mount movement speed |
+| → | In camera view from Chart, show the map. Otherwise open LOG if pointing is available |
+| ← | Remove the map or return to the list or Chart |
+| Function G / number 5 | Request GoTo to the selected object |
+| Function X / number 0 | Stop motion, tracking and automatic corrections |
+| Function A | Temporarily align on the selected object |
+| Function C | Cycle GoTo type for this session |
+| L joystick or numbers 8 / 2 / 4 / 6 | Hold to move north / south / west / east |
+| Function `<` / `>` | Decrease / increase manual speed |
 
-Mount controls require Mount Control to be enabled and a connected mount. When GoTo Type is Off, `5` does not initiate movement. After a request message, also check actual movement and arrival status.
+Mount controls require Mount Control to be enabled and a connected mount. When GoTo Type is Off, neither `G` nor number `5` will initiate movement. After a request message, also check actual movement and arrival status.
 
 **Tracking border in the Push view:** After GoTo completes, a rectangular border appears below the title bar around the guidance and camera views when the mount is tracking the currently selected object.
 
@@ -281,7 +318,7 @@ To align the eyepiece center using the selected object, center it in the eyepiec
 
 ### 6.6 LOG: record an observation
 
-Open LOG with `→` in object details, then select a field with `↑ / ↓`. For ratings, enter `0–5` or cycle values with `→`. Press `→` on observing conditions or eyepiece to open a selection screen. Select the save entry and press `→`; Logged! appears and the details screen returns.
+Open LOG with `→` in object details. In camera view from Chart, press `→` once for the map and again for LOG. Select a field with `↑ / ↓`. For ratings, enter `0–5` or cycle values with `→`. Press `→` on observing conditions or eyepiece to open a selection screen. Select the save entry and press `→`; Logged! appears and the details screen returns.
 
 ![LOG · observation ratings](assets/lcd/en/log.png)
 
@@ -348,7 +385,7 @@ At confirmation, press `□` to start collection; press `□` again after comple
 
 | Entry | Values | Purpose |
 |---|---|---|
-| Key Bright | −4–3 | Keypad lighting. For LCD brightness, hold □ and press + / − |
+| Key Bright | −4–3 | Keypad lighting. For OLED brightness, hold □ and press + / − in function mode |
 | Sleep Time | Off, 10s, 20s, 30s, 1m, 2m | Idle time before sleep |
 | Screen Off (A0) | Off, 30s, 1m, 5m (default), 10m, 30m | Time from dimming until the OLED turns off |
 | Menu Anim | Off, Fast, Medium, Slow | Menu transition speed |
@@ -359,7 +396,9 @@ At confirmation, press `□` to start collection; press `□` again after comple
 
 **Two-stage sleep on MFNavis_A0** helps reduce OLED burn-in. By default, the display and keypad LEDs dim after one minute of inactivity. Five minutes later, the OLED turns off. The keypad LEDs stay dimly lit to show the unit is still running. For example, if your last input was at 21:00, the panel dims at 21:01 and turns off at 21:06.
 
-Set the delay after dimming in Settings → User Pref... → **Screen Off**. Select Off to keep the display dim. Setting Sleep Time to Off disables both stages. Press a key once to wake the display, then press again to operate it. Mount Stop works on the first press.
+Set the delay after dimming in Settings → User Pref... → **Screen Off**. Select Off to keep the display dim. Setting Sleep Time to Off disables both stages. For ordinary keys, press once to wake the display and again to operate it.
+
+The display stays bright during a GoTo slew. Tracking and remote communication continue when the OLED turns off. Both sleep stages use the LED rules in section 3.1 at reduced brightness. On the first press, `M` changes modes and `X` stops motion, as does number `0` on screens where it means Stop All.
 
 During a GoTo slew the display stays bright. Fine tracking, remote connections, regular polling and LiveCam keep observations active even with the display off. After Stop, an open remote connection keeps observations active. When fully idle, capture, plate solving and coordinate integration pause at the first stage.
 
@@ -374,7 +413,7 @@ During a GoTo slew the display stays bright. Fine tracking, remote connections, 
 | Constellation | Off / Low / Medium / High: constellation-line brightness |
 | DSO Display | Off / Low / Medium / High: deep-sky-object display brightness |
 | RA/DEC Disp. | Off / HH:MM / Degrees: coordinate display format |
-| Center Object | Off / On: central-object name and opening details with → from Chart |
+| Center Object | On shows the name, enables → for details and prioritizes the named object for GoTo. Off targets the field center. |
 
 Before location is available, chart orientations that require it may use a temporary orientation. Check the upward direction again after acquiring a GPS location.
 
@@ -445,12 +484,14 @@ Support varies by mount and driver. Park and Return Home can move the telescope;
 
 ![Guide · movement / speed / correction hints](assets/lcd/en/indi_guide.png)
 
+**Manual speed on the unit.** Even when Guide or Multi Align shows `9/3`, switch the A0 keypad to function mode. Press `<` to slow down or `>` to speed up.
+
 ![Number-key layout for mount directions](assets/mount_keys.png)
 
 | Control | Action in Guide |
 |---|---|
-| Hold 8 / 2 / 4 / 6 | Move north / south / west / east; release to stop manual movement |
-| 9 / 3 | Increase / decrease manual movement speed |
+| Hold L joystick or numbers 8 / 2 / 4 / 6 | Move north / south / west / east. Release to stop manual motion |
+| Function `<` / `>` | Decrease / increase manual speed |
 | □ | Sync the mount to the currently available sky pointing direction |
 | 0 | Toggle Guide Correction |
 | ← | Return to the previous menu; leaving stops manual movement |
@@ -469,7 +510,7 @@ If a current direction is unavailable for Sync, No solve appears. **In Guide, �
 1. Adjust the number of alignment points with number keys or `+ / −`. Press `→` or `□` to continue.
 2. Select Manual / Auto with `↑ / ↓`, then begin with `→` or `□`. At this step, `1` also starts Manual, and `2` starts Auto.
 3. In Manual, choose a star with `↑ / ↓` and move to it with `→` or `□`. In Auto, follow the instructions during preparation and movement.
-4. On the adjustment screen, use mount direction controls to center the star. Adjust speed with `9 / 3` and **confirm the current point with □**.
+4. On the adjustment screen, use mount direction controls to center the star. Adjust speed with `<` / `>` in function mode and **confirm the current point with □**.
 5. Complete the required points and check completion status.
 
 During adjustment, `←` returns to star selection in manual mode; in automatic mode, it cancels the current process and returns to mode selection. At the adjustment step, `0` cancels alignment and exits. Star lists and automatic startup depend on location, time, plate solving, available stars, and mount status.
@@ -573,9 +614,9 @@ Reconnect reconnects a known device; Refresh updates the list. In a device's act
 | Screen | How to use it |
 |---|---|
 | Joystick | Open Test Buttons with → to test buttons. Select a function, press →, then press the desired button on the connected device to assign it. |
-| Keyboard | Open Test Keys with → to test keys. Select a function, press →, then press the desired external key to assign it. |
+| Keyboard | Test Keys shows onboard and external input. In F Keys, choose an onboard function key and assign an action. Off removes its assignment. |
 
-Press `←` to return from tests or assignment waiting. **Clear All clears custom mappings for that device when you press →.** After assignment, check the menu's updated label and test the action on its actual screen.
+Press `←` to leave testing or cancel assignment. You can also select an action first and press a key. `M`, `□` and the four R directions are reserved. Custom assignments take priority. **Clear All also removes default onboard function assignments.** To restore them, use F Keys to reassign F7(A), F8(`<`), F9(`>`), F5(G), F1(C) and F0(X) as listed in section 3.1.
 
 ### 10.7 IMU Settings: movement sensor
 
@@ -687,16 +728,16 @@ LCD error notices remain until acknowledged. Read long notices with `↑ / ↓`,
 | No stars visible | Check lens cap and sky direction → exposure and focus in Focus. |
 | No solve appears | Check star images in Focus → camera and lens settings → Status. |
 | An object is missing | Search with Name Search → check altitude, magnitude, and type in Set Filters → use Reset All if needed. |
-| → does nothing in Chart | Check Center Object is On, plate solving is working, and a central object exists. |
+| → does nothing in Chart | Check Center Object is On, a solve or IMU direction is available and a center object is shown. |
 | INDI menu is missing | Check Tools → Experimental → Mount Control is On. |
-| GoTo does not start | Check target selection in object details → whether GoTo Type is Off → connection and Park in INDI STATUS → error notices. |
+| GoTo does not start | Check Chart coordinates or selection in details → whether GoTo Type is Off → connection and Park in INDI STATUS → error notices. |
 | Pointing is incorrect after movement | Check camera/eyepiece alignment, location/time, and Mount Type; check INDI mount alignment if needed. |
 | No GPS fix | Check open sky → GPS Type, baud rate, and port → enter location/time manually if needed. |
 | Time entry cannot proceed | Acquire an observing location first; confirm both local time and date. |
 | Connection lost after WiFi change | Reconnect to the new mode's network → check the address in Status → use WiFi Recover if needed. |
 | External keys behave unexpectedly | Check Keyboard / Joystick tests and mappings; also check the active screen's number-key meanings. |
 
-When reporting a problem, include the error text, current menu path, intended action, software version, and mount/camera models. Hold `□` and press `0` to save a screen image.
+When reporting a problem, include the error text, current menu path, intended action, software version, and mount/camera models. In number mode, hold `□` and press `0` to save a screen image.
 
 ## 13 Common menu paths
 
@@ -704,13 +745,14 @@ When reporting a problem, include the error text, current menu path, intended ac
 |---|---|---|
 | Focus the camera | Start → Focus | 4.1 |
 | Align the eyepiece center | Start → Align / Align (Day) | 4.2–4.3 |
-| Zoom the sky chart | Chart → + / − | 5 |
+| Zoom the chart | Chart → function + / − | 5 |
+| Camera view of the center object | Chart → identify center object → press R right | 5, 6.5 |
 | Find M31 | Objects → By Catalog → Messier → 3, 1 → check name → → | 6.2 |
 | Search by name | Objects → Name Search | 6.3 |
 | Change object filters | Objects → Set Filters | 6.4 |
-| Log an observation | Object details → → → LOG | 6.6 |
+| Log an observation | Press → in details (twice in camera view from Chart) | 6.6 |
 | Measure sky brightness | SQM | 7 |
-| Adjust LCD brightness | Hold □ and press + / − | 3.1 |
+| Adjust OLED brightness | In function mode, hold □ and press + / − | 3.1 |
 | Use the English LCD UI | Settings → User Pref... → Language → English | 8.1 |
 | Change exposure / gain | Settings → Camera Exp / Camera Gain | 8.4 |
 | Connect / check the mount | Start → INDI → INIT / STATUS | 9.1–9.2 |
@@ -763,7 +805,7 @@ Home shows the device's current LCD image. The status table below it shows netwo
 
 ![Remote · virtual keypad](assets/web/en/remote.png)
 
-The arrows, numbers, `■`, and `+ / −` on Remote send the corresponding LCD keypad button. Follow chapters 3–11 for the active LCD screen's controls.
+Remote sends arrows, digits, `■` and `+ / −` to the LCD. The onboard `M` mode switch does not change web buttons. Web digits follow the active screen, so `5` and `0` cannot always substitute for onboard `G` and `X`.
 
 | Action | Virtual keypad sequence |
 |---|---|

@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import time
 from typing import TYPE_CHECKING, Any
 
-from PiFinder import power, utils
+from PiFinder import power
 from PiFinder.keyboard_interface import KeyboardInterface as K
 from PiFinder.keypad_a0 import KEYS
 from PiFinder.pointing_coordinate_service import valid_radec
 from PiFinder.tracking_commands import control_epoch
-from PiFinder.ui.base import GuideKeyMixin, INDI_PROBLEM_STATES, UIModule
-from PiFinder.ui.finder import UIFinder
+from PiFinder.ui.base import GuideKeyMixin, UIModule, mount_ready, recent_status
+from PiFinder.ui.chart import UIChart
 from PiFinder.ui.indi import UIIndiGuide, UIIndiMultiPointAlign
 from PiFinder.ui.object_details import UIObjectDetails
 
@@ -22,30 +21,6 @@ if TYPE_CHECKING:
         return a
 
 
-def recent_status(filename):
-    """Use the existing atomic tmpfs snapshots. Idle mount heartbeat is 2 s."""
-    try:
-        data = json.loads((utils.runtime_dir / filename).read_text())
-        if isinstance(data, dict) and 0 <= time.time() - float(data["updated"]) < 5:
-            return data
-    except (OSError, ValueError, TypeError, KeyError):
-        pass
-    return {}
-
-
-def mount_ready(mount):
-    state = str(mount.get("state", ""))
-    return (
-        mount.get("connection_established") is True
-        and mount.get("mount_connected", True) is True
-        and state not in INDI_PROBLEM_STATES
-        and state
-        not in {"", "idle", "connecting", "recovering", "unknown", "stopped_service"}
-        and not state.endswith("_failed")
-        and not mount.get("sync_fault_recovery_pending")
-    )
-
-
 def number_role(page):
     """Catalog search and data entry must keep all ten digits."""
     if isinstance(page, UIIndiMultiPointAlign):
@@ -53,7 +28,7 @@ def number_role(page):
     if isinstance(page, UIIndiGuide):
         return "guide"
     if (
-        isinstance(page, UIObjectDetails)
+        isinstance(page, (UIObjectDetails, UIChart))
         or type(page).key_number_press is GuideKeyMixin.key_number_press
     ):
         return "mount"
@@ -132,13 +107,10 @@ class A0Controls:
         if action == "goto_method":
             page._toggle_goto_method()
         elif action == "goto_start":
-            if not isinstance(page, (UIObjectDetails, UIFinder)):
+            if not isinstance(page, (UIObjectDetails, UIChart)):
                 return
             if not self.connected():
                 self.menu.message(_("Mount offline"), 1)
-                return
-            if isinstance(page, UIFinder) and not page.solved_center_available():
-                self.menu.message(_("No solve"), 1)
                 return
             self.menu.key_goto()
         elif action == "temporary_align":
@@ -176,20 +148,14 @@ class A0Controls:
                 1,
             )
 
-    def cancel_pending_goto(self):
-        if isinstance(self.page, UIFinder):
-            self.page._goto_due_at = None
-
     def stop_all(self):
-        # Do not let an outstanding jog, finder delay or pending result re-arm motion.
+        # Do not let an outstanding jog or pending result re-arm motion.
         self.align_id += 1
         self.align_until = 0.0
         for page in self.menu.stack:
             page._guide_active_motion_direction = None
             if isinstance(page, UIIndiGuide):
                 page._active_motion_direction = None
-            if isinstance(page, UIFinder):
-                page._goto_due_at = None
         command = {"type": "stop_movement", "stop_tracking": True}
         for key in ("mountcontrol", "goto_guide"):
             self.queues[key].put(command)
@@ -211,27 +177,26 @@ class A0Controls:
             or mount.get("guide_correction_enabled")
         )
         can_goto = (
-            page._effective_goto_method() != "off"
+            isinstance(page, (UIObjectDetails, UIChart))
+            and page._effective_goto_method() != "off"
             and self.menu.help_images is None
             and not self.menu.marking_menu_stack
             and (
-                (
-                    isinstance(page, UIObjectDetails)
-                    and self.alignment_target() is not None
-                )
-                or (isinstance(page, UIFinder) and page.solved_center_available())
+                page.goto_target()
+                if isinstance(page, UIChart)
+                else self.alignment_target()
             )
+            is not None
         )
-        busy = running or (isinstance(page, UIFinder) and page._goto_due_at is not None)
         actions = {
             "temporary_align": "blink"
             if self.aligning()
             else "on"
             if self.alignment_target() is not None
             else "dim",
-            "goto_start": "blink" if busy else "on" if can_goto else "dim",
+            "goto_start": "blink" if running else "on" if can_goto else "dim",
             "stop_all": "on"
-            if busy or moving or mount.get("mount_motion_active")
+            if running or moving or mount.get("mount_motion_active")
             else "dim",
             "speed_up": "on",
             "speed_down": "on",
