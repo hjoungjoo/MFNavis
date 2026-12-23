@@ -512,6 +512,119 @@ def test_chart_goto_and_led_use_the_same_target_without_changing_align(
     assert rig.goto.empty() and rig.commands.empty()
 
 
+@pytest.fixture
+def keypad_pos(rig, monkeypatch):
+    """Drive SW6 through the POS worker without touching any board services."""
+    rig.screen(UIObjectDetails)
+    rig.mount["updated"] = time.time()
+    replies = Queue()
+    for name, value in {
+        "keypad_align_queue": rig.controls.align_queue,
+        "ui_queue": replies,
+        "mountcontrol_queue": rig.commands,
+        "goto_guide_queue": rig.goto,
+        "console_queue": None,
+        "_get_config_option": rig.values.get,
+        "_mount_control_status": lambda: rig.mount,
+        "projection_context": lambda *_: (),
+        "cached_target_pixel": Mock(return_value=(133, 244)),
+    }.items():
+        monkeypatch.setattr(pos_server, name, value, raising=False)
+    shared = Mock()
+    shared.begin_skysafari_alignment.return_value = "ram"
+    shared.solution.return_value.has_pointing.return_value = True
+    shared.solution.return_value.last_solve_success = time.time()
+    shared.target_pixel.return_value = (133, 244)
+
+    def run():
+        assert rig.leds()[4] == "on"
+        rig.tap(17)
+        assert rig.leds()[4] == "blink"
+        pos_server._poll_keypad_alignment(shared)
+        kind, token, result = replies.get_nowait()
+        assert kind == "keypad_align"
+        rig.controls.alignment_result(token, result)
+        assert rig.leds()[4] == "on"
+        return result
+
+    return shared, run
+
+
+@pytest.mark.parametrize("method", ["off", "indi_mount", "mfnavis"])
+@pytest.mark.parametrize("status", ["disabled", "usb_absent", "stale"])
+def test_keypad_align_without_mount(rig, keypad_pos, method, status):
+    shared, run = keypad_pos
+    rig.values.update(
+        mount_control=status != "disabled",
+        indi_goto_method=method,
+        smooth_tracking_target_integration_enabled=True,
+    )
+    if status == "usb_absent":
+        rig.mount.update(state=status, connection_established=False)
+    if status == "stale":
+        rig.mount["updated"] -= 10
+    # Last known motion or multi-point session must not hijack local alignment.
+    rig.mount.update(mount_motion_active=True, multipoint_align={"active": True})
+    assert run() == "Coordinates matched."
+    shared.apply_skysafari_alignment.assert_called_once_with("ram", (133, 244))
+    assert rig.commands.empty() and rig.goto.empty()
+
+
+@pytest.mark.parametrize("imu_ok", [True, False])
+def test_keypad_unsolved_offline_uses_only_imu(rig, keypad_pos, monkeypatch, imu_ok):
+    shared, run = keypad_pos
+    rig.mount.update(state="usb_absent", mount_connected=False)
+    shared.solution.return_value.has_pointing.return_value = False
+    imu = Mock(return_value=imu_ok)
+    monkeypatch.setattr(pos_server, "_set_imu_alignment_from_target_if_no_solve", imu)
+    assert run() == ("Coordinates matched." if imu_ok else "Alignment unavailable.")
+    imu.assert_called_once_with(shared, 42, 0)
+    assert rig.commands.empty() and rig.goto.empty()
+
+
+@pytest.mark.parametrize("phase", ["stopped", "error", "limit_exceeded"])
+def test_ended_guide_cannot_block_a_or_keep_led_blinking(rig, keypad_pos, phase):
+    shared, run = keypad_pos
+    rig.values.update(mount_control=False, skysafari_pifinder_align=False)
+    rig.guide.update(phase=phase, alignment_pending=True, user_arrival_pending=True)
+    assert run() == "Coordinates matched."
+    shared.apply_skysafari_alignment.assert_called_once()
+    rig.screen(UITextMenu)
+    assert rig.leds()[4] == "dim"
+    rig.tap(17)
+    assert rig.controls.align_queue.empty()
+
+
+@pytest.mark.parametrize("method", ["off", "indi_mount", "mfnavis"])
+def test_keypad_connected_always_aligns_locally_before_followup(
+    rig, keypad_pos, method
+):
+    shared, run = keypad_pos
+    rig.values["session.indi_goto_method"] = method
+    assert run() == "Coordinates matched."
+    shared.apply_skysafari_alignment.assert_called_once_with("ram", (133, 244))
+    if method == "mfnavis":
+        assert rig.commands.get_nowait() == {
+            "type": "toggle_guide_correction",
+            "enabled": False,
+        }
+        assert rig.goto.get_nowait()["type"] == "set_tracking_target"
+    if method != "off":
+        assert rig.commands.get_nowait()["type"] == "sync"
+    assert rig.commands.empty() and rig.goto.empty()
+
+
+def test_keypad_sync_alone_cannot_report_success(rig, keypad_pos, monkeypatch):
+    shared, run = keypad_pos
+    rig.values["indi_goto_method"] = "indi_mount"
+    shared.solution.return_value.has_pointing.return_value = False
+    monkeypatch.setattr(
+        pos_server, "_set_imu_alignment_from_target_if_no_solve", lambda *_: False
+    )
+    assert run() == "Alignment unavailable."
+    assert rig.commands.empty() and rig.goto.empty()
+
+
 def test_keypad_alignment_is_session_only_and_ignores_socket_target(monkeypatch):
     requests, replies = Queue(), Queue()
     monkeypatch.setattr(pos_server, "keypad_align_queue", requests)
@@ -527,7 +640,7 @@ def test_keypad_alignment_is_session_only_and_ignores_socket_target(monkeypatch)
     shared.begin_skysafari_alignment.return_value = "ram"
     requests.put((10, (12, 4), "mfnavis", 0, time.monotonic() + 5))
     pos_server._poll_keypad_alignment(shared)
-    align.assert_called_once_with(shared, 12, 4, "ram")
+    align.assert_called_once_with(shared, 12, 4, "ram", {})
     assert replies.get_nowait() == ("keypad_align", 10, "Coordinates matched.")
     assert pos_server.last_target_coordinates == (222, 55)
     requests.put((11, (12, 4), "mfnavis", 1, time.monotonic() + 5))

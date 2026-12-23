@@ -14,6 +14,11 @@ from typing import TYPE_CHECKING, Any, Callable, Type, Union
 
 from PIL import Image, ImageDraw
 from PiFinder import utils
+from PiFinder.mount_status import (
+    INDI_PROBLEM_STATES,
+    mount_ready as mount_ready,
+    status_fresh,
+)
 from PiFinder.ui.help_text import render_help_text
 from PiFinder.image_util import make_red
 from PiFinder.displays import DisplayBase
@@ -37,48 +42,17 @@ GPS_ANIM_RATE = 128
 CLOCK_TRUST_CHECK_SECONDS = 5.0
 INDI_STATUS_FILE = utils.runtime_dir / "mount_control_status.json"
 INDI_OK_STATES = {"connected", "moving", "slewing", "stopped"}
-INDI_PROBLEM_STATES = {
-    "limit_exceeded",
-    "backlash_failed",
-    "device_connect_failed",
-    "disconnected",
-    "error",
-    "goto_failed",
-    "manual_failed",
-    "missing_pyindi",
-    "no_telescope",
-    "park_failed",
-    "server_unavailable",
-    "slew_rate_failed",
-    "stop_failed",
-    "sync_failed",
-    "usb_absent",
-    "invalid_connection_config",
-}
 
 
 def recent_status(filename):
     """Use the existing atomic tmpfs snapshots. Idle mount heartbeat is 2 s."""
     try:
         data = json.loads((utils.runtime_dir / filename).read_text())
-        if isinstance(data, dict) and 0 <= time.time() - float(data["updated"]) < 5:
+        if status_fresh(data):
             return data
     except (OSError, ValueError, TypeError, KeyError):
         pass
     return {}
-
-
-def mount_ready(mount):
-    state = str(mount.get("state", ""))
-    return (
-        mount.get("connection_established") is True
-        and mount.get("mount_connected", True) is True
-        and state not in INDI_PROBLEM_STATES
-        and state
-        not in {"", "idle", "connecting", "recovering", "unknown", "stopped_service"}
-        and not state.endswith("_failed")
-        and not mount.get("sync_fault_recovery_pending")
-    )
 
 
 class GuideKeyMixin:

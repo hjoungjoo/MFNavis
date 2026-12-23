@@ -67,6 +67,8 @@ def number_role(page):
 
 
 class A0Controls:
+    _ENDED_GUIDE_PHASES = ("error", "stopped", "limit_exceeded")
+
     def __init__(self, menu, config, queues, align_queue):
         self.menu = menu
         self.config = config
@@ -135,7 +137,7 @@ class A0Controls:
             obj = getattr(self.page, "object", None)
             return valid_radec(obj.ra, obj.dec) if obj is not None else None
         guide = self.guide
-        if guide.get("phase") in ("error", "stopped", "limit_exceeded"):
+        if guide.get("phase") in self._ENDED_GUIDE_PHASES:
             return None
         if power.guide_mode(guide) or guide.get("phase") == "indi_mount_goto":
             for prefix in ("tracking_target", "active_target"):
@@ -147,9 +149,11 @@ class A0Controls:
         return None
 
     def aligning(self):
-        return (
-            time.monotonic() < self.align_until
-            or self.guide.get("user_arrival_pending")
+        if time.monotonic() < self.align_until:
+            return True
+        # A finished guide job cannot keep SW6 blocked or LED4 blinking.
+        return self.guide.get("phase") not in self._ENDED_GUIDE_PHASES and bool(
+            self.guide.get("user_arrival_pending")
             or self.guide.get("alignment_pending")
         )
 

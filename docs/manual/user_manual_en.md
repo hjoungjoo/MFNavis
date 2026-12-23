@@ -71,7 +71,7 @@ There are six top-level menus. Use **Start** before observing, **Chart and Objec
 
 | Key | Action |
 |---|---|
-| `A` | Temporary SkySafari-style alignment using the selected object in details or the active GoTo or tracking target elsewhere. Requires a target. Preserves the optical alignment saved in Start → Align |
+| `A` | Temporarily align MFNavis with or without a mount, in any GoTo mode. Use the selected object in details or the active GoTo or tracking target elsewhere. With no target the key dims and alignment is unavailable. The optical alignment saved in Start → Align stays unchanged. |
 | `<` / `>` | Decrease / increase manual mount speed by one step |
 | `G` | GoTo the center object or field center in Chart, or the selected object in details |
 | `C` | Cycle Off → INDI Mount → MFNavis → Off for this session. Restart to use the saved setting |

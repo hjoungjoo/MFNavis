@@ -34,6 +34,7 @@ from PiFinder.calc_utils import (
 )
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.mount_status import mount_ready, status_fresh
 from PiFinder.pointing_coordinate_service import PointingCoordinateService
 from PiFinder.state import Location as StateLocation
 from PiFinder.track_freq_policy import track_freq_command_for_coordinates
@@ -1172,13 +1173,20 @@ def _set_imu_alignment_from_target_if_no_solve(
 
 
 def _align_pifinder_if_enabled(
-    shared_state, ra_deg: float, dec_deg: float, request_id: str
+    shared_state,
+    ra_deg: float,
+    dec_deg: float,
+    request_id: str,
+    keypad_mount: Optional[dict] = None,
 ) -> bool:
-    if not _get_config_option("skysafari_pifinder_align", True):
+    # None means a remote command. An empty keypad snapshot means standalone.
+    if keypad_mount is None and not _get_config_option(
+        "skysafari_pifinder_align", True
+    ):
         return False
     started = time.monotonic()
     try:
-        mount = _mount_control_status()
+        mount = _mount_control_status() if keypad_mount is None else keypad_mount
         if mount.get("mount_motion_active") or mount.get("goto_motion_active"):
             raise ValueError("mount is moving")
         if float(mount.get("guide_pulse_until_wall") or 0.0) > time.time():
@@ -1201,8 +1209,6 @@ def _align_pifinder_if_enabled(
         return False
 
     shared_state.apply_skysafari_alignment(request_id, target_pixel)
-    if mountcontrol_queue is not None and _mount_control_enabled():
-        mountcontrol_queue.put({"type": "toggle_guide_correction", "enabled": False})
     if console_queue is not None:
         console_queue.put("SkySafari Alignment Set")
     logger.info(
@@ -1516,17 +1522,30 @@ def _sync_target(
 ):
     """Apply SkySafari alignment semantics without modifying LX200 client coordinates."""
     ra_deg, dec_deg = target
-    if _queue_multipoint_align_confirm_if_active(ra_deg, dec_deg):
+    keypad = target_source == "keypad"
+    if not keypad and _queue_multipoint_align_confirm_if_active(ra_deg, dec_deg):
         return "Coordinates matched."
 
     guide_queue = goto_guide_queue
-    if target_source == "keypad" and not _mount_control_enabled():
-        # No guide worker runs when mount control is off.
-        guide_queue = None
+    keypad_mount = None
+    allow_mount = True
+    if keypad:
+        # A always targets the local session. Only a live mount can receive
+        # follow-up commands. Never confirm an INDI multi-point step with A.
+        status = _mount_control_status() if _mount_control_enabled() else {}
+        keypad_mount = status if status_fresh(status) and mount_ready(status) else {}
+        allow_mount = (
+            bool(keypad_mount)
+            and goto_method != "off"
+            and not _multipoint_align_active()
+        )
+        if not allow_mount or goto_method != "mfnavis":
+            guide_queue = None
+    local_align = keypad or _get_config_option("skysafari_pifinder_align", True)
     if (
         goto_method == "mfnavis"
         and guide_queue is not None
-        and _get_config_option("skysafari_pifinder_align", True)
+        and local_align
         and _get_config_option("smooth_tracking_target_integration_enabled", False)
     ):
         from PiFinder.tracking_alignment import alignment_command
@@ -1550,23 +1569,20 @@ def _sync_target(
         # (same as LCD Start > Align) and the INDI mount sync below. In
         # indi_mount mode only the mount sync goes out; the PiFinder align
         # (target_pixel) changes through the LCD menu alone.
-        if goto_method == "mfnavis":
+        if keypad or goto_method == "mfnavis":
             ra_deg, dec_deg = (
                 target if catalog else _catalog_target(shared_state, ra_deg, dec_deg)
             )
             try:
                 pifinder_aligned = _align_pifinder_if_enabled(
-                    shared_state, ra_deg, dec_deg, request_id
+                    shared_state, ra_deg, dec_deg, request_id, keypad_mount
                 )
             except (OSError, ValueError, RuntimeError) as exc:
                 logger.warning("SkySafari alignment could not be applied: %s", exc)
                 if console_queue is not None:
                     console_queue.put("SkySafari Alignment Failed")
                 return "Alignment unavailable."
-            if (
-                _get_config_option("skysafari_pifinder_align", True)
-                and not pifinder_aligned
-            ):
+            if local_align and not pifinder_aligned:
                 from PiFinder.goto_arrival import queue_unsolved_arrival
 
                 if queue_unsolved_arrival(
@@ -1581,9 +1597,7 @@ def _sync_target(
                 # rejected local alignment. No delayed solver command exists.
                 return "Alignment unavailable."
     else:
-        if goto_method == "mfnavis" and _get_config_option(
-            "skysafari_pifinder_align", True
-        ):
+        if goto_method == "mfnavis" and local_align:
             from PiFinder.goto_arrival import queue_unsolved_arrival
 
             if queue_unsolved_arrival(
@@ -1613,7 +1627,17 @@ def _sync_target(
         )
     if stop_epoch is not None and stop_epoch != _last_stop():
         return "Alignment cancelled."
-    indi_synced = _queue_indi_sync_if_enabled(ra_deg, dec_deg)
+    if keypad and not (pifinder_aligned or imu_aligned):
+        return "Alignment unavailable."
+    if (
+        pifinder_aligned
+        and allow_mount
+        and goto_method == "mfnavis"
+        and mountcontrol_queue is not None
+        and _mount_control_enabled()
+    ):
+        mountcontrol_queue.put({"type": "toggle_guide_correction", "enabled": False})
+    indi_synced = allow_mount and _queue_indi_sync_if_enabled(ra_deg, dec_deg)
     tracking_target_set = False
     if (
         goto_method == "mfnavis"
@@ -1627,11 +1651,7 @@ def _sync_target(
             )
         guide_queue.put(tracking_command)
         tracking_target_set = True
-    if target_source == "keypad" and not (
-        pifinder_aligned or imu_aligned or indi_synced
-    ):
-        return "Alignment unavailable."
-    if pifinder_aligned and target_source != "keypad":
+    if pifinder_aligned and not keypad:
         _publish_push_target(shared_state, ra_deg, dec_deg, preserve_name=True)
     logger.info(
         "SkySafari sync handled: target_source=%s goto_method=%s "

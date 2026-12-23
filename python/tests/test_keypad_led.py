@@ -404,9 +404,19 @@ def test_unavailable_mount_keys_contrast(ws2812_hardware, screen, level, unavail
     driver.set_brightness(level * 100 / 255)
     mount_leds = (8, 12, 7, 5)  # <, >, G, X
     driver.update_indicators(
-        {1: "on", 3: "off", 6: "off", **dict.fromkeys(mount_leds, "dim")}, 1.0
+        {1: "on", 3: "off", 4: "on", 6: "off", **dict.fromkeys(mount_leds, "dim")}, 1.0
     )
     frame = driver.red_levels
-    assert frame[0] == level
+    assert frame[0] == frame[3] == level  # A is SW6 / LED4
     assert frame[2] == frame[5] == 0
     assert all(frame[number - 1] == unavailable for number in mount_leds)
+    for state, now, expected in (
+        ("blink", 1.6, 0),
+        ("blink", 2.1, level),
+        ("dim", 2.2, unavailable),
+    ):
+        driver.update_indicators({4: state, **dict.fromkeys(mount_leds, "dim")}, now)
+        assert driver.red_levels[3] == expected
+        assert all(
+            driver.red_levels[number - 1] == unavailable for number in mount_leds
+        )
