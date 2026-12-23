@@ -43,10 +43,9 @@ class Imu:
         if self.sensor_model == "BNO086":
             from PiFinder.imu_bno086 import BNO086
 
-            # A0 uses the compass only to seed startup heading, then Game RV.
-            # Keep the stored legacy option intact for a later board change.
-            self.use_magnetometer = False
-            self.sensor = BNO086(get_i2c(), use_magnetometer=False)
+            # The adapter checks magnetic north on every startup. This
+            # preference controls continuous magnetic fusion after that.
+            self.sensor = BNO086(get_i2c(), use_magnetometer=self.use_magnetometer)
             self.fusion_mode = self.sensor.fusion_mode
         else:
             import adafruit_bno055

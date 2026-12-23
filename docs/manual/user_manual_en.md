@@ -672,12 +672,14 @@ Press `←` to leave testing or cancel assignment. You can also select an action
 | Entry | Control and effect |
 |---|---|
 | Sensitivity | Off / Very Low / Low / Medium / High: movement-detection sensitivity; changes restart MFNavis |
-| Compass | Off / On: enable the sensor's compass; changes restart MFNavis |
+| Compass | Off (default) checks magnetic north at startup only. On keeps the compass active during use. Changes restart the app. |
 | Calibration → Save | Request saving the current sensor calibration |
 | Calibration → Load | Request loading saved sensor calibration |
 | Calibration → Clear | Request deleting saved sensor calibration |
 
 Select each command and press `→` to run it. These functions require the corresponding physical sensor.
+
+MFNavis A0 checks magnetic north for up to five seconds at startup. Keep the telescope still during this check if possible. If no heading is available, the device continues with your saved setting. Solving and alignment remain available as usual.
 
 ## 11 Checking status and managing MFNavis with Tools
 

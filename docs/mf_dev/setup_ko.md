@@ -112,20 +112,20 @@ SW3~SW14 버튼 배치를 적용한다. 앱 시작 시 기능 모드이며 SW3(M
 **A0 IMU 자동 선택**: 같은 `board_mode` 판정으로 A0에서는 I2C1 `0x4B`의
 BNO086을, 기존 보드에서는 BNO055를 사용한다. 일반 설치에
 `adafruit-circuitpython-bno08x==1.3.3`이 포함되므로 별도 설치 옵션이 없다.
-A0는 시작할 때만 지자계로 대략적인 자북 방향을 얻고, 그 방위를 유지한
-Game Rotation Vector로 계속 동작한다. 초기 자기장 벡터를 Game RV의 기울기로
-보정하고 안정된 여러 샘플의 방위 오프셋을 평균한다. 이후에는 자기장 보고서와
-자기장 보정을 끄며, 고정 오프셋만 자세에 적용하므로 전환 중 방위가 초기화되지 않는다.
-획득은 최대 5초간 시도하며 자기장 이상·수신 지연·큰 움직임 등으로 실패하면
-기존 상대 자세로 시작한다. 새 앱 시작이나 센서 재초기화 시 다시 획득하고, 방위는
-FRAM/config.json에 저장하지 않는다. A0에서는 저장된 `imu_use_magnetometer`
-값과 관계없이 이 방식으로 동작한다. 해당 설정은 기존 보드용으로 보존한다.
-네이티브 센서 축과 기존 `screen_direction` 변환을 유지한다.
-`/api/imu`의 `heading_reference=startup_magnetic`, `startup_heading_status=acquired`로
-획득을 확인하고, 실패 시 `relative`/`unavailable`로 표시한다. 이후 `fusion_mode`는
-`game_rotation_vector`, `uses_magnetometer`는 false다. 이 초기 좌표는 자북 기준의
-대략적인 좌표이며 진북·정밀 정렬로 취급하지 않는다. 기존 위치·시간으로 기본
-RA/Dec를 계산하고, 별 솔빙이나 사용자 정렬 결과가 생기면 그 좌표를 우선한다.
+A0는 앱 시작과 센서 재초기화 시 지자기 센서를 켜고 최대 5초 동안 대략적인 자북 기준을 확인한다.
+기울기를 보정한 자기장과 자이로를 함께 확인하며, 정지 상태에서 최소 0.5초에 걸쳐
+안정된 표본 8개 이상을 얻으면 `/api/imu`의 `startup_heading_status`가 `acquired`가 된다.
+흔들림, 자기장 이상, 자기장 표본 누락으로 실패하면 `unavailable`로 표시하고
+저장된 **Settings → Sensors → IMU → Compass** 설정에 따라 동작한다.
+
+| Compass (`imu_use_magnetometer`) | 초기 방위 확인 후 동작 | `heading_reference` | `uses_magnetometer` |
+|---|---|---|---|
+| Off (기본값) | 자기장 보고와 보정을 끄고 `game_rotation_vector`를 유지한다. 성공 시 평균 방위 보정값을 적용하고 실패 시 상대 방향을 사용한다. | 성공 시 `startup_magnetic`, 실패 시 `relative` | false |
+| On | 지자기 센서를 계속 사용하는 `rotation_vector`를 유지한다. 센서가 이미 방위를 보정하므로 초기 보정값을 더하지 않는다. | `magnetic` | true |
+
+초기 방위는 편의를 위한 자북 기준이다. 방위 확인 결과로 GoTo·솔빙·추적의 실행 조건을 추가하지 않는다.
+부팅 중에 Compass 설정을 덮어쓰거나 방위 보정값을 FRAM 또는 config.json에 저장하지 않는다.
+센서 축과 `screen_direction` 변환은 그대로 유지한다. 솔빙이나 사용자 정렬 결과가 생기면 그 좌표를 우선한다.
 
 **설치·전체 업데이트 반영**: 기본 설치와 `mfnavis_post_update.sh`의 전체 업데이트는
 동일한 Python 설치 함수를 사용한다. Trixie 운영 환경 `.venv-trixie`에

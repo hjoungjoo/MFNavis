@@ -30,6 +30,8 @@ def bare_sensor():
     sensor._two_ended_sequence_numbers = {}
     sensor._features = (1, 2, 4, 8)
     sensor.orientation_report = GAME_ROTATION
+    sensor.use_magnetometer = False
+    sensor.fusion_mode = "game_rotation_vector"
     sensor._samples = {}
     sensor._readings = {}
     sensor._responses = {}
@@ -266,7 +268,7 @@ def make_imu(monkeypatch, mode="MFNavis_A0", mag=False):
         close=Mock(),
     )
     monkeypatch.setattr(
-        sys.modules["PiFinder.imu_bno086"], "BNO086", lambda *a, **kw: sensor
+        sys.modules["PiFinder.imu_bno086"], "BNO086", Mock(return_value=sensor)
     )
     legacy = SimpleNamespace(
         BNO055_I2C=Mock(return_value=sensor), NDOF_MODE=12, IMUPLUS_MODE=8
@@ -464,9 +466,78 @@ def test_startup_timeout_keeps_relative_game_mode_and_disables_mag(monkeypatch, 
     assert sensor._command.call_args.args == (7, (1, 1, 0))
 
 
-def test_a0_ignores_legacy_continuous_magnetometer_option(monkeypatch):
-    imu, _, _ = make_imu(monkeypatch, mag=True)
-    assert imu.use_magnetometer is False
+@pytest.mark.parametrize("enabled", [False, True])
+def test_a0_passes_saved_compass_preference_to_driver(monkeypatch, enabled):
+    imu, _, _ = make_imu(monkeypatch, mag=enabled)
+    assert imu.use_magnetometer is enabled
+    assert imu_bno086.BNO086.call_args.kwargs["use_magnetometer"] is enabled
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_boot_and_reinit_restore_compass_policy(monkeypatch, enabled):
+    from adafruit_bno08x.i2c import BNO08X_I2C
+
+    clock = [0.0]
+    field = [400, 0, -640]  # Q4: 25 uT east, 40 uT down.
+    reports = {}
+
+    def init(self, bus, **kwargs):
+        self._readings = {}
+        self._debug = False
+        self._two_ended_sequence_numbers = {}
+
+    def send(self, channel, data):
+        reports[data[1]] = struct.unpack_from("<I", data, 5)[0]
+
+    def poll(self):
+        seq = int(clock[0] * 100) % 256
+        for feature, period in reports.items():
+            if not period or (feature == 3 and not field):
+                continue
+            values = {
+                3: field,
+                GAME_ROTATION: (0, 0, 0, 16384),
+                ROTATION: (0, 0, 0, 16384, 0),
+            }.get(feature, (0, 0, 0))
+            self._process_report(feature, report(feature, seq=seq, values=values))
+        return True
+
+    monkeypatch.setattr(imu_bno086.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        imu_bno086.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + 0.05)
+    )
+    monkeypatch.setattr(BNO08X_I2C, "__init__", init)
+    monkeypatch.setattr(BNO086, "_command", Mock())
+    monkeypatch.setattr(BNO086, "_send_packet", send)
+    monkeypatch.setattr(BNO086, "_process_available_packets", poll)
+
+    sensor = BNO086(object(), use_magnetometer=enabled)
+    assert sensor.startup_heading_status == "acquired"
+    assert sensor.heading_reference == ("magnetic" if enabled else "startup_magnetic")
+    assert sensor._heading_yaw == pytest.approx(0 if enabled else math.pi / 2)
+    assert sensor.orientation_report == (ROTATION if enabled else GAME_ROTATION)
+    assert sensor._features.count(3) == int(enabled)
+    assert bool(reports[3]) is enabled
+    assert sensor._command.call_args.args == (7, (1, 1, int(enabled)))
+    sensor._command.assert_any_call(7, (1, 1, 1))
+
+    # Reinitialization must not reuse the first boot's status or yaw.
+    field[:] = [0, 0, 0]
+    sensor._configure()
+    assert sensor.startup_heading_status == "unavailable"
+    assert sensor.heading_reference == ("magnetic" if enabled else "relative")
+    assert sensor._heading_yaw == 0
+    assert bool(reports[3]) is enabled
+    assert sensor._features.count(3) == int(enabled)
+    assert sensor.refresh()
+
+    # A missing field report must not turn a live IMU into a fake sensor.
+    field.clear()
+    sensor._configure()
+    assert sensor.startup_heading_status == "unavailable"
+    assert sensor.calibration_status == (3, 3, 3, 0)
+    assert sensor.refresh()
+    assert bool(reports[3]) is enabled
 
 
 def test_legacy_continuous_magnetometer_setting_is_preserved(monkeypatch):

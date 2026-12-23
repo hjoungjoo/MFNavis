@@ -97,23 +97,22 @@ and R (SW2) for navigation. See [the user manual](../manual/user_manual_en.md)
 chapters 3 and 5 and the [physical key and LED layout](../MFNAVIS_A0_KEYPAD_ko.md).
 
 **A0 IMU selection:** the same detected `board_mode` selects BNO086 at I2C1
-address `0x4B` on A0, and BNO055 on legacy boards. Normal installation includes
-`adafruit-circuitpython-bno08x==1.3.3`; no extra option is needed. Game Rotation
-Vector uses a startup-only compass seed on A0. The initial magnetic field is
-tilt-compensated using Game RV and several stable yaw offsets are averaged.
-Magnetic reports and magnetic calibration are then disabled; a fixed world-yaw
-offset preserves the initial reference while Game RV continues without a reset.
-Acquisition is bounded to five seconds; invalid fields, stale readings or motion
-fall back to relative orientation. Each app start or sensor reinitialization
-reacquires the reference; it is not stored in FRAM/config.json. A0 always uses this
-policy, preserving `imu_use_magnetometer` for legacy boards. Native axes and
-`screen_direction` are retained. `/api/imu` reports
-`heading_reference=startup_magnetic` and `startup_heading_status=acquired`, or
-`relative`/`unavailable` on failure. After startup, `fusion_mode` is
-`game_rotation_vector` and `uses_magnetometer` is false. This is approximate
-magnetic north, not a true-north or precision alignment. Existing location/time
-conversion supplies initial RA/Dec; plate-solve and alignment coordinates retain
-priority.
+address `0x4B` on A0, and BNO055 on legacy boards.
+Normal setup includes `adafruit-circuitpython-bno08x==1.3.3` automatically.
+On app startup and sensor reinitialization, A0 checks magnetic north for up to
+five seconds. It requires at least eight stable tilt-compensated readings over
+at least half a second while stationary. The `/api/imu` field
+`startup_heading_status` reports `acquired` or `unavailable`. Motion, an invalid
+field or a missing field sample does not block normal operation.
+
+| Compass (`imu_use_magnetometer`) | Operation after startup | `heading_reference` | `uses_magnetometer` |
+|---|---|---|---|
+| Off (default) | Disable magnetic reports and calibration. Keep `game_rotation_vector` with the mean yaw correction if acquired, or relative heading otherwise. | `startup_magnetic` or `relative` | false |
+| On | Keep magnetic fusion in `rotation_vector`. The sensor already corrects heading, so no extra yaw is applied. | `magnetic` | true |
+
+This approximate magnetic reference adds no requirements to GoTo, solving or tracking.
+Startup leaves the saved Compass setting unchanged and keeps any yaw offset in RAM.
+Native axes, `screen_direction` and the priority of plate solves and alignment remain unchanged.
 
 **Installation and full updates:** normal setup and the full-update path in
 `mfnavis_post_update.sh` share Python dependency installation. Trixie uses the

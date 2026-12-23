@@ -24,9 +24,9 @@ HEADING_STARTUP_TIMEOUT = 5.0
 def magnetic_yaw_offset(quat, magnetic):
     """Yaw that maps the tilt-compensated magnetic field to world +Y (north).
 
-    Game RV maps native sensor vectors to its gravity-aligned world frame.
-    Only its arbitrary yaw is corrected; pitch/roll and subsequent gyro motion
-    remain unchanged. This is approximate magnetic north, not true north.
+    Use the gravity-aligned world frame to remove tilt. Game RV needs the
+    resulting yaw correction. For magnetic RV it is only a consistency check.
+    This is approximate magnetic north, not true north.
     """
     if not all(math.isfinite(v) for v in (*quat, *magnetic)):
         return None
@@ -240,10 +240,11 @@ class BNO086(BNO08X_I2C):
         self._last_published = None
         self._backlog_started = None
         self._heading_yaw = 0.0
+        self.startup_heading_status = "pending"
         self.heading_reference = "magnetic" if self.use_magnetometer else "relative"
         # Manage flash writes explicitly, once per run or by a manual save.
         self._command(9, (1,), response=False)  # Disable firmware DCD auto-save.
-        self._command(7, (1, 1, int(self.use_magnetometer)))
+        self._command(7, (1, 1, 1))  # Calibrate all three sensors during startup.
         for feature in self._features:
             self._send_packet(
                 2, self._get_feature_enable_report(feature, REPORT_INTERVAL_US)
@@ -251,48 +252,49 @@ class BNO086(BNO08X_I2C):
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline:
             self._process_available_packets()
-            if all(feature in self._samples for feature in self._features):
+            # The standalone field report is optional. A missing compass
+            # sample must not prevent a healthy orientation from starting.
+            if all(f in self._samples for f in self._features if f != MAG):
                 break
             time.sleep(0.005)
         else:
-            raise TimeoutError("BNO086 did not start all requested reports")
-        if not self.use_magnetometer:
-            self._seed_magnetic_heading()
+            raise TimeoutError("BNO086 did not start required motion reports")
+        self._seed_magnetic_heading()
 
     def _seed_magnetic_heading(self):
-        """Acquire a startup-only compass reference without resetting Game RV.
+        """Check magnetic north before publishing the configured orientation.
 
         Uncalibrated magnetic vectors can still provide a rough compass. Do
         not label this a calibrated absolute heading or wait for accuracy 3.
         Require a stable field while stationary, and bound the startup delay.
         No orientation is published until this acquisition finishes.
         """
-        self.startup_heading_status = "pending"
-        self._features += (MAG,)
+        if not self.use_magnetometer:
+            self._features += (MAG,)
         start = time.monotonic()
         angles = []
         last_sequence = None
         window_start = start
         try:
-            self._command(7, (1, 1, 1))
-            self._send_packet(2, self._get_feature_enable_report(MAG, 50000))
+            if not self.use_magnetometer:
+                self._send_packet(2, self._get_feature_enable_report(MAG, 50000))
             while time.monotonic() - start < HEADING_STARTUP_TIMEOUT:
                 drained = self._process_available_packets()
                 now = time.monotonic()
                 if drained and now - start >= 1.0:
                     mag = self._samples.get(MAG)
-                    game = self._samples.get(GAME_ROTATION)
+                    attitude = self._samples.get(self.orientation_report)
                     gyro = self._samples.get(GYRO)
-                    if mag and game and gyro and mag[0] != last_sequence:
+                    if mag and attitude and gyro and mag[0] != last_sequence:
                         last_sequence = mag[0]
                         angle = None
                         if (
-                            max(now - s[3] for s in (mag, game, gyro)) < 0.15
-                            and abs(mag[3] - game[3]) < 0.1
-                            and game[2] >= 2
+                            max(now - s[3] for s in (mag, attitude, gyro)) < 0.15
+                            and abs(mag[3] - attitude[3]) < 0.1
+                            and attitude[2] >= 2
                             and math.sqrt(sum(v * v for v in gyro[1])) < 0.15
                         ):
-                            x, y, z, w = game[1]
+                            x, y, z, w = attitude[1]
                             angle = magnetic_yaw_offset((w, x, y, z), mag[1])
                         if angle is None:
                             angles.clear()
@@ -310,22 +312,27 @@ class BNO086(BNO08X_I2C):
                             if spread > math.radians(5):
                                 angles.clear()
                             elif len(angles) >= 8 and now - window_start >= 0.5:
-                                self._heading_yaw = mean
-                                self.heading_reference = "startup_magnetic"
+                                # Rotation Vector already fuses magnetic north.
+                                # Applying a second yaw would bias its heading.
+                                if not self.use_magnetometer:
+                                    self._heading_yaw = mean
+                                    self.heading_reference = "startup_magnetic"
                                 self.startup_heading_status = "acquired"
                                 break
                 time.sleep(0.005)
             else:
                 self.startup_heading_status = "unavailable"
         finally:
-            # Never leave magnetic tracking active after success or timeout.
-            self._send_packet(2, self._get_feature_enable_report(MAG, 0))
-            self._command(7, (1, 1, 0))
-            self._features = tuple(f for f in self._features if f != MAG)
-            self._samples.pop(MAG, None)
+            if not self.use_magnetometer:
+                self._send_packet(2, self._get_feature_enable_report(MAG, 0))
+                self._command(7, (1, 1, 0))
+                self._features = tuple(f for f in self._features if f != MAG)
+                self._samples.pop(MAG, None)
         logger.info(
-            "BNO086 startup compass: %s, yaw offset %.1f deg; Game RV active",
+            "BNO086 startup compass: %s, mode=%s, reference=%s, yaw offset %.1f deg",
             self.startup_heading_status,
+            self.fusion_mode,
+            self.heading_reference,
             math.degrees(self._heading_yaw),
         )
 
@@ -341,8 +348,14 @@ class BNO086(BNO08X_I2C):
             return False
         self._backlog_started = None
         now = time.monotonic()
+        # A live Rotation Vector can continue without a separate field
+        # reading. Drop stale magnetic accuracy as well as the old vector.
+        if MAG in self._samples and now - self._samples[MAG][3] > REPORT_TIMEOUT:
+            self._samples.pop(MAG)
         stale = [
-            f for f in self._features if now - self._samples[f][3] > REPORT_TIMEOUT
+            f
+            for f in self._features
+            if f != MAG and now - self._samples[f][3] > REPORT_TIMEOUT
         ]
         if stale:
             raise TimeoutError(f"BNO086 sensor reports stopped: {stale}")
