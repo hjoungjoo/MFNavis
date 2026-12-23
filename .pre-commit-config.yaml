@@ -15,3 +15,12 @@ repos:
           - type_hints
           - smoke_tests
           - --
+  - repo: local
+    hooks:
+      - id: mfnavis-ui
+        name: MFNavis UI integration tests
+        stages: [pre-push]
+        language: system
+        entry: bash -c 'source scripts/activate_dev_trixie.sh && python -m nox --no-venv -s ui_tests'
+        pass_filenames: false
+        always_run: true

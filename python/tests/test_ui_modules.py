@@ -33,8 +33,8 @@ autouse session fixture:
   * ``UISoftware``'s live GitHub version fetch (``requests.get``).
   * ``/boot/config.txt`` read in ``callbacks.get_camera_type`` (Pi-only file).
   * the comet catalog's background network download during catalog build.
-  * ``time.sleep`` -> no-op (the SQM wizards are per-update capture state
-    machines that sleep on every frame; otherwise the sweep takes minutes).
+  * SQM and software screen clocks advance on sleep without waiting for
+    absent hardware. The catalog loader also skips its inter-batch delay.
 All UI logic itself stays real. (``UIStatus``'s ``/sys`` read is already
 ``try/except``-guarded.) ``UIChart`` / ``UIAlign`` need ``hip_main.dat``,
 which ships in the repo under ``astro_data/``; those cases skip
@@ -55,10 +55,10 @@ import importlib
 import io
 import pkgutil
 import queue
-import shutil
 import sys
+import time
 import types
-from typing import Iterator, cast
+from typing import cast
 from unittest import mock
 
 import numpy as np
@@ -70,7 +70,7 @@ from PIL import Image
 import PiFinder.i18n  # noqa: F401
 
 import PiFinder.ui as ui_pkg
-from PiFinder import utils
+from PiFinder import catalog_cache, utils
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.config import Config
 from PiFinder.displays import get_display
@@ -312,19 +312,11 @@ def _require_data_files():
 
 @pytest.fixture(scope="module", autouse=True)
 def _sandbox_data_dir(tmp_path_factory):
-    """Redirect user data dir to a temp dir so no test writes real settings.
-
-    Copies the developer's config.json in (reads stay realistic) but points all
-    writes -- config, observations DB, debug dumps -- at the sandbox.
-    """
+    """Start from the same factory defaults on the board and in CI."""
     sandbox = tmp_path_factory.mktemp("pifinder_data")
     (sandbox / "cache").mkdir(exist_ok=True)
     (sandbox / "screenshots").mkdir(exist_ok=True)
     (sandbox / "solver_debug_dumps").mkdir(exist_ok=True)
-
-    real_config = utils.data_dir / "config.json"
-    if real_config.exists():
-        shutil.copy(real_config, sandbox / "config.json")
 
     with (
         mock.patch.object(utils, "data_dir", sandbox),
@@ -363,19 +355,26 @@ def _restore_ui_language():
         yield
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _fast_sleep():
-    """No-op time.sleep for the whole harness.
+class _ScreenClock:
+    """Advance capture deadlines even when the camera queue has no consumer."""
 
-    Several wizards (SQM calibration/sweep/correction) are per-update state
-    machines that sleep 0.2-0.5s on every frame while driving the real camera.
-    Driven by the key sweep with no camera process, those sleeps add up to
-    minutes of pure wall-clock waiting. None of these modules busy-loop on a
-    condition (no ``while``+sleep), so removing the waits is safe and changes
-    no logic -- we only care that nothing raises.
-    """
-    with mock.patch("time.sleep", lambda *a, **k: None):
-        yield
+    def __init__(self):
+        self.now = time.time()
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture(autouse=True)
+def _screen_clock(monkeypatch):
+    # Replacing process-wide sleep made SQM spin on real 8 s deadlines.
+    # Keep real time for pytest, catalog freshness and unrelated threads.
+    clock = _ScreenClock()
+    for module in ("sqm_calibration", "sqm_sweep", "software"):
+        monkeypatch.setattr(f"PiFinder.ui.{module}.time", clock)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -455,7 +454,7 @@ def _stub_pi_files():
             return io.StringIO("dtoverlay=imx296\n")
         return real_open(path, *args, **kwargs)
 
-    with mock.patch("builtins.open", side_effect=fake_open):
+    with mock.patch("builtins.open", new=fake_open):
         yield
 
 
@@ -484,7 +483,7 @@ def camera_image():
 
 
 @pytest.fixture(scope="module")
-def catalogs(_no_comet_download) -> Iterator[Catalogs]:
+def catalogs(_no_comet_download, request) -> Catalogs:
     """Build the real catalogs once from the bundled DB.
 
     Teardown stops the perpetual catalog timers. The planet and comet catalogs
@@ -495,16 +494,32 @@ def catalogs(_no_comet_download) -> Iterator[Catalogs]:
     """
     boot_state = SharedStateObj()
     boot_state.set_ui_state(UIState())
-    built = CatalogBuilder().build(boot_state, queue.Queue())
-    yield built
-
-    for catalog in built.get_catalogs(only_selected=False):
-        timer = getattr(catalog, "_timer", None)
-        if timer is not None:
-            timer.stop()
-    loader = getattr(built, "_background_loader", None)
-    if loader is not None:
-        loader.stop()
+    ready: queue.Queue = queue.Queue()
+    # The cache is a separate integration boundary. Build the complete
+    # database once, without reading a developer cache or serialising it.
+    with (
+        mock.patch.object(catalog_cache, "load", new=lambda: None),
+        mock.patch.object(catalog_cache, "save", new=lambda *args: None),
+        mock.patch(
+            "PiFinder.catalogs.time",
+            types.SimpleNamespace(time=time.time, sleep=lambda seconds: None),
+        ),
+    ):
+        built = CatalogBuilder().build(boot_state, ready)
+        # Register cleanup before waiting, including when setup fails.
+        for catalog in built.get_catalogs(only_selected=False):
+            timer = getattr(catalog, "_timer", None)
+            if timer is not None:
+                request.addfinalizer(timer.stop)
+        loader = getattr(built, "_background_loader", None)
+        if loader is not None:
+            request.addfinalizer(loader.stop)
+            try:
+                message = ready.get(timeout=90)
+            except queue.Empty:
+                pytest.fail("Catalog loader did not finish within 90 s")
+            assert message == "catalogs_fully_loaded"
+    return built
 
 
 @pytest.fixture(scope="module")
@@ -639,9 +654,23 @@ def _build_and_exercise(item_definition, state, display, camera_image, catalogs)
     shared_state = _make_shared_state(state)
     command_queues = _make_command_queues()
 
-    # Reset the (session-shared) catalog filter onto this test's shared_state.
+    # Reuse the real catalog cache only for identical, static criteria.
+    # A fresh dirty timestamp would rescan every entry for every menu node.
     catalog_filter = CatalogFilter(shared_state=shared_state)
     catalog_filter.load_from_config(cfg)
+    previous = catalogs.catalog_filter
+    if (
+        previous is not None
+        and previous.altitude == catalog_filter.altitude == -1
+        and previous.observed == catalog_filter.observed == "Any"
+        and previous.magnitude == catalog_filter.magnitude
+        and previous.object_types == catalog_filter.object_types
+        and previous.constellations == catalog_filter.constellations
+        and previous.selected_catalogs == catalog_filter.selected_catalogs
+        and not previous.is_dirty()
+    ):
+        catalog_filter.dirty_time = previous.dirty_time
+        catalog_filter.last_filtered_time = previous.last_filtered_time
     catalogs.set_catalog_filter(catalog_filter)
 
     menu_manager = MenuManager(

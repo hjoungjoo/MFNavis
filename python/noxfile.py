@@ -1,5 +1,6 @@
 import os
 import sys
+from tempfile import TemporaryDirectory
 
 import nox
 
@@ -168,15 +169,34 @@ def ui_tests(session: nox.Session) -> None:
     Run the UI module smoke harness (tests/test_ui_modules.py).
 
     Constructs every UI screen through a real MenuManager and exercises its
-    key_* methods (crash-only smoke). Builds the real catalogs and, for
-    chart/align, may download hip_main.dat on first run. Heavier and more
-    network-dependent than the unit suite, so it lives in its own session.
+    key_* methods (crash-only smoke). Builds the real catalogs from the
+    bundled data. Isolate paths before any app imports bind database paths.
 
     Args:
         session (nox.Session): The Nox session being run, providing context and methods for session actions.
     """
     _install_development(session)
-    session.run("pytest", "-m", "integration", "tests/test_ui_modules.py")
+    with TemporaryDirectory(prefix="mfnavis-ui-") as sandbox:
+        session.run(
+            "python",
+            "-m",
+            "pytest",
+            "-p",
+            "scripts.ui_test_metrics",
+            "--durations=20",
+            "-o",
+            "faulthandler_timeout=60",
+            "-m",
+            "integration",
+            "tests/test_ui_modules.py",
+            *session.posargs,
+            env={
+                "MFNAVIS_DATA_DIR": sandbox,
+                "MFNAVIS_RUNTIME_DIR": sandbox,
+                "OPENBLAS_NUM_THREADS": "1",
+                "OMP_NUM_THREADS": "1",
+            },
+        )
 
 
 @nox.session(reuse_venv=True, python=_PYTHON, venv_params=_VENV_PARAMS)

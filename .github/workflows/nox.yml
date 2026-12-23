@@ -42,6 +42,26 @@ jobs:
         run: .venv/bin/python -m nox --no-venv -s smoke_tests
       - name: Unit tests
         run: .venv/bin/python -m nox --no-venv -s unit_tests
+
+  trixie-ui:
+    name: Trixie Python 3.13 UI integration tests
+    # A separate runner gives the screen sweep a clean process environment
+    # and keeps its result independent of the unit suite.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ./python
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: false
+      - name: Install pinned MFDS release
+        uses: ./.github/actions/install-mfds
+      - name: Create tetra3 import alias
+        run: bash ../scripts/ensure_tetra3_link.sh ..
+      - name: Prepare Python 3.13 test environment
+        uses: ./.github/actions/setup-test-python
       - name: UI integration tests
         run: .venv/bin/python -m nox --no-venv -s ui_tests
 
