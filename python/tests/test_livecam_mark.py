@@ -181,3 +181,18 @@ def test_image_endpoint_supports_independent_overlay_switches(monkeypatch, sep, 
     assert response.status_code == 200
     assert render.call_args.kwargs["overlay_sep"] is sep
     assert render.call_args.kwargs["overlay_mark"] is mark
+
+
+def test_wide_livecam_uses_same_guide_and_equipment_circle(monkeypatch):
+    state = shared_state()
+    monkeypatch.setattr(livecam_mark, "camera_fov", lambda *_: 46.27)
+    render = Mock(wraps=livecam_mark.draw_reticle)
+    monkeypatch.setattr(livecam_mark, "draw_reticle", render)
+    livecam_mark.draw_mark_overlay(
+        Image.new("RGB", (512, 512)),
+        {"source": "solver_input", "shape": (512, 512)},
+        state,
+        eyepiece=0.93,
+    )
+    assert render.call_args.kwargs["diameters"] == (16, 8, 4)
+    assert render.call_args.kwargs["eyepiece"] == 0.93

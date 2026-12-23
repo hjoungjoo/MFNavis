@@ -18,7 +18,14 @@ from dataclasses import dataclass
 from PIL import ImageChops, Image
 
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
-from PiFinder.ui.camera_guidance import draw_reticle
+from PiFinder.mf_manual_lens import manual_focal_from_state
+from PiFinder.optics import OpticalTrainResolver
+from PiFinder.ui.camera_guidance import (
+    camera_fov,
+    draw_reticle,
+    eyepiece_fov,
+    reticle_diameters,
+)
 from PiFinder.obj_types import OBJ_TYPE_MARKERS
 from PiFinder import plot
 from PiFinder.ui.base import UIModule, mount_ready, recent_status
@@ -82,6 +89,7 @@ def dso_mag_limit(fov: float) -> float:
 
 class UIChart(UIModule):
     image_output = True
+    FOV_STEPS = (5, 10.2, 20, 30, 60)
 
     __title__ = "CHART"
     __help_name__ = "chart"
@@ -96,7 +104,10 @@ class UIChart(UIModule):
         self._chart_pointing_source = None
         self._chart_center = None
         self._chart_frame_key = None
-        self.fov_list = [5, 10.2, 20, 30, 60]
+        self._optics = OpticalTrainResolver()
+        self._default_fov = 10.2
+        self._awaiting_plate_scale = True
+        self.fov_list = list(self.FOV_STEPS)
         self.fov_index = 1
         self.fov_set_time = time.time()
         self.fov_target_time = None
@@ -353,6 +364,9 @@ class UIChart(UIModule):
             (self.display_class.centerX, self.display_class.centerY),
             self.display_class.fov_res / self.fov,
             self.colors.get(brightness),
+            diameters=reticle_diameters(self.fov),
+            eyepiece=eyepiece_fov(self.config_object),
+            field=self.fov,
         )
 
     # --- Center object + readout ------------------------------------------
@@ -500,6 +514,7 @@ class UIChart(UIModule):
         from an object's details.
         """
         super().active()
+        self._refresh_camera_field()
         # Selection/settings can change behind this cached, stateful chart
         # even when the pointing timestamp has not advanced.
         self.last_update = 0
@@ -607,6 +622,38 @@ class UIChart(UIModule):
             "center_object_readout": self._center_readout_enabled(),
             "center_object": center,
         }
+
+    def _refresh_camera_field(self, reset=False):
+        # Read camera metadata only on entry/reset. The chart is preloaded
+        # before the camera is necessarily ready.
+        nominal = 10.2
+        try:
+            camera = self.shared_state.camera_type()
+            if camera:
+                nominal = self._optics.resolve(
+                    camera,
+                    self.shared_state.camera_lens(),
+                    manual_focal_from_state(self.shared_state),
+                ).fov_degrees
+        except (AttributeError, KeyError, ValueError, TypeError):
+            logger.debug("No camera profile for Chart yet")
+        measured = camera_fov(self.shared_state.solution(), None)
+        self._awaiting_plate_scale = measured is None
+        self._set_camera_field(measured or nominal, reset)
+
+    def _set_camera_field(self, field, reset=False):
+        # Retain manual zoom on return from details. Merge a near-duplicate
+        # preset so a single key press always produces a visible change.
+        follow = reset or self.fov == self._default_fov
+        self._default_fov = field
+        steps = {step for step in self.FOV_STEPS if abs(step - field) > 0.3}
+        steps.add(field)
+        if not follow:
+            steps.add(self.fov)
+        self.fov_list = sorted(steps)
+        if follow and self.fov != field:
+            self.set_fov(field)
+        self.fov_index = self.fov_list.index(self.fov)
 
     def set_fov(self, fov):
         self.fov = fov
@@ -753,6 +800,11 @@ class UIChart(UIModule):
 
         self.solution = self._chart_solution()
         if self.solution is not None:
+            if self._awaiting_plate_scale:
+                measured = camera_fov(self.solution, None)
+                if measured is not None:
+                    self._awaiting_plate_scale = False
+                    self._set_camera_field(measured)
             self.animate_fov()
             constellation_brightness = self.config_object.get_option(
                 "chart_constellations", 64
@@ -761,6 +813,7 @@ class UIChart(UIModule):
             aligned = self.solution.pointing.aligned.estimate
             frame_key = (
                 self._chart_pointing_source,
+                self.fov,
                 last_estimate_time,
                 aligned.RA,
                 aligned.Dec,
@@ -901,10 +954,8 @@ class UIChart(UIModule):
         self.change_fov(1)
 
     def key_square(self):
-        # Set back to 10.2 to match the camera view
-        self.fov_index = 1
-        self.set_fov(self.fov_list[self.fov_index])
-        self.update()
+        self._refresh_camera_field(reset=True)
+        self.update(force=True)
 
 
 @dataclass

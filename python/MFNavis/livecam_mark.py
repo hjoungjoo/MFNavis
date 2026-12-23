@@ -18,6 +18,7 @@ from PiFinder.ui.camera_guidance import (
     camera_fov,
     draw_pointer,
     draw_reticle,
+    reticle_diameters,
     target_direction,
 )
 
@@ -57,7 +58,7 @@ def mark_geometry(info, image_size, target_pixel, solve_rotation, crop_width):
     return (float(x), float(y)), float(side * min(scale_yx)), offset
 
 
-def draw_mark_overlay(image, info, shared_state, web_theme="grey"):
+def draw_mark_overlay(image, info, shared_state, web_theme="grey", *, eyepiece=None):
     """Draw the alignment reticle; a selected target adds the Push arrow."""
     try:
         target_pixel = shared_state.target_pixel()
@@ -81,7 +82,16 @@ def draw_mark_overlay(image, info, shared_state, web_theme="grey"):
         color = (232, 75, 63) if web_theme == "red" else (80, 200, 255)
         solution = shared_state.solution()
         fov = camera_fov(solution, optics.fov_degrees)
-        draw_reticle(ImageDraw.Draw(image), center, side / fov, color)
+        draw_reticle(
+            ImageDraw.Draw(image),
+            center,
+            side / fov,
+            color,
+            diameters=reticle_diameters(fov),
+            eyepiece=eyepiece,
+            field=fov,
+            camera=True,
+        )
 
         ui_state = shared_state.ui_state()
         target = ui_state.target() if ui_state is not None else None

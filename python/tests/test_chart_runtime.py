@@ -428,3 +428,37 @@ def test_chart_number_five_respects_connection_and_session(chart, mount, monkeyp
     monkeypatch.setattr(chart_module, "recent_status", lambda name: {})
     chart.key_number(5)
     assert mount.empty()
+
+
+def test_camera_scale_is_the_chart_home_and_preserves_manual_zoom(chart):
+    state = chart.shared_state
+    state.camera_type = lambda: "imx678_color"
+    state.camera_lens = lambda: "manual"
+    state.camera_lens_focal_length_mm = lambda: 5.1017
+    chart.active()
+    assert chart.fov == pytest.approx(46.275, abs=0.01)
+    assert chart.fov_list == sorted(set(chart.fov_list))
+    chart.key_plus()
+    assert chart.fov == 30
+    # The first solve and a return from details must respect the user's zoom.
+    state.solution().alignment_projection = {"frame": (2180, 2180, 2180), "FOV": 45.5}
+    chart.update()
+    chart.active()
+    assert chart.fov == 30
+    chart.key_square()
+    assert chart.fov == 45.5
+    chart.key_minus()
+    assert chart.fov == 60
+
+
+def test_default_chart_follows_first_plate_without_zoom_jitter(chart):
+    solution = chart.shared_state.solution()
+    solution.alignment_projection = {"frame": (512, 512, 512), "FOV": 20.1}
+    chart.update()
+    assert chart.fov == pytest.approx(20.1)
+    assert len([f for f in chart.fov_list if abs(f - 20) < 0.3]) == 1
+    solution.alignment_projection["FOV"] = 20.2
+    chart.update()
+    assert chart.fov == pytest.approx(20.1)
+    chart.key_square()
+    assert chart.fov == pytest.approx(20.2)

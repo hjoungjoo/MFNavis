@@ -200,7 +200,7 @@ The menu contains STATUS, INIT, and Guide. Changing Mount Control restarts MFNav
 |---|---|
 | + | Zoom in |
 | − | Zoom out |
-| Tap □ | Restore the default 10.2° field of view |
+| Tap □ | Restore the camera field of view at 1× |
 | Tap → | With Center Object on and an object identified at the center, open its details in camera view |
 | ← / Hold ← | Previous screen / main menu |
 | Hold → | Open the most recent object if available |
@@ -209,7 +209,17 @@ The menu contains STATUS, INIT, and Guide. Changing Mount Control restarts MFNav
 
 As you move the telescope, the chart updates to the current direction. Change orientation, reticle, constellation lines, deep-sky objects, and coordinate display in `Settings → Chart & View`.
 
-The field of view steps are 5°, 10.2°, 20°, 30° and 60°. The chart follows the telescope.
+Chart starts at the field of view of the square camera crop. It uses the plate scale from a successful solve, then the camera and lens profile, with 10.2° as a fallback. Use `+` and `−` to step between the camera field and 5°, 10.2°, 20°, 30° and 60°. Steps within 0.3° of the camera field merge. The first solve preserves a manual zoom.
+
+**Reading the reticle**
+
+| Visible field | Segmented ring diameters |
+|---|---|
+| 32° and wider | 16°, 8°, 4° |
+| 16° to under 32° | 8°, 4°, 2° |
+| Under 16° | 4°, 2°, 0.5° where they fit |
+
+The solid circle estimates the field of the selected telescope and eyepiece using the field stop, or apparent field divided by magnification when the field stop is unknown. It takes priority over overlapping guides. Zoom in if the circle is smaller than two pixels and disappears. These guides appear in Chart, the Align preview, the object camera view and LiveCam Mark. They leave alignment and GoTo coordinates unchanged.
 
 **Overlay the sky chart on the camera image**
 
@@ -447,6 +457,7 @@ Fine tracking, remote connections, regular polling and LiveCam keep observations
 |---|---|
 | Coordinates | Horizontal: horizon orientation; EQ (Auto): automatic equatorial orientation; EQ (North-up) / EQ (South-up): north / south celestial pole upward |
 | Reticle | Off / Low / Medium / High: central reticle brightness |
+| Eyepiece FOV | On (default) / Off. Toggle the solid eyepiece circle independently. |
 | Constellation | Off / Low / Medium / High: constellation-line brightness |
 | DSO Display | Off / Low / Medium / High: deep-sky-object display brightness |
 | RA/DEC Disp. | Off / HH:MM / Degrees: coordinate display format |

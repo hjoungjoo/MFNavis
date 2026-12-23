@@ -952,6 +952,16 @@ pifinder_menu: dict[str, Any] = {
                             ],
                         },
                         {
+                            "name": _("Eyepiece FOV"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "chart_eyepiece_fov",
+                            "items": [
+                                {"name": _("On"), "value": True},
+                                {"name": _("Off"), "value": False},
+                            ],
+                        },
+                        {
                             "name": _("Constellation"),
                             "class": UITextMenu,
                             "select": "single",

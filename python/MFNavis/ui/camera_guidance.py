@@ -95,18 +95,76 @@ def draw_pointer(image, center, side, angle, color, *, outline=None):
     image.paste(ImageChops.add(image, layer))
 
 
+def reticle_diameters(fov, zoom=1):
+    """Choose angular diameters for the visible field, including camera crops."""
+    visible = (
+        fov
+        if zoom == 1
+        else math.degrees(2 * math.atan(math.tan(math.radians(fov) / 2) / zoom))
+    )
+    if visible >= 32:
+        return (16, 8, 4)
+    if visible >= 16:
+        return (8, 4, 2)
+    return tuple(d for d in (4, 2, 0.5) if d < visible)
+
+
+def eyepiece_fov(config):
+    """Read the selected equipment without a disk load or a new optical model."""
+    equipment = getattr(config, "equipment", None)
+    if equipment is None or not config.get_option("chart_eyepiece_fov", True):
+        return None
+    try:
+        if equipment.active_telescope_index < 0 or equipment.active_eyepiece_index < 0:
+            return None
+        field = float(equipment.calc_tfov())
+    except (AttributeError, TypeError, ValueError, ArithmeticError):
+        return None
+    return field if 0 < field < 180 else None
+
+
 def draw_reticle(
-    draw, center, pixels_per_degree, color, *, outline=None, diameters=(4, 2, 0.5)
+    draw,
+    center,
+    pixels_per_degree,
+    color,
+    *,
+    outline=None,
+    diameters=(4, 2, 0.5),
+    eyepiece=None,
+    field=None,
+    camera=False,
 ):
-    """Segmented circles, rasterized symmetrically about the image centre."""
+    """Broken angular guides and a solid eyepiece field at the same optical axis."""
     cx, cy = center
-    for diameter in diameters:
-        radius = diameter * pixels_per_degree / 2
+
+    def radius_px(diameter):
+        if field is None:
+            return diameter * pixels_per_degree / 2
+        # Camera images are gnomonic, Chart uses a stereographic projection.
+        divisor = 2 if camera else 4
+        scale = math.tan(math.radians(diameter) / divisor) / math.tan(
+            math.radians(field) / divisor
+        )
+        return scale * field * pixels_per_degree / 2
+
+    def bounds_for(radius):
         # PIL truncates floating arc bounds separately, shifting half-pixel
         # centres up/left. Round one edge and reflect it about the centre so
         # the reticle agrees with the camera resize/zoom pixel convention.
         left, top = round(cx - radius), round(cy - radius)
-        bounds = (left, top, round(2 * cx - left), round(2 * cy - top))
+        return (left, top, round(2 * cx - left), round(2 * cy - top))
+
+    # Do not inflate a subpixel field or replace the target with a solid dot.
+    ep_radius = radius_px(eyepiece) if eyepiece else 0
+    show_field = 1 <= ep_radius and (
+        field is None or ep_radius <= pixels_per_degree * field * 1.5
+    )
+    for diameter in diameters:
+        radius = radius_px(diameter)
+        if show_field and abs(radius - ep_radius) < (3 if outline is not None else 2):
+            continue
+        bounds = bounds_for(radius)
         for start in (20, 110, 200, 290):
             if outline is not None:
                 draw.arc(
@@ -117,6 +175,13 @@ def draw_reticle(
                     width=3,
                 )
             draw.arc(bounds, start, start + 50, fill=color)
+    if show_field:
+        left, top, right, bottom = bounds_for(ep_radius)
+        if outline is not None:
+            draw.ellipse(
+                (left - 1, top - 1, right + 1, bottom + 1), outline=outline, width=2
+            )
+        draw.ellipse((left, top, right, bottom), outline=color)
 
 
 def _projection_geometry(projection):

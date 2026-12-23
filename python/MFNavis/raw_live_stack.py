@@ -441,6 +441,7 @@ class RawLiveStackProcessor:
         accept_new_frame: bool = True,
         overlay_sep: bool = False,
         overlay_mark: bool = False,
+        eyepiece: float | None = None,
         native_resolution: bool = False,
     ) -> tuple[bytes, str] | None:
         normalized = normalize_settings(settings)
@@ -504,7 +505,9 @@ class RawLiveStackProcessor:
         if overlay_mark:
             from PiFinder.livecam_mark import draw_mark_overlay
 
-            image = draw_mark_overlay(image, info, shared_state, web_theme)
+            image = draw_mark_overlay(
+                image, info, shared_state, web_theme, eyepiece=eyepiece
+            )
         if not native_resolution:
             self._last_display_shape = (int(image.size[1]), int(image.size[0]))
         return encode_image(image, image_format or normalized["web_image_format"])

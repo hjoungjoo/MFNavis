@@ -235,7 +235,11 @@ def register_api_routes(app, server_instance, require_auth=True):
             _raw_stack_cfg_cache["settings"] is None
             or _raw_stack_cfg_cache["mtime"] != mtime
         ):
-            _raw_stack_cfg_cache["settings"] = settings_from_config(config.Config())
+            from PiFinder.ui.camera_guidance import eyepiece_fov
+
+            cfg = config.Config()
+            _raw_stack_cfg_cache["settings"] = settings_from_config(cfg)
+            _raw_stack_cfg_cache["eyepiece"] = eyepiece_fov(cfg)
             _raw_stack_cfg_cache["mtime"] = mtime
         settings = dict(_raw_stack_cfg_cache["settings"])
         # Session-only switches are never persisted. settings_from_config always
@@ -1038,6 +1042,7 @@ def register_api_routes(app, server_instance, require_auth=True):
                 web_theme=request.args.get("theme", "grey"),
                 overlay_sep="sep" in request.args.getlist("overlay"),
                 overlay_mark="mark" in request.args.getlist("overlay"),
+                eyepiece=_raw_stack_cfg_cache.get("eyepiece"),
             )
             if rendered is None:
                 return Response(status=204)

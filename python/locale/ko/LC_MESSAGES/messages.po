@@ -2173,6 +2173,10 @@ msgstr "적도(남위)"
 msgid "Reticle"
 msgstr "십자선"
 
+#: PiFinder/ui/menu_structure.py
+msgid "Eyepiece FOV"
+msgstr "접안 시야 원"
+
 #: PiFinder/ui/menu_structure.py:851 PiFinder/ui/menu_structure.py:875
 #: PiFinder/ui/menu_structure.py:899 PiFinder/ui/menu_structure.py:1568
 msgid "Low"

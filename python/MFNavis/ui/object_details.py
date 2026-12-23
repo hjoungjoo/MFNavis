@@ -15,6 +15,8 @@ from PiFinder.ui.camera_guidance import (
     camera_fov,
     draw_pointer,
     draw_reticle,
+    reticle_diameters,
+    eyepiece_fov,
     target_direction,
     render_camera_view,
 )
@@ -1096,7 +1098,10 @@ class UIObjectDetails(UIModule):
                 side * zoom_factor / fov,
                 self.colors.get(255),
                 outline=self.colors.get(0),
-                diameters=(2, 0.5) if self.camera_zoom_level == 2 else (4, 2, 0.5),
+                diameters=reticle_diameters(fov, zoom_factor),
+                eyepiece=eyepiece_fov(self.config_object),
+                field=fov,
+                camera=True,
             )
             # Direction uses the original target pixel and full camera FOV.
             self._draw_camera_pointer((cx, cy), side, target, fov)

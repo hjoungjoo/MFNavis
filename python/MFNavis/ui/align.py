@@ -20,6 +20,7 @@ from PiFinder.optics import OpticalTrainResolver
 from PiFinder.types.positioning import AlignCancel, AlignOnRaDec, AlignedResult
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.chart import get_chart_rotation_angle
+from PiFinder.ui.camera_guidance import draw_reticle, eyepiece_fov, reticle_diameters
 
 # Native camera/solver frame size. target_pixel is stored in this (square)
 # pixel space (see SharedStateObj.target_pixel, documented as 512x512); the
@@ -185,19 +186,15 @@ class UIAlign(UIModule):
         aligned = self.solution.pointing.aligned.estimate
         reticle_position = self.starfield.radec_to_xy(aligned.RA, aligned.Dec)
 
-        fov = self.fov
-        for circ_deg in [4, 2, 0.5]:
-            circ_rad = ((circ_deg / fov) * self.display_class.fov_res) / 2
-            bbox = [
-                reticle_position[0] - circ_rad,
-                reticle_position[1] - circ_rad,
-                reticle_position[0] + circ_rad,
-                reticle_position[1] + circ_rad,
-            ]
-            self.draw.arc(bbox, 20, 70, fill=self.colors.get(brightness))
-            self.draw.arc(bbox, 110, 160, fill=self.colors.get(brightness))
-            self.draw.arc(bbox, 200, 250, fill=self.colors.get(brightness))
-            self.draw.arc(bbox, 290, 340, fill=self.colors.get(brightness))
+        draw_reticle(
+            self.draw,
+            reticle_position,
+            self.display_class.fov_res / self.fov,
+            self.colors.get(brightness),
+            field=self.fov,
+            diameters=reticle_diameters(self.fov),
+            eyepiece=eyepiece_fov(self.config_object),
+        )
 
     def draw_marker(self):
         """

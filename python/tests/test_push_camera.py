@@ -666,3 +666,51 @@ def test_recovery_border_does_not_hide_real_cancellation_or_failure(monkeypatch,
     monkeypatch.setattr("PiFinder.ui.object_details.time.monotonic", lambda: 100.1)
     ui._render_push_tracking_border()
     assert not ui.draw.rectangle.called
+
+
+@pytest.mark.parametrize(
+    "zoom,expected", [(0, (16, 8, 4)), (1, (8, 4, 2)), (2, (4, 2, 0.5))]
+)
+def test_wide_camera_reticle_and_eyepiece_follow_zoom(monkeypatch, zoom, expected):
+    from PiFinder.ui import object_details, camera_guidance
+    from PiFinder.equipment import Equipment, Eyepiece
+
+    ui = camera_ui((176, 176), (256, 256))
+    ui.display_class.titlebar_height = 20
+    ui._camera_optics.resolve = lambda *_: SimpleNamespace(fov_degrees=46.274865)
+    ui.camera_zoom_level = zoom
+    ui.config_object.equipment = Equipment(
+        [SimpleNamespace(focal_length_mm=1300)],
+        [Eyepiece("Generic", "Plossl", 25, 50, 21.2)],
+        0,
+        0,
+    )
+    render = Mock(wraps=camera_guidance.draw_reticle)
+    monkeypatch.setattr(object_details, "draw_reticle", render)
+    ui._render_camera_push()
+    assert render.call_args.kwargs["diameters"] == expected
+    assert render.call_args.kwargs["eyepiece"] == pytest.approx(0.93436, abs=0.0001)
+    center = render.call_args.args[1]
+    assert ui.screen.getpixel(tuple(map(round, center))) == (0, 0, 0)
+    assert render.call_args.args[2] == pytest.approx(156 * 2**zoom / 46.274865)
+    ui.config_object.equipment.active_eyepiece.field_stop = 0
+    assert camera_guidance.eyepiece_fov(ui.config_object) == pytest.approx(50 / 52)
+    ui.config_object.get_option = lambda key, default=None: False
+    ui._render_camera_push()
+    assert render.call_args.kwargs["eyepiece"] is None
+
+
+def test_solid_field_replaces_overlapping_guide_without_hiding_star():
+    from PiFinder.ui.camera_guidance import draw_reticle
+
+    image = Image.new("L", (176, 176))
+    draw = Mock(wraps=ImageDraw.Draw(image))
+    draw_reticle(draw, (88, 88), 10, 255, diameters=(4, 2, 0.5), eyepiece=2.1)
+    assert draw.arc.call_count == 8
+    draw.ellipse.assert_called_once()
+    assert image.getpixel((88, 88)) == 0
+    assert image.getpixel((98, 88)) == 255
+    draw.reset_mock()
+    draw_reticle(draw, (88, 88), 10, 255, diameters=(4, 2, 0.5), eyepiece=0.08)
+    draw.ellipse.assert_not_called()
+    assert draw.arc.call_count == 12

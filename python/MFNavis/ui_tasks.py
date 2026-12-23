@@ -38,6 +38,7 @@ UI_OPTIONS = {
     "image_bbox",
     "chart_coord_sys",
     "chart_reticle",
+    "chart_eyepiece_fov",
     "chart_constellations",
     "chart_dso",
     "chart_radec",
