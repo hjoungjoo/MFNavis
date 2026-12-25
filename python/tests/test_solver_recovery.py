@@ -62,6 +62,34 @@ def test_warm_two_backups_then_detect_on_current_raw_only(rig):
     assert runner.preprocess_status()["frame_count"] == 0
 
 
+@pytest.mark.parametrize("published", [False, True])
+def test_intermittent_raw_does_not_discard_preparation(rig, published):
+    recovery, runner, fail, seen = rig
+    for n in (1, 3):
+        assert not fail(n)
+        assert recovery.worker.drain(5)
+        recovery.finish(published, raw_solved=True, confirming=not published)
+    assert fail(5)
+    raw = recovery.frames[-1][-1]
+    result = runner.preprocess_frame(
+        raw, fingerprint=1, frame_id=5, exposure_end=5, field_mode="fixed"
+    )
+    assert result.exposure_times == (1.0, 3.0, 5.0)
+    assert result.frame_id == 5 and len(seen) == 1 and seen[0] is raw
+    recovery.finish(True)
+    assert not recovery.frames
+
+
+def test_two_accepted_raws_retire_pending_stack(rig):
+    recovery, _, fail, _ = rig
+    assert not fail(1)
+    recovery.finish(True, raw_solved=True)
+    assert recovery.worker is not None
+    recovery.finish(True, raw_solved=True)
+    assert recovery.worker is None and not recovery.frames
+    assert recovery.retired.wait(5)
+
+
 def test_pending_backup_does_not_wait_or_cross_epochs(rig, monkeypatch):
     recovery, runner, fail, seen = rig
     started, release = threading.Event(), threading.Event()

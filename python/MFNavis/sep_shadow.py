@@ -407,7 +407,13 @@ class SepShadowRunner:
         self._last_failed_sep_count = None
 
     def detect(
-        self, shared_state, expected_frame_id=None, *, raw_entry=None, emergency=False
+        self,
+        shared_state,
+        expected_frame_id=None,
+        *,
+        raw_entry=None,
+        emergency=False,
+        lunar_glare=False,
     ) -> Optional[SepRun]:
         """Detect from the frozen RAW pair, or read RAW for legacy callers."""
         self._attempt_counter += 1
@@ -432,7 +438,10 @@ class SepShadowRunner:
                 "overlay_max_stars": 128,
                 "saturation_level": self.saturation_level,
                 "warm_pixel_map": self.warm_pixel_map,
-                "cloud_window_gate": wide_cloud_gate_enabled(
+                # A lunar halo can look like patchy clouds. Let stars outside
+                # the darkest tiles reach the usual geometry and fit checks.
+                "cloud_window_gate": not lunar_glare
+                and wide_cloud_gate_enabled(
                     lens_key, manual_focal_from_state(shared_state)
                 ),
             }

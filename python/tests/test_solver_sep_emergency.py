@@ -14,7 +14,7 @@ from PiFinder.sep_shadow import (
     configure_runtime_detection,
     detect_primary_stars,
 )
-from PiFinder.solver import _solve_sep_emergency
+from PiFinder.solver import _lunar_glare, _solve_sep_emergency
 from PiFinder.solve_acceptance import SolveContinuityGate
 
 pytestmark = pytest.mark.unit
@@ -67,6 +67,42 @@ def attempt(setup, result=GOOD, **kwargs):
         center_first=False,
         **kwargs,
     )
+
+
+@pytest.mark.parametrize(
+    "label,mode,moving,control,expected_gate",
+    [
+        ("Moon", "tracking", False, {"center_contaminated": True}, False),
+        ("Moon", "tracking", False, {"center_contaminated": False}, True),
+        ("Moon", "tracking", False, None, True),
+        ("Moon", "unknown", False, {"center_contaminated": True}, True),
+        ("Moon", "tracking", True, {"center_contaminated": True}, True),
+        ("Jupiter", "tracking", False, {"center_contaminated": True}, True),
+    ],
+)
+def test_lunar_glare_preserves_stars_only_on_stationary_moon_field(
+    setup, monkeypatch, label, mode, moving, control, expected_gate
+):
+    runner, shared, entry, _ = setup
+    shared.camera_lens = lambda: "manual"
+    shared.camera_lens_focal_length_mm = lambda: 5.1017
+    glare = _lunar_glare(
+        {"track_freq_label": label},
+        {"auto_star_control": control},
+        mode=mode,
+        moving=moving,
+    )
+    gates = []
+
+    def observe(frame, **kwargs):
+        gates.append(kwargs["cloud_window_gate"])
+        return detection()
+
+    monkeypatch.setattr("PiFinder.sep_shadow.detect_primary_stars", observe)
+    monkeypatch.setattr(sep_detect, "detect_stars", observe)
+    runner.detect(shared, expected_frame_id=10, raw_entry=entry, lunar_glare=glare)
+    attempt(setup, lunar_glare=glare)
+    assert gates == [expected_gate, expected_gate]
 
 
 @pytest.mark.parametrize("count", [0, 3, 8])

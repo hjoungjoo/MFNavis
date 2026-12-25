@@ -50,6 +50,7 @@ class FailureRecovery:
         self.key = None
         self.frames.clear()
         self.failures = self.prepared = self.attempts = 0
+        self.raw_successes = 0
         self.retry_at = 0.0
         self.state = "normal"
 
@@ -117,6 +118,7 @@ class FailureRecovery:
 
     def failed(self, runner, frame, metadata, fingerprint, mode):
         """Return True only when the caller should process this exact frame."""
+        self.raw_successes = 0
         if self.worker is None and self.owner is None and not self.retired.is_set():
             self.state = "retiring"
             return False
@@ -181,7 +183,14 @@ class FailureRecovery:
         self.state = "recovering"
         return True
 
-    def finish(self, accepted, *, confirming=False):
+    def finish(self, accepted, *, confirming=False, raw_solved=False):
+        # In bright fields isolated RAW matches can repeatedly cancel both
+        # background additions before a stack is ready. Keep only unfinished
+        # preparations across one published RAW. Never add a matched frame.
+        if self.worker is not None and raw_solved:
+            self.raw_successes = self.raw_successes + 1 if accepted else 0
+            if self.raw_successes < 2:
+                return
         if accepted:
             self.reset()
         elif self.state == "recovering" and not confirming and self.failures >= WINDOW:

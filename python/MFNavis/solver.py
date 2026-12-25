@@ -146,6 +146,18 @@ def _mount_snapshot() -> dict:
     return _runtime_snapshot("mount_control_status.json")
 
 
+def _lunar_glare(mount, metadata, *, mode, moving):
+    """Require a fresh tracking field and bright-center evidence on this frame."""
+    control = metadata.get("auto_star_control")
+    return (
+        mode == "tracking"
+        and not moving
+        and str(mount.get("track_freq_label", "")).casefold() == "moon"
+        and isinstance(control, dict)
+        and control.get("center_contaminated") is True
+    )
+
+
 def _runtime_snapshot(filename: str) -> dict:
     """Read an atomic status snapshot, falling back to unrestricted solving."""
     try:
@@ -1167,6 +1179,7 @@ def _solve_sep_emergency(
     expected_frame_id,
     moving,
     center_first,
+    lunar_glare=False,
     primary_paths_complete=True,
     target_sky_coord=None,
     filter_centroids=None,
@@ -1218,6 +1231,7 @@ def _solve_sep_emergency(
                         expected_frame_id=expected_frame_id,
                         raw_entry=raw_entry,
                         emergency=True,
+                        lunar_glare=lunar_glare,
                     )
                 if run is None:
                     continue
@@ -1845,6 +1859,9 @@ def solver(
                         mount_moving=_mount_status_reports_motion(mount),
                         tracking=mode == "tracking",
                     )
+                    lunar_glare = _lunar_glare(
+                        mount, last_image_metadata, mode=mode, moving=frame_moving
+                    )
                     if frame_moving or not solver_preprocess_enabled:
                         recovery.reset()
                     # Only gate the start of a new optical solve. Camera/SQM,
@@ -2100,6 +2117,7 @@ def solver(
                                 shared_state,
                                 expected_frame_id=last_image_metadata.get("frame_id"),
                                 raw_entry=solver_raw_entry,
+                                lunar_glare=lunar_glare,
                             )
                             if sep_run is not None:
                                 if visual_shadow is not None or _sep_cfg.get_option(
@@ -2284,6 +2302,7 @@ def solver(
                     # that view never starts a second accumulator.
                     fast_raw_after_motion = False
                     failure_only = False
+                    raw_solved = False
                     async_preprocess_active = False
                     if not solver_preprocess_enabled:
                         preprocessed_fast_trusted = False
@@ -2397,7 +2416,11 @@ def solver(
                                     == "star_only"
                                 )
                             )
-                            if not failure_only or raw_solved or roi_solution:
+                            if (
+                                not failure_only
+                                or roi_solution
+                                or (raw_solved and not lunar_glare)
+                            ):
                                 recovery.reset()
                             if failure_only and not roi_solution:
                                 # No background bias work after successful RAW.
@@ -2411,7 +2434,7 @@ def solver(
                                     mode,
                                 )
                                 execution = solve_scheduling.recovery_step(
-                                    recovery.state, recover
+                                    "normal" if raw_solved else recovery.state, recover
                                 )
                             else:
                                 execution = solve_scheduling.choose(
@@ -2910,6 +2933,7 @@ def solver(
                                 expected_frame_id=last_image_metadata.get("frame_id"),
                                 moving=frame_moving,
                                 center_first=center_first_wanted,
+                                lunar_glare=lunar_glare,
                                 # A trusted sync fast path may have skipped RAW
                                 # solves. Its failure clears trust; let the next
                                 # exposure run the full MFDS cascade before SEP.
@@ -3021,7 +3045,9 @@ def solver(
                         solution and solution.get("RA") is not None
                     )
                     recovery.finish(
-                        published_solution, confirming=capture_continuity is not None
+                        published_solution,
+                        confirming=capture_continuity is not None,
+                        raw_solved=failure_only and lunar_glare and raw_solved,
                     )
                     if roi_solution:
                         if published_solution:
