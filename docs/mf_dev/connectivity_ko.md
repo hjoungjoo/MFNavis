@@ -32,9 +32,12 @@ MFNavis는 Chrony/GPS 상태를 관찰하며 선택적 RTC helper 요청을 처�
 관련 추적 타겟을 해제한다. 일반 연결 초기화는 잠정 시간을 전송할 수 있으나
 다중 정렬은 별도의 신뢰 게이트를 적용한다. GPS 위치 잠금, 시각 신뢰와 mount 연결은 독립 상태다.
 
-gpsd 설치기는 릴리즈와 checksum을 고정해 빌드/검증한다.
-이전 문서의 “최신 안정 버전”은 해당 조사 날짜의 결과이며 자동 최신 정책을 뜻하지 않는다.
-현재 설치 값은 `scripts/install_gpsd_stable.sh`를 따른다.
+신규 설치 시 `mfnavis_setup.sh`가 `scripts/install_gpsd_stable.sh`를 호출해
+gpsd 3.28 배포본의 SHA-256을 확인하고 빌드와 회귀 테스트를 실행한다.
+기존 장비는 저장소 루트에서 `bash scripts/install_gpsd_stable.sh`로 gpsd만
+갱신할 수 있다. 이때 GPS 연결이 잠시 끊기며 기존 `/etc/default/gpsd`와
+Debian의 libgps는 유지된다. 서비스는 `/opt/pifinder/gpsd-3.28` 아래의
+실행 파일을 사용하므로 배포판 패키지와 실행 버전이 다를 수 있다.
 
 상태 확인 예:
 
@@ -42,6 +45,7 @@ gpsd 설치기는 릴리즈와 checksum을 고정해 빌드/검증한다.
 chronyc tracking
 chronyc sources -v
 systemctl status gpsd gpsd.socket --no-pager
+/opt/pifinder/gpsd-3.28/bin/gpspipe -w -n 1
 ```
 
 앱 상태와 helper 경로는 선택한 `utils.runtime_dir`·데이터 루트를 기준으로 확인한다.

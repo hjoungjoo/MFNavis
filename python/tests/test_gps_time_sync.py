@@ -122,6 +122,7 @@ def test_gps_time_monitor_flags_low_quality_time_accuracy(tmp_path):
     status = read_status(status_file)
     assert status["state"] == "low_quality"
     assert status["latest"]["tAcc_ns"] == 5_000_000
+    assert status["samples"]["count"] == 0
 
 
 def test_gps_time_monitor_flags_invalid_candidate(tmp_path):
@@ -152,6 +153,7 @@ def test_gps_time_monitor_flags_invalid_candidate(tmp_path):
     assert status["latest"]["source"] == "GPSD-SKY"
     assert status["latest"]["satellites_seen"] == 1
     assert status["latest"]["satellites_used"] == 0
+    assert status["samples"]["count"] == 0
 
 
 def test_gps_time_monitor_marks_samples_stale(tmp_path):

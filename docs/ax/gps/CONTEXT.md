@@ -3,9 +3,16 @@
 The GPS process supplies position, time, satellite counts and communication
 events to main through `gps_queue`. The last category is diagnostic only.
 
-- **Fix**: a position that passes the backend's existing accuracy checks.
+- **Fix**: UBX checks the receiver's fix approval on every NAV-PVT or NAV-SOL
+  frame, including after the first lock. Only position modes 2, 3 and 4
+  qualify. NAV-PVT also rejects invalidLlh. A rejected frame cannot replace
+  the last accepted observing site or refresh its lock timestamp.
 - **Time**: receiver time, governed by MF's separate validity and time-sync
   rules. Communication events never lock position or set system time.
+  NAV-TIMEGPS uses signed nanosecond corrections and requires valid time of
+  week, week number and leap seconds to supply UTC. A sample with unknown
+  accuracy (0xffffffff ns) is diagnostic only. Invalid and over-limit samples
+  remain visible in the status report but stay out of the stability window.
 - **Satellites**: MF retains four values: seen (signal-locked), used (in fix),
   in view, top C/N0 values.
   NAV-SAT remains preferred while fresh, with NAV-SVINFO fallback and

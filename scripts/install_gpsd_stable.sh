@@ -2,9 +2,9 @@
 # Install the upstream stable daemon without replacing Debian's client libraries.
 set -euo pipefail
 
-# Official release, checked 2026-09-20. Update version and digest together.
-version=3.27.5
-sha256=409873f5048462ef1ac413a51ab35caa8b50b31be62b3347bee1cc2994e7c649
+# Official release, checked 2026-12-25. Update version and digest together.
+version=3.28
+sha256=72f7937f36d98fb348e9fa044ad1e72955982ec5938609b18e4ee7c9e04f83f2
 prefix="/opt/pifinder/gpsd-${version}"
 dropin=/etc/systemd/system/gpsd.service.d/50-pifinder-stable.conf
 
@@ -37,23 +37,39 @@ build="gpsd-${version}"
 # Static libgps linkage keeps the system libgps ABI and Python bindings intact.
 sudo install -d -m 755 "$prefix/sbin" "$prefix/bin"
 sudo install -m 755 "$build/gpsd/gpsd" "$build/clients/gpsdctl" "$prefix/sbin/"
-sudo install -m 755 "$build/clients/gpspipe" "$build/gpsctl" "$prefix/bin/"
+sudo install -m 755 "$build/clients/gpspipe" "$build/clients/gpsctl" "$prefix/bin/"
 sudo install -m 644 COPYING "$prefix/COPYING"
 
 had_dropin=0
 if sudo test -f "$dropin"; then
-    sudo cat "$dropin" > "$work/previous.conf"
+    sudo cp "$dropin" "$work/previous.conf"
     had_dropin=1
 fi
 cat > "$work/stable.conf" <<EOF
 [Service]
+Environment=OPTIONS=
 ExecStart=
 ExecStart=$prefix/sbin/gpsd \$GPSD_OPTIONS \$OPTIONS \$DEVICES
 EOF
 sudo install -d -m 755 "$(dirname "$dropin")"
 sudo install -m 644 "$work/stable.conf" "$dropin"
 sudo systemctl daemon-reload
-if ! sudo systemctl restart gpsd.service || ! sudo systemctl is-active --quiet gpsd.service; then
+start_gpsd() {
+    sudo systemctl restart gpsd.service || return 1
+    # The Pi 64-bit 3.27.5 daemon can leave a root-owned 38504-byte
+    # segment after dropping privileges. 3.28 needs 50384 bytes. Only
+    # retire the old gpsd export if no process is attached after restart.
+    local old_shmid
+    old_shmid=$(LC_ALL=C ipcs -m | awk '
+        $1 == "0x47505344" && $3 == "root" && $5 == 38504 && $6 == 0 { print $2 }
+    ') || return 1
+    if [[ $old_shmid =~ ^[0-9]+$ ]]; then
+        sudo ipcrm -m "$old_shmid" || return 1
+        sudo systemctl restart gpsd.service || return 1
+    fi
+    sudo systemctl is-active --quiet gpsd.service
+}
+if ! start_gpsd; then
     echo 'GPSD restart failed; restoring the previous service command.' >&2
     if [[ $had_dropin -eq 1 ]]; then
         sudo install -m 644 "$work/previous.conf" "$dropin"

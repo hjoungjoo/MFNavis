@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import struct
 from queue import Queue
 
@@ -21,6 +22,93 @@ def make_svinfo_payload(channels):
 @pytest.fixture
 def parser():
     return UBXParser.__new__(UBXParser)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ftow_ns", [-19871, 0, 19871])
+def test_timegps_signed_fraction_matches_utc(parser, ftow_ns):
+    # Recorded iTOW / week from 2026-12-25 12:30:45.300 UTC.
+    data = struct.pack("<IihbBI", 477063300, ftow_ns, 2450, 18, 7, 67)
+    msg = parser._parse_nav_timegps(data)
+    expected = datetime.datetime(
+        2026, 12, 25, 12, 30, 45, 300000, tzinfo=datetime.timezone.utc
+    )
+    assert msg["valid"]
+    assert msg["time"] == expected + datetime.timedelta(microseconds=ftow_ns / 1000)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("flags", [0, 1, 3, 5, 6])
+def test_timegps_requires_tow_week_and_leap_seconds(parser, flags):
+    data = struct.pack("<IihbBI", 477063300, -19871, 2450, 18, flags, 67)
+    msg = parser._parse_nav_timegps(data)
+    assert msg["valid"] is False
+
+
+def dispatch_frames(*frames):
+    receiver = UBXParser(None, reader=FakeReader(*frames))
+    messages, console = Queue(), Queue()
+    asyncio.run(process_messages(receiver.parse_messages, messages, console, {}))
+    return list(messages.queue), list(console.queue)
+
+
+def pvt_frame(mode, flags, *, invalid_llh=0, hacc_mm=32226, tacc_ns=100):
+    data = bytearray(92)
+    struct.pack_into("<H6BI", data, 4, 2026, 12, 25, 12, 30, 45, 7, tacc_ns)
+    data[20], data[21], data[23], data[78] = mode, flags, 3, invalid_llh
+    struct.pack_into("<II", data, 40, hacc_mm, 639794)
+    return make_frame(1, 7, data)
+
+
+@pytest.mark.unit
+def test_rejected_pvt_still_provides_time_and_satellites():
+    messages, console = dispatch_frames(pvt_frame(2, 0))
+    assert [key for key, value in messages] == ["comms", "satellites", "time"]
+    assert messages[1][1][1] == 3
+    assert console == []
+
+
+@pytest.mark.unit
+def test_only_verified_fixes_are_published_even_after_lock():
+    messages, _ = dispatch_frames(
+        pvt_frame(2, 1),
+        pvt_frame(2, 0),
+        pvt_frame(0, 1),
+        pvt_frame(5, 1),
+        pvt_frame(3, 1, invalid_llh=1),
+        pvt_frame(3, 1, hacc_mm=0xFFFFFFFF),
+        pvt_frame(3, 1),
+    )
+    fixes = [value for key, value in messages if key == "fix"]
+    assert [fix["lock_type"] for fix in fixes] == [2, 3]
+    assert all(fix["lock"] for fix in fixes)
+
+
+@pytest.mark.unit
+def test_legacy_sol_also_requires_receiver_approval():
+    data = bytearray(52)
+    data[10] = 3
+    struct.pack_into("<iiiI", data, 12, 400000000, 300000000, 400000000, 500)
+    rejected = make_frame(1, 6, data)
+    data[11] = 1
+    messages, _ = dispatch_frames(rejected, make_frame(1, 6, data), rejected)
+    fixes = [value for key, value in messages if key == "fix"]
+    assert len(fixes) == 1
+    assert fixes[0]["error_in_m"] == 5
+
+
+@pytest.mark.unit
+def test_bad_time_does_not_set_clock_or_prevent_valid_position():
+    timegps = bytes.fromhex("84686f1c61b2ffff9209120343000000")
+    messages, _ = dispatch_frames(
+        make_frame(1, 0x20, timegps),
+        pvt_frame(3, 1, tacc_ns=0xFFFFFFFF),
+    )
+    assert [key for key, _ in messages if key.startswith("time")] == [
+        "time_sample",
+        "time_sample",
+    ]
+    assert any(key == "fix" for key, _ in messages)
 
 
 @pytest.mark.unit

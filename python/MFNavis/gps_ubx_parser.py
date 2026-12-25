@@ -416,6 +416,7 @@ class UBXParser:
             result = {
                 "class": "NAV-SOL",
                 "mode": gpsFix,
+                "fix_ok": bool(data[11] & 0x01),
                 "lat": lla["latitude"],
                 "lon": lla["longitude"],
                 "altHAE": lla["altitude"],
@@ -540,24 +541,25 @@ class UBXParser:
             return {"error": "Invalid payload length for nav-timegps"}
 
         iTOW = int.from_bytes(data[0:4], "little")
-        fTOW = int.from_bytes(data[4:8], "little")
+        # Negative fractional corrections are common. Reading I4 as U4
+        # advances the UTC sample by 2**32 ns (about 4.295 seconds).
+        fTOW = int.from_bytes(data[4:8], "little", signed=True)
         week = int.from_bytes(data[8:10], "little", signed=True)
-        leapS = data[10]
+        leapS = int.from_bytes(data[10:11], "little", signed=True)
         valid = data[11]
         tAcc = int.from_bytes(data[12:16], "little")
 
         gps_epoch = datetime.datetime(1980, 1, 6, tzinfo=datetime.timezone.utc)
-        tow = iTOW / 1000.0 + fTOW * 1e-9
-        gps_time = (
-            gps_epoch + datetime.timedelta(weeks=week) + datetime.timedelta(seconds=tow)
+        utc_time = gps_epoch + datetime.timedelta(
+            weeks=week, milliseconds=iTOW, microseconds=fTOW / 1000, seconds=-leapS
         )
-        utc_time = gps_time - datetime.timedelta(seconds=leapS)
 
         result = {
             "class": "NAV-TIMEGPS",
-            "time": utc_time.replace(tzinfo=datetime.timezone.utc),
+            "time": utc_time,
             "leapSeconds": leapS,
-            "valid": bool(valid & 0x01),
+            # UTC conversion requires towValid, weekValid and leapSValid.
+            "valid": (valid & 0x07) == 0x07,
             "tAcc": tAcc * 1e-9,
             "tAcc_ns": tAcc,
         }
@@ -665,6 +667,9 @@ class UBXParser:
             "tAcc": tAcc_ns * 1e-9,
             "tAcc_ns": tAcc_ns,
             "mode": gpsFix,
+            # gnssFixOK is independent of the UTC validity bits. Reject
+            # coordinates marked invalidLlh even with an approved fix.
+            "fix_ok": bool(data[21] & 0x01) and not (data[78] & 0x01),
             "lat": lat,
             "lon": lon,
             "altHAE": height,

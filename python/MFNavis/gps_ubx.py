@@ -74,12 +74,13 @@ def _gps_time_message(msg, info=None):
     if not msg.get("time"):
         return None
 
-    valid = bool(msg.get("valid", True))
+    accuracy_ns = _time_accuracy_ns(msg)
+    valid = bool(msg.get("valid", True)) and accuracy_ns != 0xFFFFFFFF
     return (
         "time" if valid else "time_sample",
         {
             "time": msg["time"],
-            "tAcc": _time_accuracy_ns(msg),
+            "tAcc": accuracy_ns,
             "source": "GPS" if not info else info,
             "message_class": msg.get("class", "unknown"),
             "lock_type": msg.get("mode"),
@@ -152,51 +153,29 @@ async def process_messages(
                 sats[2],
             )
 
-        elif msg_class == "NAV-SOL":
-            # only source of truth for satellites used in a FIX
-            if "satellites" in msg:
-                _publish_sats(gps_queue, used=msg["satellites"])
+        elif msg_class in ("NAV-PVT", "NAV-SOL"):
+            # Position validity must be checked on every frame, even after
+            # lock. Keep time and satellite telemetry independent of the fix.
+            used_key = "numSV" if msg_class == "NAV-PVT" else "satellites"
+            if used_key in msg:
+                _publish_sats(gps_queue, used=msg[used_key])
 
-            if all(k in msg for k in ["lat", "lon", "altHAE", "ecefpAcc", "mode"]):
-                if not gps_locked and msg["ecefpAcc"] < MAX_GPS_ERROR:
-                    gps_locked = True
-                    console_queue.put("GPS: Locked")
-                    logger.debug("GPS locked")
-                gps_queue.put(
-                    (
-                        "fix",
-                        {
-                            "lat": msg["lat"],
-                            "lon": msg["lon"],
-                            "altitude": msg["altHAE"],
-                            "source": "GPS" if not info else info,
-                            "lock": gps_locked,
-                            "lock_type": msg["mode"],
-                            "error_in_m": msg["ecefpAcc"],
-                        },
-                    )
-                )
-                logger.debug("GPS fix: %s", msg)
-
-        elif msg_class == "NAV-TIMEGPS":
-            time_msg = _gps_time_message(msg, info=info)
-            if time_msg is not None:
-                gps_queue.put(time_msg)
-            else:
-                logger.debug("TIMEGPS message has no time: %s", msg)
-
-        elif msg_class == "NAV-PVT":
-            # Upstream #524: on protVer>=15 receivers gpsd sends NAV-PVT
-            # instead of NAV-SOL, so surface numSV as the used count here.
-            if "numSV" in msg:
-                _publish_sats(gps_queue, used=msg["numSV"])
-            # MF: NAV-PVT also carries the time we forward via the helper.
+        if msg_class in ("NAV-PVT", "NAV-TIMEGPS"):
             time_msg = _gps_time_message(msg, info=info)
             if time_msg is not None:
                 gps_queue.put(time_msg)
 
-            if all(k in msg for k in ["lat", "lon", "altHAE", "hAcc", "vAcc"]):
-                if not gps_locked and msg["hAcc"] < MAX_GPS_ERROR:
+        if msg_class in ("NAV-PVT", "NAV-SOL"):
+            accuracy_key = "hAcc" if msg_class == "NAV-PVT" else "ecefpAcc"
+            accuracy = msg.get(accuracy_key)
+            if (
+                msg.get("fix_ok")
+                and msg.get("mode") in (2, 3, 4)
+                and accuracy is not None
+                and 0 <= accuracy < MAX_GPS_ERROR
+                and all(key in msg for key in ("lat", "lon", "altHAE"))
+            ):
+                if not gps_locked:
                     gps_locked = True
                     console_queue.put("GPS: Locked")
                     logger.info("GPS locked")
@@ -207,10 +186,10 @@ async def process_messages(
                             "lat": msg["lat"],
                             "lon": msg["lon"],
                             "altitude": msg["altHAE"],
-                            "source": "GPS",
-                            "lock": gps_locked,
+                            "source": info or "GPS",
+                            "lock": True,
                             "lock_type": msg["mode"],
-                            "error_in_m": msg["hAcc"],
+                            "error_in_m": accuracy,
                         },
                     )
                 )

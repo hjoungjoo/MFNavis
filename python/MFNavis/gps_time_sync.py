@@ -562,7 +562,10 @@ class GpsTimeSyncMonitor:
             if isinstance(gps_content, dict) and key in gps_content:
                 sample[key] = gps_content[key]
         self.latest_sample = sample
-        self.samples.append(sample)
+        # Keep rejected samples visible for diagnosis, but exclude them from
+        # the stability window so they cannot skew the next valid reading.
+        if valid and (tacc_ns is None or tacc_ns <= self.max_tacc_ns):
+            self.samples.append(sample)
         self._prune_samples(now_monotonic)
 
         changed = self._evaluate_state()

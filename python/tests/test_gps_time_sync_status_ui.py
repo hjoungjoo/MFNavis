@@ -27,7 +27,7 @@ def test_gps_time_sync_status_menu_entry_exists():
     ]
 
     assert len(entries) == 1
-    assert entries[0]["name"] == "Time Sync"
+    assert entries[0]["name"] == "Sync Status"
 
 
 def test_gps_time_sync_settings_menu_entries_exist():
