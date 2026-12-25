@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "rpm_feedback": true,
+  "min_pwm": 32,
+  "start_pwm": 100,
+  "interval": 1,
+  "curve": [[40, 32], [50, 110], [60, 170], [70, 230], [75, 255]]
+}
