@@ -5780,6 +5780,82 @@ def test_wind_gusts_do_not_restart_centered_tracking(monkeypatch, accuracy):
     assert mount._guide_centering_active
 
 
+@pytest.mark.parametrize("overlap", [0.109, 0.236, 0.184, 0.368])
+def test_tracking_arrival_needs_exposure_after_last_pulse(monkeypatch, overlap):
+    mount, clock, _ = _wind_tracking_mount(monkeypatch)
+    # The Orion frames were processed after the timer expired, despite
+    # exposure end falling 109–368 ms before that deadline.
+    mount._guide_centering_active = True
+    mount._guide_pulse_until = clock[0] + 1
+    clock[0] += 1.1
+    stamp = mount._guide_pulse_until - overlap
+    monkeypatch.setattr(mount, "_current_plate_solve", lambda: (10, 0.4 / 60, stamp))
+    mount._check_guide_correction()
+    assert mount._guide_correction_mode == "settling"
+    assert mount._guide_centering_active
+    assert mount._guide_correction_last_solve_time == stamp
+    # Neither repeated reads nor drift extrapolation may certify arrival.
+    mount._guide_holdover.rate = (5, 5)
+    clock[0] += 3
+    mount._check_guide_correction()
+    assert mount._guide_centering_active
+    assert not mount.client.numbers
+    stamp = clock[0]
+    mount._check_guide_correction()
+    assert mount._guide_correction_mode == "complete"
+    assert not mount._guide_centering_active
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.68])
+def test_fine_tracking_leaves_quiet_axis_alone_without_stalling_diagonal(
+    monkeypatch, scale
+):
+    mount, clock, _ = _wind_tracking_mount(monkeypatch)
+    mount._guide_axis_scale = scale
+    outer = 60 * scale
+    assert mount._guide_deadband_arcsec(0.3 * outer, outer) == pytest.approx(outer / 3)
+    assert mount._guide_deadband_arcsec(0.36 * outer, 0.36 * outer) < 0.36 * outer
+    assert mount._guide_deadband_arcsec(0, 2.1 * outer) == pytest.approx(outer / 4)
+    mount._guide_correction_last_solve_time = clock[0]
+    mount._apply_guide_pulse(10 + outer / 3600, 0.3 * outer / 3600, 10, 0, scale)
+    assert [p for _, p, _ in mount.client.numbers] == ["TELESCOPE_TIMED_GUIDE_WE"]
+    mount._guide_continue_on_solve_loss = False
+    assert mount._guide_deadband_arcsec(0.3 * outer, outer) == pytest.approx(outer / 4)
+
+
+def test_tracking_overlap_is_axis_local_and_preserves_braking(monkeypatch):
+    mount, clock, _ = _wind_tracking_mount(monkeypatch)
+    ns = "TELESCOPE_TIMED_GUIDE_NS"
+    mount._guide_active_pulses[ns] = ("north", clock[0] - 0.1)
+    mount._guide_correction_last_solve_time = clock[0] - 0.3
+    for direction in ("north", "south"):
+        assert not mount._send_optical_guide_pulse(direction, 500, 30)
+    assert not mount.client.numbers
+    assert mount._send_optical_guide_pulse("west", 400, -30)
+    mount._guide_active_pulses[ns] = ("north", clock[0] + 1)
+    assert mount._send_optical_guide_pulse("north", 300, 20)
+    assert not mount._send_optical_guide_pulse("south", 500, -30)
+    assert mount.client.numbers[-1][2]["TIMED_GUIDE_N"] == 1
+    clock[0] += 0.1
+    mount._guide_correction_last_solve_time = clock[0]
+    assert mount._send_optical_guide_pulse("south", 500, -30)
+    # A large disturbance still reverses immediately.
+    assert mount._send_optical_guide_pulse("north", 2000, 130)
+
+
+def test_fine_tracking_waits_for_feedback_before_predicted_pulse(monkeypatch):
+    mount, clock, observe = _wind_tracking_mount(monkeypatch)
+    observe(1.4, 1)
+    observe(1.4, 1)
+    assert len(mount.client.numbers) == 1
+    clock[0] = max(clock[0] + 1.01, mount._guide_pulse_until + 0.01)
+    mount._check_guide_correction()
+    assert len(mount.client.numbers) == 1
+    clock[0] += 1.0
+    mount._check_guide_correction()
+    assert len(mount.client.numbers) == 2
+
+
 def test_real_large_departure_bypasses_wind_confirmation(monkeypatch):
     mount, _, observe = _wind_tracking_mount(monkeypatch)
     observe(1.3)

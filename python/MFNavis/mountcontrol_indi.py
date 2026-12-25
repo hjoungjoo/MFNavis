@@ -4576,6 +4576,21 @@ class MountControlIndi(
         if error <= finish_accuracy:
             if not self._finish_active_guide_pulses():
                 return
+            # Processing can finish after the timer even though the exposure
+            # ended during the pulse. Brake immediately, but don't widen the
+            # tracking deadband or coast on that moving observation.
+            if (
+                self._guide_continue_on_solve_loss
+                and now - solve_age < self._guide_pulse_until
+            ):
+                self._guide_correction_last_solve_time = solve_time
+                self._guide_correction_mode = "settling"
+                self._write_controller_status(
+                    "guide_correction",
+                    "Waiting for a post-pulse solve",
+                    guide_error_arcmin=separation,
+                )
+                return
             self._guide_centering_active = False
             for controller in self._guide_pid.values():
                 controller.reset()
@@ -4618,6 +4633,15 @@ class MountControlIndi(
             self._apply_guide_pulse(
                 current_ra, current_dec, target_ra, target_dec, separation
             )
+            # At ~1 s cadence a repeated frame can otherwise trigger a
+            # predicted pulse just before the next real solve arrives.
+            if (
+                self._guide_continue_on_solve_loss
+                and error <= 2 * self._guide_correction_accuracy_arcmin
+            ):
+                self._guide_correction_next_at = max(
+                    self._guide_correction_next_at, self._guide_pulse_until + interval
+                )
             self._guide_observation_after_wall = max(
                 self._guide_observation_after_wall,
                 time.time(),
@@ -4631,11 +4655,25 @@ class MountControlIndi(
             "Timed pulse guiding unavailable; automatic correction paused",
         )
 
+    def _guide_deadband_arcsec(self, ns_error: float, we_error: float) -> float:
+        """Leave the quieter axis alone during fine tracking corrections."""
+        outer = self._guide_correction_accuracy_arcmin * 60 * self._guide_axis_scale
+        # Even a diagonal residual at the half-accuracy finish line has a
+        # component >= outer / (2 * sqrt(2)), so one third leaves room to act.
+        fine = (
+            self._guide_continue_on_solve_loss
+            and math.hypot(ns_error, we_error) <= 2 * outer
+        )
+        return max(0.6, outer / (3 if fine else 4))
+
     def _check_guide_holdover(self) -> None:
         """Spend the measured residual and keep confirmed drift compensation."""
         # A repeated frame or cloud gap must not promote an unconfirmed gust
         # into a correction. Native mount tracking remains enabled.
-        if self._guide_rearm_candidate is not None:
+        if (
+            self._guide_rearm_candidate is not None
+            or self._guide_correction_mode == "settling"
+        ):
             return
         now = time.monotonic()
         if not self._guide_continue_on_solve_loss or now < max(
@@ -4667,7 +4705,7 @@ class MountControlIndi(
         # No synthetic camera sample, PID integration or convergence verdict.
         # Use the same distance braking and per-axis deadband as optical PID;
         # a repeated frame must not issue a stronger command than a fresh one.
-        deadband = max(0.6, outer / 4)
+        deadband = self._guide_deadband_arcsec(*residual)
         band = (
             self._guide_correction_accuracy_arcmin
             * 60
@@ -5143,13 +5181,7 @@ class MountControlIndi(
             self._confirmed_guide_rates or self._current_guide_rate_x()
         )
         invert_ns, invert_we = self._guide_pulse_inversions()
-        threshold_arcsec = (
-            max(
-                0.01,
-                self._guide_correction_accuracy_arcmin / 4.0 * self._guide_axis_scale,
-            )
-            * 60.0
-        )
+        threshold_arcsec = self._guide_deadband_arcsec(dec_arcsec, ra_arcsec)
 
         stamp = self._guide_correction_last_solve_time or time.time()
         for axis, residual, property_name in (
@@ -5195,6 +5227,21 @@ class MountControlIndi(
         # far away, renew with at most 1 s left to avoid a gap between pulses.
         property_name = GUIDE_PULSE_ELEMENTS[direction][0]
         active = self._guide_active_pulses.get(property_name)
+        if (
+            self._guide_continue_on_solve_loss
+            and active is not None
+            and abs(error_arcsec) <= self._guide_correction_accuracy_arcmin * 120
+        ):
+            # A near-center tracking frame may brake an axis but must not
+            # restart it or reverse it until we have seen the previous result.
+            now = time.monotonic()
+            observed_at = now - (time.time() - self._guide_correction_last_solve_time)
+            if observed_at < active[1]:
+                if now >= active[1]:
+                    return False
+                if active[0] != direction:
+                    self._shorten_guide_axis(property_name)
+                    return False
         if active is not None and active[0] == direction:
             remaining = active[1] - time.monotonic()
             if remaining > 0 and duration_ms / 1000.0 >= remaining - 0.15:
