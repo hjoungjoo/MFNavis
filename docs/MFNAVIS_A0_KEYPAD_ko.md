@@ -449,6 +449,10 @@ L 조이스틱(SW1)은 LED16, R 조이스틱(SW2)은 LED13을 사용한다. LED1
 | ROW3 · 22 | SW1 중앙 | SW2 중앙 | SW6 | SW10 | SW14 |
 | ROW4 · 20 | SW1 ↑ | SW2 ↑ | 미사용 | 미사용 | 미사용 |
 
+표의 SW1 방향은 Test Keys에 표시하는 접점 이름이다. L 조이스틱의 기본 수동 이동은
+두 축을 교환한 뒤 좌우를 반전해 ROW1·ROW2로 북·남, ROW0·ROW4로 동·서 명령을 보낸다.
+사용자가 직접 지정한 키 동작이 우선한다. R 조이스틱과 숫자키에는 이 보정을 적용하지 않는다.
+
 - [키별 입력·표시 판정](../python/MFNavis/a0_controls.py) · [LED 출력](../python/MFNavis/keypad_led.py) · [키맵 통합 테스트](../python/tests/test_a0_controls.py)
 - [기본 할당과 사용자 매핑](../python/MFNavis/keyboard_mapping.py) · [설정 화면](../python/MFNavis/ui/keyboard_mapping.py)
 - [공통 마운트 키](../python/MFNavis/ui/base.py) · [성도](../python/MFNavis/ui/chart.py) · [천체 상세](../python/MFNavis/ui/object_details.py) · [INDI](../python/MFNavis/ui/indi.py)

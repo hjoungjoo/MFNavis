@@ -77,9 +77,13 @@ FUNCTION_LABELS = {
     f"A0_F{digit}": f"{legend} (F{digit})"
     for digit, legend in zip("78945120", "A<>BGCSX")
 }
+# The L stick needs an axis swap and a reversal of the resulting horizontal axis.
+# Keep raw contact IDs stable for Test Keys and explicit user bindings.
 LEFT_JOG = {
-    KEYS[f"SW1_{direction}"].identifier: f"mount_{direction.lower()}"
-    for direction in ("UP", "DOWN", "LEFT", "RIGHT")
+    KEYS["SW1_UP"].identifier: "mount_left",
+    KEYS["SW1_DOWN"].identifier: "mount_right",
+    KEYS["SW1_LEFT"].identifier: "mount_down",
+    KEYS["SW1_RIGHT"].identifier: "mount_up",
 }
 KEY_LABELS = {key.identifier: key.label for key in KEYS.values()} | FUNCTION_LABELS
 _DEFAULT_MODE_KEYS = {

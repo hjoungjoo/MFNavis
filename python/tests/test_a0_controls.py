@@ -100,9 +100,10 @@ def rig(monkeypatch):
     )
 
 
-@pytest.mark.parametrize(
-    "index,direction", [(0, "south"), (5, "east"), (10, "west"), (20, "north")]
-)
+LEFT_STICK_DIRECTIONS = [(0, "east"), (5, "north"), (10, "south"), (20, "west")]
+
+
+@pytest.mark.parametrize("index,direction", LEFT_STICK_DIRECTIONS)
 def test_left_stick_is_independent_of_input_page_and_mode(rig, index, direction):
     rig.screen(UIObjectList)
     assert rig.tap(15) == [None, None]
@@ -113,6 +114,23 @@ def test_left_stick_is_independent_of_input_page_and_mode(rig, index, direction)
         rig.tap(MODE)
     rig.mount["connection_established"] = False
     rig.tap(index)
+    assert rig.commands.empty()
+
+
+@pytest.mark.parametrize("index,direction", LEFT_STICK_DIRECTIONS)
+def test_left_jog_keeps_corrected_axis_until_release(rig, index, direction):
+    rig.press(index)
+    rig.manager.tick(0.7)
+    rig.manager.tick(9)
+    rig.press()
+    for kind in ("manual_movement", "manual_movement_keepalive", "manual_movement"):
+        assert rig.commands.get_nowait() == {
+            "type": kind,
+            "direction": direction,
+            "lease_seconds": keyboard_mapping.MANUAL_MOTION_LEASE_SECONDS,
+        }
+    assert rig.commands.get_nowait() == {"type": "stop_movement"}
+    rig.manager.tick(20)
     assert rig.commands.empty()
 
 
@@ -128,12 +146,12 @@ def test_day_align_numeric_marker_during_left_joystick_motion(rig):
         assert release == K.number_release_key(5)
         day.key_number_press(K.number_from_press_keycode(press))
     assert day.fine_mode
-    rig.press(20)
+    rig.press(5)
     assert rig.commands.get_nowait()["direction"] == "north"
     for index, digit in ((14, 6), (7, 1), (18, 8), (17, 7)):
-        assert rig.press(20, index) == [K.number_press_key(digit)]
+        assert rig.press(5, index) == [K.number_press_key(digit)]
         day.key_number_press(digit)
-        assert rig.press(20) == [K.number_release_key(digit)]
+        assert rig.press(5) == [K.number_release_key(digit)]
     assert day.selector == (63, 63)
     assert rig.commands.empty() and rig.goto.empty()
     rig.press()
@@ -221,7 +239,7 @@ def test_guide_speed_sync_and_exit_during_left_jog(rig, indi_guide):
     indi_guide._current_pointing_radec = lambda: (10, -12)
     indi_guide.key_square()
     assert rig.commands.get_nowait() == {"type": "sync", "ra": 10, "dec": -12}
-    rig.press(20)
+    rig.press(5)
     assert rig.commands.get_nowait()["direction"] == "north"
     assert indi_guide.key_left()
     indi_guide.inactive()
@@ -738,7 +756,7 @@ def test_stop_and_jog_release_during_slow_settings_commit(rig, tmp_path, monkeyp
             cfg.set_option("display_brightness", 90)
             assert cfg.get_option("display_brightness") == 90
             assert cfg.poll_saves()
-            rig.tap(20)
+            rig.tap(5)
             assert rig.commands.get_nowait()["direction"] == "north"
             assert rig.commands.get_nowait() == {"type": "stop_movement"}
             rig.tap(3)
