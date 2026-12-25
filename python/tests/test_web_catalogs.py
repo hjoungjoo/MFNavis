@@ -994,7 +994,18 @@ def test_goto_status_idle_without_target(web_app, monkeypatch):
 
 
 @pytest.mark.unit
-def test_planet_detail_and_push(web_app):
+def test_planet_detail_and_push(web_app, monkeypatch):
+    from PiFinder import config, web_catalogs
+
+    monkeypatch.setattr(web_catalogs, "_mount_status", lambda: {})
+    monkeypatch.setattr(
+        config.Config,
+        "get_option",
+        lambda self, key, default=None: {
+            "mount_control": True,
+            "indi_goto_method": "mfnavis",
+        }.get(key, default),
+    )
     app, server = web_app
     client = _login(app.test_client())
     page = client.get("/catalogs/planet/moon")
@@ -1006,6 +1017,7 @@ def test_planet_detail_and_push(web_app):
     assert response.status_code == 200
     data = response.get_json()
     assert data["success"] is True and data["pushed"] == "Moon"
+    assert server.goto_guide_queue.get_nowait()["body"] == "MOON"
     # Non-sidereal feed-forward applied automatically
     assert data["track_freq"]["action"] == "set"
     assert server.ui_queue.get_nowait() == "push_object"

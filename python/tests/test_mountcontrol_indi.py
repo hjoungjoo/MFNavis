@@ -3621,6 +3621,48 @@ def test_tracking_guide_does_not_enable_manual_approach(monkeypatch):
     assert not motions and len(pulses) == 1
 
 
+def test_body_updates_preserve_guide_history_and_respect_takeover():
+    mount = DummyMountControl()
+    mount.handle_command(
+        dict(
+            type="toggle_guide_correction",
+            enabled=True,
+            target_ra=359.99,
+            target_dec=20.0,
+            body_session="moon",
+        )
+    )
+    mount._guide_correction_last_solve_time = 345.0
+    mount._guide_pulse_worsening = 2
+    mount._guide_observation_after_wall = 347.0
+    update = dict(
+        type="update_guide_target",
+        body_session="moon",
+        target_ra=0.01,
+        target_dec=20.001,
+    )
+    mount.handle_command(update)
+    assert mount._guide_correction_target == (0.01, 20.001)
+    assert mount._guide_correction_last_solve_time == 345.0
+    assert mount._guide_pulse_worsening == 2
+    assert mount._guide_observation_after_wall == 347.0
+    for fields in (
+        dict(body_session="old", target_ra=0.02),
+        dict(target_dec=float("nan")),
+        dict(target_ra=1),
+        dict(target_ra=0.02, _control_epoch=99),
+    ):
+        mount.handle_command({**update, **fields})
+        assert mount._guide_correction_target == (0.01, 20.001)
+    mount.toggle_guide_correction(False)
+    mount.handle_command(dict(update, target_ra=0.02))
+    assert not mount._guide_correction_enabled
+    assert mount._guide_correction_target == (0.01, 20.001)
+    mount.toggle_guide_correction(True, 0.03, 20)
+    mount.handle_command(update)
+    assert mount._guide_correction_target == (0.03, 20)
+
+
 def test_guide_correction_does_not_pulse_inside_accuracy():
     solve_time = time.time()
     mount = DummyMountControl(DummySharedState(DummySolution(10.0, 20.0, solve_time)))

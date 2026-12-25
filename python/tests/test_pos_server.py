@@ -668,6 +668,7 @@ def test_skysafari_goto_to_planet_coordinates_sets_feed_forward_rate(monkeypatch
     command = mount_commands.get_nowait()
     assert command["type"] == "set_track_freq"
     assert command["label"] == "Jupiter"
+    assert pos_server.goto_guide_queue.get_nowait()["body"] == "JUPITER"
     # Eastward motion means the mount must run slower than sidereal.
     assert command["hz"] < nonsidereal.SIDEREAL_FREQ_HZ
 
@@ -697,6 +698,7 @@ def test_skysafari_planet_identification_can_be_disabled(monkeypatch):
     )
 
     assert mount_commands.get_nowait() == {"type": "reset_track_freq"}
+    assert "body" not in pos_server.goto_guide_queue.get_nowait()
 
 
 @pytest.mark.unit

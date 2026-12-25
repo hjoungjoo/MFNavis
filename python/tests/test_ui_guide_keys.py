@@ -39,6 +39,22 @@ def _screen(mount_control=True):
     return screen
 
 
+def test_lcd_goto_only_marks_explicit_planets(monkeypatch):
+    from PiFinder import track_freq_policy
+
+    monkeypatch.setattr(
+        track_freq_policy, "track_freq_command_for_target", lambda *_: None
+    )
+    screen = _screen()
+    screen.shared_state = None
+    for kind in ("Pla", "Star"):
+        obj = SimpleNamespace(obj_type=kind, names=["Moon"])
+        screen._mount_command(5, (100.0, 20.0), obj)
+    moon, star = screen.command_queues["goto_guide"].commands
+    assert moon["body"] == "MOON"
+    assert "body" not in star
+
+
 def test_guide_mixin_cardinal_key_hold_to_move():
     # Cardinal number keys move the mount for as long as they are held:
     # press starts motion (with lease), release stops it.

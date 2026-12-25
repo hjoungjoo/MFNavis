@@ -508,6 +508,116 @@ def test_recovery_waits_for_post_arrival_solve_before_rearming(monkeypatch, stal
     ]
 
 
+def _arrived_body(monkeypatch, clock, body="MOON"):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    service = _make_service(monkeypatch, clock)
+    service.pointing_status = service._refresh_pointing_status()
+    service._handle_goto_target(dict(type="goto_target", ra=100, dec=20, body=body))
+    service._send_final_sync_once()
+    service.mountcontrol_queue.commands.clear()
+    service._pointing["current"].update(dec=20.0)
+    service.tracking_motion_ra, service.tracking_motion_dec = 100.0, 20.0
+    service.tracking_last_motion_at = clock[0] - 10
+    site = SimpleNamespace(lat=37.5, lon=127, altitude=30, lock=True)
+    service.shared_state = SimpleNamespace(
+        location=lambda: site,
+        datetime=lambda: datetime.fromtimestamp(clock[0], timezone.utc),
+    )
+    return service
+
+
+def test_body_tracking_advances_both_axes_without_restarting_guide(monkeypatch):
+    from PiFinder.visual_tracking_target import TargetEphemeris
+
+    clock = [1798208400.0]
+    service = _arrived_body(monkeypatch, clock)
+    calls = []
+
+    def position(self, target, timestamp):
+        calls.append((target.body, timestamp))
+        return 100.0 + 0.001 * len(calls), 20.0 - 0.001 * len(calls)
+
+    monkeypatch.setattr(TargetEphemeris, "position", position)
+    monkeypatch.setattr(service, "_target_error_arcmin", lambda *a, **kw: 0.1)
+    monkeypatch.setattr(service, "_tracking_target_altitude_deg", lambda: 40)
+    service._tick_tracking_guide()
+    clock[0] += 1
+    service._tick_tracking_guide()
+    assert calls == [("MOON", 1798208400.0)]
+    clock[0] += iggs.BODY_REFRESH_SECONDS
+    service._tick_tracking_guide()
+    start, update = service.mountcontrol_queue.commands
+    assert start["type"] == "toggle_guide_correction" and start["enabled"]
+    assert update["type"] == "update_guide_target"
+    assert update["body_session"] == start["body_session"]
+    assert (
+        update["target_ra"]
+        == service.active_target_ra
+        == service.tracking_target_ra
+        == 100.002
+    )
+    assert (
+        update["target_dec"]
+        == service.active_target_dec
+        == service.tracking_target_dec
+        == 19.998
+    )
+    service.shared_state.location().lock = False
+    clock[0] += iggs.BODY_REFRESH_SECONDS
+    service._tick_tracking_guide()
+    assert service.tracking_guide_state == "waiting_ephemeris"
+    assert service.mountcontrol_queue.commands[-1] == dict(
+        type="toggle_guide_correction", enabled=False
+    )
+    service.shared_state.location().lock = True
+    clock[0] += iggs.BODY_REFRESH_SECONDS
+    service._tick_tracking_guide()
+    assert service.tracking_guide_state == "enabled"
+    service._begin_manual_retarget()
+    assert service.tracking_body is None
+
+
+@pytest.mark.parametrize("body", ["MOON", "JUPITER", "MARS"])
+def test_real_body_ephemeris_tracks_catalog_position_over_twelve_minutes(
+    monkeypatch, body
+):
+    clock = [1798208400.0]
+    service = _arrived_body(monkeypatch, clock, body)
+    shared = service.shared_state
+    site = shared.location()
+    iggs.sf_utils.set_location(site.lat, site.lon, site.altitude)
+
+    def expected():
+        return iggs.sf_utils.calc_planets(shared.datetime())[body]["radec"]
+
+    ra, dec = initial = expected()
+    service.tracking_target_ra, service.tracking_target_dec = initial
+    for _ in range(4):
+        clock[0] += 180
+        assert service._refresh_tracking_body()
+    assert (service.tracking_target_ra, service.tracking_target_dec) == pytest.approx(
+        expected(), abs=1e-9
+    )
+    assert service.tracking_target_ra != ra and service.tracking_target_dec != dec
+    assert not service.mountcontrol_queue.commands
+
+
+@pytest.mark.parametrize("position", [(101, 20), (float("nan"), 20), (100, 91)])
+def test_body_jump_or_invalid_coordinates_hold_guiding(monkeypatch, position):
+    from PiFinder.visual_tracking_target import TargetEphemeris
+
+    service = _arrived_body(monkeypatch, [1798208400.0])
+    monkeypatch.setattr(TargetEphemeris, "position", lambda *args: position)
+    service._tick_tracking_guide()
+    assert service.tracking_guide_state == "waiting_ephemeris"
+    assert (service.tracking_target_ra, service.tracking_target_dec) == (100, 20)
+    assert not service.mountcontrol_queue.commands
+    service.handle_command({"type": "clear_tracking_target"})
+    assert service.tracking_body is None
+
+
 def test_goto_waits_for_matching_sync_ack_before_arrival_checks(monkeypatch):
     clock = [1000.0]
     service = _make_service(monkeypatch, clock)

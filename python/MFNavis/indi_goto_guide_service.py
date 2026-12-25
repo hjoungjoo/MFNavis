@@ -58,6 +58,7 @@ POINTING_STATUS_FILE = utils.runtime_dir / "pointing_coordinate_status.json"
 
 HEARTBEAT_SECONDS = 1.0
 ACTIVE_GOTO_POLL_SECONDS = 0.2
+BODY_REFRESH_SECONDS = 5.0
 # Status-file writes go to the tmpfs runtime dir; the web UI polls it ~every 1s,
 # so match that cadence independently of the faster active GoTo polling.
 # Cheap on tmpfs -- no SD wear.
@@ -150,6 +151,7 @@ class IndiGotoGuideService:
         self.wait_reason = ""
         self.active_target_ra: Optional[float] = None
         self.active_target_dec: Optional[float] = None
+        self._set_tracking_body(None)
         self.current_ra: Optional[float] = None
         self.current_dec: Optional[float] = None
         self.last_error_arcmin: Optional[float] = None
@@ -453,6 +455,7 @@ class IndiGotoGuideService:
             self._handle_goto_target(command)
             return True
         if command_type == "clear_tracking_target":
+            self._set_tracking_body(None)
             # Drop the tracking target without any mount command. Sent by the
             # pointing reset: after a frame re-alignment the old target (often
             # hours stale, possibly below the horizon) must not drive a
@@ -481,6 +484,7 @@ class IndiGotoGuideService:
                 ):
                     raise ValueError("invalid tracking target")
                 self._disable_tracking_guide("tracking target changed")
+                self._set_tracking_body(None)
                 self._disable_pulse_align()
                 self.pulse_alignment_unreliable = False
                 self.tracking_target_ra, self.tracking_target_dec = ra, dec
@@ -534,6 +538,7 @@ class IndiGotoGuideService:
             logger.info("Tracking guide resumed by user request")
             return True
         if command_type == "stop_movement":
+            self._set_tracking_body(None)
             stop_command: dict[str, Any] = {"type": "stop_movement"}
             if command.get("stop_tracking"):
                 stop_command["stop_tracking"] = True
@@ -635,6 +640,11 @@ class IndiGotoGuideService:
         self.tracking_target_ra = self.tracking_target_dec = None
         self.active_target_ra = target_ra
         self.active_target_dec = target_dec
+        self._set_tracking_body(
+            command.get("body")
+            if self.config_values.get("indi_goto_method", "mfnavis") == "mfnavis"
+            else None
+        )
 
         # Reset per-GoTo state. Without this a second GoTo in the same session
         # (e.g. a fresh SkySafari GoTo after one already completed, or a
@@ -1142,6 +1152,7 @@ class IndiGotoGuideService:
 
     def _cancel_solve_fallback(self, reason: str) -> None:
         """Cancel automatic return, leaving the mount's own tracking alone."""
+        self._set_tracking_body(None)
         self._user_goto_pending = False
         self.solve_fallback_armed = False
         self._disable_pulse_align()
@@ -1366,6 +1377,7 @@ class IndiGotoGuideService:
         self.tracking_guide_suspended = True
         self._disable_pulse_align()
         self._disable_tracking_guide("mount motion limit exceeded")
+        self._set_tracking_body(None)
         self._reset_tracking_recovery()
         self.tracking_target_ra = self.tracking_target_dec = None
         self.phase = "limit_exceeded"
@@ -1407,6 +1419,7 @@ class IndiGotoGuideService:
         self.solve_fallback_armed = False
         self.resume_pending = False
         self.active_target_ra, self.active_target_dec = ra % 360.0, dec
+        self._set_tracking_body(None)
         self.tracking_target_ra = self.tracking_target_dec = None
         self.optical_arrival_confirmed = False
         self.user_arrival_pending = True
@@ -1533,6 +1546,7 @@ class IndiGotoGuideService:
 
     def _begin_manual_retarget(self) -> None:
         """User movement replaces the GoTo destination after release/settle."""
+        self._set_tracking_body(None)
         self.user_arrival_pending = False
         self.optical_arrival_confirmed = False
         if self.manual_target_origin is None:
@@ -2403,6 +2417,65 @@ class IndiGotoGuideService:
             self.last_error_arcmin if self.last_error_arcmin is not None else -1.0,
         )
 
+    def _set_tracking_body(self, body: Optional[str]) -> None:
+        # Only a GoTo carrying an object identity owns an ephemeris. The mount
+        # can still report the previous frequency label after a manual move.
+        self.tracking_body = (
+            body.strip().upper() if isinstance(body, str) and body.strip() else None
+        )
+        self._body_session = uuid.uuid4().hex if self.tracking_body else None
+        self._body_refresh_at = 0.0
+        self.body_position_valid = False
+
+    def _refresh_tracking_body(self) -> bool:
+        """Follow a confirmed body's catalog direction without re-arming PID."""
+        if not self.tracking_body or not self.optical_arrival_confirmed:
+            return True
+        now = time.monotonic()
+        if now < self._body_refresh_at:
+            return self.body_position_valid
+        self._body_refresh_at = now + BODY_REFRESH_SECONDS
+        try:
+            from PiFinder.track_freq_policy import PLANET_MATCH_TOLERANCE_DEG
+            from PiFinder.visual_tracking_target import TargetEphemeris
+
+            ephemeris = TargetEphemeris(self.shared_state)
+            target = ephemeris.resolve(
+                self.tracking_target_ra,
+                self.tracking_target_dec,
+                body=self.tracking_body,
+            )
+            ra, dec = ephemeris.position(
+                target, self.shared_state.datetime().timestamp()
+            )
+            if not (0 <= ra < 360 and -90 <= dec <= 90):
+                raise ValueError("invalid body coordinates")
+            step = self._angular_error_arcmin(target.ra, target.dec, ra, dec)
+            if step is None or step > PLANET_MATCH_TOLERANCE_DEG * 60:
+                raise ValueError("body position outside match tolerance")
+        except Exception as exc:
+            if (
+                self.body_position_valid
+                or self.tracking_guide_state != "waiting_ephemeris"
+            ):
+                logger.warning("Holding %s guide: %s", self.tracking_body, exc)
+            self.body_position_valid = False
+            return False
+
+        self.body_position_valid = True
+        self.active_target_ra, self.active_target_dec = ra, dec
+        self.tracking_target_ra, self.tracking_target_dec = ra, dec
+        if self.tracking_guide_active_sent:
+            self._forward_to_mountcontrol(
+                {
+                    "type": "update_guide_target",
+                    "body_session": self._body_session,
+                    "target_ra": ra,
+                    "target_dec": dec,
+                }
+            )
+        return True
+
     def _tick_tracking_guide(self) -> None:
         previous_state = self.tracking_guide_state
         self._tick_tracking_guide_states()
@@ -2440,6 +2513,7 @@ class IndiGotoGuideService:
         # mode.
         goto_method = str(self.config_values.get("indi_goto_method", "mfnavis"))
         if goto_method != "mfnavis":
+            self._set_tracking_body(None)
             self._disable_tracking_guide(f"tracking guide inactive: {goto_method} mode")
             self._reset_tracking_recovery()
             self.tracking_target_ra = None
@@ -2499,6 +2573,16 @@ class IndiGotoGuideService:
             self._reset_tracking_recovery()
             self.tracking_guide_state = "paused"
             self.tracking_guide_last_action = "paused because mount is parked"
+            return
+
+        if (
+            not self.tracking_guide_suspended
+            and not self.manual_retarget_pending
+            and not self._refresh_tracking_body()
+        ):
+            self._disable_tracking_guide("waiting for a valid body position")
+            self.tracking_guide_error_arcmin = None
+            self.tracking_guide_state = "waiting_ephemeris"
             return
 
         # Drive an in-progress sync + GoTo recovery to completion first, even
@@ -2680,6 +2764,7 @@ class IndiGotoGuideService:
             )
             if manual_retarget_enabled:
                 self.manual_retarget_count += 1
+                self._set_tracking_body(None)
                 self.tracking_target_ra = current_ra
                 self.tracking_target_dec = current_dec
                 self.active_target_ra = current_ra
@@ -2909,6 +2994,7 @@ class IndiGotoGuideService:
                 "enabled": True,
                 "target_ra": self.tracking_target_ra,
                 "target_dec": self.tracking_target_dec,
+                **({"body_session": self._body_session} if self._body_session else {}),
                 "accuracy_arcmin": self._final_accuracy_arcmin(),
                 "goto_manual_approach": True,
                 "continue_on_solve_loss": False,
@@ -3008,6 +3094,11 @@ class IndiGotoGuideService:
                     "enabled": True,
                     "target_ra": self.tracking_target_ra,
                     "target_dec": self.tracking_target_dec,
+                    **(
+                        {"body_session": self._body_session}
+                        if self._body_session
+                        else {}
+                    ),
                     "accuracy_arcmin": accuracy,
                     "predictive_tracking": False,
                     "continue_on_solve_loss": self.optical_arrival_confirmed,
@@ -3106,6 +3197,7 @@ class IndiGotoGuideService:
         self._forward_to_mountcontrol({"type": "stop_movement"})
         self._disable_tracking_guide(reason)
         self._reset_tracking_recovery()
+        self._set_tracking_body(None)
         self.tracking_target_ra = None
         self.tracking_target_dec = None
         self._target_alt_cache = None
@@ -3707,6 +3799,8 @@ class IndiGotoGuideService:
             "user_arrival_pending": self.user_arrival_pending,
             "tracking_target_ra": self.tracking_target_ra,
             "tracking_target_dec": self.tracking_target_dec,
+            "tracking_body": self.tracking_body,
+            "body_position_valid": self.body_position_valid,
             "manual_target_origin": self.manual_target_origin,
             "tracking_guide_state": self.tracking_guide_state,
             "tracking_guide_suspended": self.tracking_guide_suspended,

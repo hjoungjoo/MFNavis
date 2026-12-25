@@ -182,9 +182,23 @@ flowchart TD
 
 ### 도착 후 추적과 보정
 
+MFNavis는 달·행성 GoTo에서 기존 비항성 추적 주파수를 유지하고, 광학 도착 후
+Tracking Guide가 켜져 있으면 5초마다 `TargetEphemeris`로 관측지와 UTC 시각에
+맞는 적경·적위를 계산한다. 웹 행성 목록과 LCD의 행성 객체는 이름을 전달한다.
+SkySafari는 기존 행성 식별 옵션과 좌표 판정 결과를 따른다. 마운트에 남은
+추적 주파수 이름으로 새 대상을 추정하지 않는다.
+
+가이드 서비스와 마운트는 같은 카탈로그 좌표를 사용한다. `update_guide_target`은
+현재 세션의 목표만 갱신하며 PID, 펄스 종료 시각, 마지막 솔빙 기록은 유지한다.
+위치·시각을 확인할 수 없거나 이전 좌표와 6각분 넘게 차이 나면 자동 보정을
+보류하고 `waiting_ephemeris`에서 다시 확인한다. 이 차이가 계속되면 관측지와
+시각을 확인한 뒤 새 GoTo를 요청한다. 수동으로 새 위치를 잡거나 정지하거나
+일반 천체로 전환하면 이전 행성의 갱신은 끝난다. 상태 파일에서 `tracking_body`,
+`body_position_valid`, `tracking_target_ra`, `tracking_target_dec`를 확인할 수 있다.
+
 ```mermaid
 flowchart TD
-    A[광학 도착 확인 / 고정된 추적 타겟] --> B{Tracking Guide 허용?}
+    A[광학 도착 확인 / 추적 대상 설정] --> B{Tracking Guide 허용?}
     B -->|꺼짐·사용자 중단| O[자동 보정 없음]
     B -->|켜짐| C{유효 solve 확보?}
     C -->|있음| D[오차 측정 / 정상 PID 펄스 또는 큰 오차 복구 GoTo]

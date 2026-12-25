@@ -988,6 +988,7 @@ def _queue_indi_goto_if_enabled(shared_state, ra_deg: float, dec_deg: float) -> 
     # which would otherwise stay applied and quietly drift every later
     # target). Best-effort -- a missing mount-control queue must not block the
     # GoTo itself.
+    body = None
     if mount_queue is not None:
         try:
             freq_command = track_freq_command_for_coordinates(
@@ -1000,6 +1001,8 @@ def _queue_indi_goto_if_enabled(shared_state, ra_deg: float, dec_deg: float) -> 
             )
             if freq_command is not None:
                 mount_queue.put(freq_command)
+                if freq_command["type"] == "set_track_freq":
+                    body = freq_command.get("label")
                 logger.info(
                     "SkySafari GoTo tracking frequency: %s", freq_command["type"]
                 )
@@ -1034,6 +1037,8 @@ def _queue_indi_goto_if_enabled(shared_state, ra_deg: float, dec_deg: float) -> 
             "ra": ra_deg,
             "dec": dec_deg,
         }
+        if body:
+            command["body"] = body.upper()
         guide_queue.put(command)
         logger.info(
             "SkySafari INDI GoTo routed to GoTo/Guide service: RA %.4f Dec %.4f",

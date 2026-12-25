@@ -1461,7 +1461,11 @@ def register_catalog_routes(app, server_instance):
             return _json_response({"error": f"Push failed: {exc}"}, 500)
 
         goto = _queue_mount_goto(
-            server_instance, bundle["ra"], bundle["dec"], bundle["display"]
+            server_instance,
+            bundle["ra"],
+            bundle["dec"],
+            bundle["display"],
+            body=bundle["planet"],
         )
         # Planets are non-sidereal: apply the ephemeris feed-forward rate.
         body = (
@@ -1609,7 +1613,12 @@ def _apply_push_track_freq(
 
 
 def _queue_mount_goto(
-    server_instance, ra_deg: float, dec_deg: float, name: str
+    server_instance,
+    ra_deg: float,
+    dec_deg: float,
+    name: str,
+    *,
+    body: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Queue an INDI mount GoTo for a pushed target.
 
@@ -1651,6 +1660,9 @@ def _queue_mount_goto(
         return {"action": "none", "reason": "mount control off"}
     if goto_method == "off":
         return {"action": "none", "reason": "GoTo type off"}
-    goto_guide_queue.put({"type": "goto_target", "ra": ra_deg, "dec": dec_deg})
+    command = {"type": "goto_target", "ra": ra_deg, "dec": dec_deg}
+    if body:
+        command["body"] = body
+    goto_guide_queue.put(command)
     logger.info("Web push GoTo queued via GoTo/Guide service: %s", name)
     return {"action": "goto_queued"}

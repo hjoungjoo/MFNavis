@@ -141,6 +141,7 @@ def stale_command(command, command_queue):
         "smooth_tracking_start",
         "smooth_tracking_calibrate",
         "toggle_guide_correction",
+        "update_guide_target",
         "tracking_align",
         "confirm_goto_arrival",
         "tracking_alignment_hold",

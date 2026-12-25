@@ -748,6 +748,7 @@ class MountControlIndi(
         self._guide_control_epoch = 0
         self._guide_predictive_tracking = False
         self._guide_correction_target: Optional[tuple[float, float]] = None
+        self._guide_body_session: Optional[str] = None
         self._guide_correction_accuracy_arcmin = DEFAULT_GOTO_REFINE_ACCURACY_ARCMIN
         self._guide_axis_scale = 1.0
         self._guide_centering_active = False
@@ -4180,6 +4181,7 @@ class MountControlIndi(
         continue_on_solve_loss: bool = False,
         reset_convergence: bool = False,
         manual_approach: bool = False,
+        body_session: Optional[str] = None,
     ) -> bool:
         if self._smooth_runtime is not None and self._smooth_runtime.claimed:
             # A delayed legacy disable also changes the guide rate. Handover
@@ -4254,6 +4256,7 @@ class MountControlIndi(
 
         self._guide_control_epoch = control_epoch(self.mount_queue)
         self._guide_correction_target = target
+        self._guide_body_session = body_session
         self._guide_correction_accuracy_arcmin = max(0.1, accuracy)
         self._guide_mount_type = config.Config().get_option("mount_type", "Alt/Az")
         self._guide_correction_next_at = time.monotonic()
@@ -4369,6 +4372,32 @@ class MountControlIndi(
             small_bias,
         )
         return False
+
+    def _update_guide_target(self, command: dict[str, Any]) -> None:
+        """Advance only the running body's setpoint. Never start or rearm a guide."""
+        from PiFinder.track_freq_policy import PLANET_MATCH_TOLERANCE_DEG
+        from PiFinder.tracking_commands import control_epoch
+
+        if (
+            not self._guide_correction_enabled
+            or not self._guide_body_session
+            or self._guide_body_session != command.get("body_session")
+            or self._guide_correction_target is None
+            or self._guide_control_epoch != control_epoch(self.mount_queue)
+            or (self._smooth_runtime is not None and self._smooth_runtime.claimed)
+        ):
+            return
+        try:
+            ra, dec = float(command["target_ra"]), float(command["target_dec"])
+        except (KeyError, TypeError, ValueError):
+            return
+        if not (0 <= ra < 360 and -90 <= dec <= 90):
+            return
+        if (
+            radec_separation_arcmin(*self._guide_correction_target, ra, dec)
+            <= PLANET_MATCH_TOLERANCE_DEG * 60
+        ):
+            self._guide_correction_target = (ra, dec)
 
     def _check_guide_correction(self) -> None:
         if self._check_manual_approach():
@@ -7139,6 +7168,8 @@ class MountControlIndi(
             )
         elif command_type == "sync_and_goto":
             self.begin_sync_and_goto(command)
+        elif command_type == "update_guide_target":
+            self._update_guide_target(command)
         elif command_type == "toggle_guide_correction":
             self.toggle_guide_correction(
                 command.get("enabled"),
@@ -7154,6 +7185,7 @@ class MountControlIndi(
                     command.get("continue_on_solve_loss", False)
                 ),
                 reset_convergence=bool(command.get("reset_convergence", False)),
+                body_session=command.get("body_session"),
             )
         elif command_type == "stop_movement":
             if command.get("stop_tracking"):

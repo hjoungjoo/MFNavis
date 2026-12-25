@@ -961,6 +961,11 @@ class UIModule:
                 # GoTo policy (INDI Mount forward vs PiFinder sync + GoTo loop)
                 # lives in the GoTo/Guide service; it also re-arms the
                 # tracking-guide target itself.
+                if (
+                    getattr(target_object, "obj_type", "") == "Pla"
+                    and target_object.names
+                ):
+                    command["body"] = str(target_object.names[0]).upper()
                 guide_queue.put(command)
             else:
                 queue.put(command)
