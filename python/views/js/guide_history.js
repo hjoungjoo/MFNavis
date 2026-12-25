@@ -2,6 +2,8 @@
 // carry both the submitted duration and transport acceptance for each axis.
 const WINDOW_S = 120;
 const FRESH_SOLVE_S = 12;
+// Holdover commands may continue indefinitely without a new optical sample.
+const MAX_PULSES = 1024;
 const finite = Number.isFinite;
 
 function coordinates(ra, dec) {
@@ -63,7 +65,18 @@ export function rms(samples) {
   return { ra, dec, total: Math.hypot(ra, dec) };
 }
 
-function draw(canvas, points, now, pulses, colors) {
+function historyStart(samples, now) {
+  if (!samples.length) return now - WINDOW_S;
+  // Advance the window only with successful solves. Count a gap as one poll
+  // so even a series of isolated successes has a bounded history.
+  let start = samples.at(-1).t - WINDOW_S;
+  for (let i = samples.length - 1; i > 0 && samples[i].t > start; i--) {
+    if (samples[i].gap) start -= Math.max(0, samples[i].t - samples[i - 1].t - 1);
+  }
+  return start;
+}
+
+function draw(canvas, points, now, span, pulses, colors) {
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (!width || !height) return;
   const ratio = window.devicePixelRatio || 1;
@@ -82,7 +95,7 @@ function draw(canvas, points, now, pulses, colors) {
   // Reserve the same axis gutter for both units so a command lines up with its exposure.
   const left = 54, right = width - 8;
   const top = 12, bottom = height - (pulses ? 22 : 12), zero = (top + bottom) / 2;
-  const x = t => right - (now - t) / WINDOW_S * (right - left);
+  const x = t => right - (now - t) / span * (right - left);
   const y = v => zero - v / limit * (zero - top);
   const line = (x1, y1, x2, y2) => {
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -97,12 +110,12 @@ function draw(canvas, points, now, pulses, colors) {
     line(left, y(v), right, y(v));
     ctx.fillText(String(v), left - 5, y(v));
   }
-  for (let age = WINDOW_S; age >= 0; age -= 30) {
+  for (let age = span; age >= 0; age -= span / 4) {
     const position = x(now - age);
     ctx.strokeStyle = colors.grid;
     line(position, top, position, bottom);
     if (pulses) {
-      ctx.textAlign = age === 0 ? 'right' : age === WINDOW_S ? 'left' : 'center';
+      ctx.textAlign = age === 0 ? 'right' : age === span ? 'left' : 'center';
       ctx.fillText((age ? '−' + age : '0') + ' s', position, height - 9);
     }
   }
@@ -236,9 +249,11 @@ export function mountGuideHistory(preview) {
       if (!fresh(guide.updated, now, 5) || !fresh(mount.updated, now, 5)) throw Error();
       const target = guideTarget(guide);
       const start = guide.goto_timing?.started_wall || guide.started || 0;
-      const key = JSON.stringify([guide.started, start, target, mount.connection_epoch]);
-      if (key !== sessionKey) {
-        // A manual retarget can take place during the same GoTo session.
+      // A missing target is inconclusive. Moving bodies also refresh their
+      // coordinates during the same GoTo, including while waiting for a solve.
+      const identity = guide.tracking_body || target;
+      const key = JSON.stringify([guide.started, start, identity, mount.connection_epoch]);
+      if (target && key !== sessionKey) {
         since = sessionKey === undefined ? start : Math.max(start, guide.updated);
         sessionKey = key;
         samples = [];
@@ -260,11 +275,11 @@ export function mountGuideHistory(preview) {
       const p = guide.pointing?.fresh && measuredError(solved, target, now, since);
       const last = samples.at(-1);
       if (p && (!last || p.t > last.t)) {
-        samples.push({...p, gap});
+        samples.push({...p, gap: !last || gap || p.t - last.t > FRESH_SOLVE_S});
         gap = false;
       }
       const failed = solved?.metadata?.last_solve_attempt > solved?.metadata?.last_solve_success;
-      if (failed || !guide.pointing?.fresh) gap = true;
+      if (failed || !target || !guide.pointing?.fresh || !solved?.valid) gap = true;
       measured = !!target && !gap && fresh(samples.at(-1)?.t, now, FRESH_SOLVE_S);
       if (target && !measured) details.push(waiting);
       state = [...new Set(details.filter(Boolean))].join(' · ');
@@ -273,8 +288,9 @@ export function mountGuideHistory(preview) {
     } catch { gap = true; }
     if (!root.isConnected) return;
     const now = clock();
-    samples = samples.filter(p => p.t >= now - WINDOW_S);
-    pulses = pulses.filter(p => p.t >= now - WINDOW_S);
+    const start = historyStart(samples, now);
+    samples = samples.filter(p => p.t >= start);
+    pulses = pulses.filter(p => p.t >= start).slice(-MAX_PULSES);
     const latest = measured ? samples.at(-1) : null, stats = rms(samples);
     el('state').textContent = state;
     el('ra').textContent = 'RA ' + signed(latest?.ra);
@@ -288,8 +304,11 @@ export function mountGuideHistory(preview) {
     const style = getComputedStyle(root);
     const color = key => style.getPropertyValue(key).trim();
     const colors = {ra:color('--guide-ra'), dec:color('--guide-dec'), text:color('--pf-text'), grid:color('--pf-border')};
-    draw(el('errors'), samples, now, false, colors);
-    draw(el('pulses'), pulses, now, true, colors);
+    // Keep real elapsed time and a common scale for both plots across outages.
+    const oldest = Math.min(samples[0]?.t ?? now, pulses[0]?.t ?? now);
+    const span = Math.max(WINDOW_S, Math.ceil((now - oldest) / 4) * 4);
+    draw(el('errors'), samples, now, span, false, colors);
+    draw(el('pulses'), pulses, now, span, true, colors);
     window.setTimeout(poll, 1000);
   }
   poll();

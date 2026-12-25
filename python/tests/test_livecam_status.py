@@ -152,16 +152,29 @@ console.log(JSON.stringify(values));
     assert json.loads(result.stdout)["statusSolveResult"] == "Success (0s ago)"
 
 
-def test_guide_history_optical_errors_and_accepted_pulses():
+def _run_guide_script(script):
     node = shutil.which("node")
     if node is None:
-        pytest.skip("Node.js is needed to execute guide history calculations")
-    script = """
+        pytest.skip("Node.js is needed to execute guide history")
+    imports = """
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source = readFileSync('guide_history.js').toString('base64');
-const {measuredError, acceptedPulses, rms, guideTarget} =
+const {measuredError, acceptedPulses, rms, guideTarget, mountGuideHistory} =
   await import('data:text/javascript;base64,' + source);
+"""
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", imports + script],
+        cwd=Path(__file__).parents[1] / "views/js",
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_guide_history_optical_errors_and_accepted_pulses():
+    script = """
 const target = [0.01, 60.01];
 const solved = {valid:true, source:'solve', quality:'high', timestamp:100,
   ra:200, dec:10, metadata:{source_ra:359.99, source_dec:60, last_solve_success:100}};
@@ -184,11 +197,67 @@ const pulses = acceptedPulses(['unrelated', 'Guide pulse event {', line({}), lin
   line({accepted:false}), line({sent_wall:10}), line({target:[0,0]})], target, 90, 101);
 assert.deepEqual(pulses.map(p => [p.axis, p.value]), [['ra', -260], ['dec', 260]]);
 """
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", script],
-        cwd=Path(__file__).parents[1] / "views/js",
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == 0, result.stderr
+    _run_guide_script(script)
+
+
+def test_guide_history_survives_solve_outages_and_resets_on_retarget():
+    script = """
+const elements = {};
+const root = {isConnected:true, setAttribute() {},
+  querySelector: name => elements[name] ??= {}};
+globalThis.document = {documentElement:{lang:'en'}, getElementById: () => root};
+globalThis.getComputedStyle = () => ({getPropertyValue: () => ''});
+let poll, done;
+globalThis.window = {clearTimeout() {}, setTimeout(fn, delay) {
+  if (delay === 1000) { poll = fn; done(); }
+}};
+const mount = {connection_epoch:1, guide_pulse_until_wall:100};
+const guide = {started:90, tracking_target_ra:10, tracking_target_dec:20};
+const pulse = 'Guide pulse event ' + JSON.stringify({accepted:true, sent_wall:99,
+  target:[10,20], direction:'east', duration_ms:240});
+globalThis.fetch = async url => ({
+  ok:true, headers:{get: () => new Date(guide.updated * 1000).toUTCString()},
+  json: async () => url.startsWith('/logs/') ? {logs:[pulse], position:1} :
+    {mount_control_status:mount, goto_guide_status:guide}
+});
+async function tick(t, valid = true) {
+  mount.updated = guide.updated = t;
+  guide.pointing = {fresh:true, solved:{valid, source:'solve', quality:'high',
+    timestamp:t, ra:10, dec:t === 100 ? 20 - 4/3600 : 20,
+    metadata:{last_solve_attempt:t, last_solve_success:valid ? t : 100}}};
+  await new Promise(resolve => { done = resolve; (poll || mountGuideHistory)(); });
+}
+const text = name => elements['.guide-' + name].textContent;
+await tick(100);
+const original = text('rms');
+assert.ok(original.includes('Total 4.0″  (N=1)'));
+await tick(101, false);
+assert.equal(text('ra'), 'RA —');
+assert.equal(text('rms'), original);
+await tick(250, false);
+assert.equal(text('rms'), original);
+assert.ok(text('last').includes('240 ms'));
+guide.tracking_target_ra = null;
+await tick(251);
+assert.equal(text('rms'), original);
+guide.tracking_target_ra = 10;
+await tick(252);
+assert.ok(text('rms').includes('Total 2.8″  (N=2)'));
+assert.ok(text('last').includes('240 ms'));
+for (let t = 253; t <= 373; t++) await tick(t);
+assert.ok(text('rms').includes('N=121'));
+assert.ok(!text('last').includes('240 ms'));
+guide.tracking_target_ra = 11;
+await tick(374);
+assert.ok(text('rms').includes('(N=1)'));
+guide.tracking_body = 'MOON';
+await tick(375);
+guide.tracking_target_ra += 0.0001;
+await tick(376, false);
+await tick(377);
+assert.ok(text('rms').includes('(N=2)'));
+mount.connection_epoch++;
+await tick(378);
+assert.ok(text('rms').includes('(N=1)'));
+"""
+    _run_guide_script(script)
