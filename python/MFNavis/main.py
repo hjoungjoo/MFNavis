@@ -21,7 +21,6 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 import time
 import queue
-import datetime
 import json
 import logging
 import argparse
@@ -512,6 +511,7 @@ class BoardPowerManager:
             self.cfg.get_option("screen_off_timeout"),
             local,
             self.capture,
+            gps_lock_boost=getattr(page, "gps_lock_boost", False) is True,
         )
         if status is None:
             return
@@ -1291,13 +1291,12 @@ def main(
                                         location.altitude,
                                     )
                         if gps_msg in ("time", "time_force"):
-                            if isinstance(gps_content, datetime.datetime):
-                                gps_dt = gps_content
-                            else:
-                                gps_dt = gps_content["time"]
                             gps_time_monitor.observe_time(
                                 gps_content, shared_state.datetime()
                             )
+                            gps_dt = gps_time_monitor.clock_datetime(gps_content)
+                            if gps_dt is None:
+                                continue
                             shared_state.set_datetime(
                                 gps_dt, force=(gps_msg == "time_force")
                             )

@@ -133,7 +133,17 @@ class PowerPolicy:
             self.idle = False
             self.changed = now
 
-    def evaluate(self, now, sleep, blank, *, local=False, moving=False, jobs=()):
+    def evaluate(
+        self,
+        now,
+        sleep,
+        blank,
+        *,
+        local=False,
+        moving=False,
+        jobs=(),
+        gps_lock_boost=False,
+    ):
         timeout, off = SLEEP.get(sleep, 60), BLANK.get(blank, 0)
         if self.blank is not None and (timeout, off) != (self.timeout, self.blank):
             self.last_input = now
@@ -157,7 +167,10 @@ class PowerPolicy:
             reasons.add("local")
         if self.remote or now - self.last_remote < timeout:
             reasons.add("remote")
-        if not self.manual_sleep:
+        # The A0 camera produces a spur near the GNSS band. On the GPS
+        # page waive only the activity timeout. All camera users keep priority.
+        quiet = gps_lock_boost and not moving and not self.failure
+        if not self.manual_sleep and not quiet:
             if not timeout:
                 reasons.add("disabled")
             elif now - self.last_input < timeout:

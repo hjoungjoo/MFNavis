@@ -22,6 +22,7 @@ def test_version_menu_visibility_and_command(monkeypatch, gps_type):
     screen = UIGPSStatus()
     screen.message = Mock()
     option = screen.marking_menu.down
+    assert screen.gps_lock_boost == (gps_type == "ublox")
     assert option.label == ("Get VER" if gps_type == "ublox" else "")
     assert option.enabled == (gps_type == "ublox")
     if gps_type == "ublox":
@@ -47,8 +48,20 @@ def test_menu_refreshes_when_config_changes(monkeypatch):
     screen = UIGPSStatus()
     config.get_option.return_value = "gpsd"
     screen.active()
+    assert not screen.gps_lock_boost
     assert not screen.marking_menu.down.enabled
     assert screen.marking_menu.down.label == ""
+
+
+def test_lock_banner_waits_for_camera_stop():
+    screen = UIGPSStatus.__new__(UIGPSStatus)
+    screen.shared_state = Mock()
+    for state in ("running", "blocked", "starting", "failed"):
+        screen.shared_state.power_status.return_value = {"camera": state}
+        assert screen._lock_banner() == "GPS: waiting..."
+    for status in ({"camera": "stopped"}, None):
+        screen.shared_state.power_status.return_value = status
+        assert screen._lock_banner() == "Lock boost on"
 
 
 def test_unavailable_backend_reports_failure(monkeypatch):

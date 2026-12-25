@@ -15,6 +15,34 @@ def test_simple_idle_and_blanking():
     assert not policy.evaluate(1000, "Off", "5m")["idle"]
 
 
+def test_gps_page_can_stop_camera_without_dimming_or_interrupting_observation():
+    p = PowerPolicy(0)
+
+    def gps(**kwargs):
+        return p.evaluate(1, "Off", "Off", gps_lock_boost=True, **kwargs)
+
+    assert gps()["idle"] and p.screen == "on"
+    assert not p.evaluate(1, "Off", "Off")["idle"]
+    for job in ("capture", "livecam", "tracking"):
+        assert not gps(jobs=[job])["idle"]
+    assert not gps(local=True)["idle"]
+    assert not gps(moving=True)["idle"]
+    for source, value in (
+        ("guide", "tracking"),
+        ("guide", "slew"),
+        ("motion", "manual"),
+    ):
+        p.event(source, value, 1)
+        assert not gps()["idle"]
+        p.event(source, "", 1)
+    assert gps()["idle"]
+    p.event("connect", "client", 1)
+    assert not gps()["idle"]
+    p.event("disconnect", "client", 1)
+    p.event("stream", "failed", 1)
+    assert not gps()["idle"]
+
+
 def test_slew_arrival_tracking_recovery_stop():
     p = PowerPolicy(0)
     p.event("goto", True, 1)
@@ -223,11 +251,19 @@ def test_remote_and_goto_restore_panel_without_restarting_tracking(
     )
     policy = PowerPolicy(0)
     now = 0
-    state.power_tick.side_effect = lambda sleep, blank, local, capture: policy.evaluate(
-        now, sleep, blank, local=local
+    state.power_tick.side_effect = (
+        lambda sleep, blank, local, capture, **kw: policy.evaluate(
+            now, sleep, blank, local=local, **kw
+        )
     )
     manager = main.BoardPowerManager(cfg, state, display)
     manager.update(menu)
+    menu.stack.append(SimpleNamespace(gps_lock_boost=True))
+    manager.update(menu)
+    assert menu.output_idle and manager.screen == "on"
+    menu.stack.pop()
+    manager.update(menu)
+    assert not menu.output_idle
     now = 60
     manager.update(menu)
     display.set_brightness.assert_called_with(63)

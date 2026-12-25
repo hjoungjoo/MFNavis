@@ -103,6 +103,28 @@ def test_nav_pvt_parser_keeps_invalid_time_as_candidate():
     )
 
 
+def test_only_live_ubx_records_queue_entry_time():
+    async def stream():
+        for name in ("NAV-PVT", "NAV-TIMEGPS"):
+            yield {
+                "class": name,
+                "time": datetime.datetime(2026, 1, 1, tzinfo=pytz.UTC),
+            }
+
+    for replay in (False, True):
+        messages = Queue()
+        asyncio.run(
+            process_messages(
+                stream, messages, Queue(), {}, clock=lambda: 42.0, pace_replay=replay
+            )
+        )
+        times = [content for tag, content in messages.queue if tag == "time"]
+        assert len(times) == 2
+        assert all(
+            t.get("received_monotonic") == (None if replay else 42.0) for t in times
+        )
+
+
 def test_ubx_process_messages_emits_nav_pvt_time_before_position_fix():
     gps_time = datetime.datetime(2026, 1, 1, 1, 2, 3, tzinfo=datetime.timezone.utc)
 

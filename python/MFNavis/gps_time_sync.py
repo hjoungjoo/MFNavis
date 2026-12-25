@@ -519,6 +519,30 @@ class GpsTimeSyncMonitor:
             _as_bool(gps_content.get("valid", True), True),
         )
 
+    def _queue_delay(self, content: Any, now: float) -> Optional[float]:
+        if not isinstance(content, dict) or "received_monotonic" not in content:
+            return 0.0
+        received = content["received_monotonic"]
+        if not isinstance(received, (float, int)):
+            return None
+        delay = now - received
+        return delay if 0 <= delay <= self.stale_seconds else None
+
+    def clock_datetime(self, gps_content: Any) -> Optional[datetime.datetime]:
+        """Advance live UBX time by the time spent waiting for the UI loop."""
+        dt, accuracy, _, valid = self._extract_sample(gps_content)
+        if dt is None or not valid:
+            return None
+        if not isinstance(gps_content, dict) or "received_monotonic" not in gps_content:
+            # Manual entry, file replay and other backends retain their epoch.
+            return dt
+        delay = self._queue_delay(gps_content, self.monotonic_fn())
+        if delay is None:
+            return None
+        if accuracy is not None and accuracy > self.max_tacc_ns:
+            return None
+        return dt + datetime.timedelta(seconds=delay)
+
     def observe_time(self, gps_content: Any, reference_dt: Any = None) -> None:
         if not self.time_sync_enabled or not self.enabled:
             return
@@ -533,10 +557,17 @@ class GpsTimeSyncMonitor:
             self.write_status(force=changed)
             return
 
+        # Compare both clocks at the instant the GPS process received this
+        # sample. Retain that epoch for freshness and candidate extrapolation.
+        delay = self._queue_delay(gps_content, now_monotonic)
+        if delay is None:
+            return
+        received = now_monotonic - delay
+        received_unix = self.time_fn() - delay
         ref_dt = None
         offset_seconds = None
         if isinstance(reference_dt, datetime.datetime):
-            ref_dt = _utc_datetime(reference_dt)
+            ref_dt = _utc_datetime(reference_dt) - datetime.timedelta(seconds=delay)
             offset_seconds = (gps_dt - ref_dt).total_seconds()
 
         sample = {
@@ -546,9 +577,10 @@ class GpsTimeSyncMonitor:
             "tAcc_ns": tacc_ns,
             "reference_time": ref_dt.isoformat() if ref_dt else None,
             "offset_seconds": offset_seconds,
-            "system_offset_seconds": gps_dt.timestamp() - self.time_fn(),
-            "monotonic": now_monotonic,
-            "received_unix": self.time_fn(),
+            "system_offset_seconds": gps_dt.timestamp() - received_unix,
+            "monotonic": received,
+            "received_unix": received_unix,
+            "queue_delay_seconds": delay,
         }
         for key in (
             "message_class",
@@ -708,7 +740,11 @@ class GpsTimeSyncMonitor:
         # mirrors that choice.
         candidate = self._chrony_candidate() if self.chrony_enabled else None
         if candidate is not None:
-            changed = candidate != self.selected_source
+            # Time and age change on every sample. Only a source change
+            # warrants bypassing the normal status file write interval.
+            changed = self.selected_source is None or (
+                candidate["reference_id"] != self.selected_source.get("reference_id")
+            )
             self.selected_source = candidate
             changed = (
                 self._set_state("stable", "Selected Chrony time source") or changed
@@ -1076,6 +1112,7 @@ class GpsTimeSyncMonitor:
                 "reference_time": latest.get("reference_time"),
                 "offset_seconds": latest.get("offset_seconds"),
                 "system_offset_seconds": latest.get("system_offset_seconds"),
+                "queue_delay_seconds": latest.get("queue_delay_seconds"),
                 "age_seconds": age,
             },
             "chrony": {

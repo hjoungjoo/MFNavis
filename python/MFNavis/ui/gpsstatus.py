@@ -56,6 +56,7 @@ class UIGPSStatus(GuideKeyMixin, UIModule):
 
     def _update_version_menu(self):
         ublox = self.config_object.get_option("gps_type") == "ublox"
+        self.gps_lock_boost = ublox
         self.marking_menu.down = MarkingMenuOption(
             label="Get VER" if ublox else "",
             callback=self.mm_get_version if ublox else None,
@@ -181,6 +182,12 @@ class UIGPSStatus(GuideKeyMixin, UIModule):
         )():
             self.command_queues["camera"].put("start")
 
+    def _lock_banner(self):
+        status = getattr(self.shared_state, "power_status", lambda: None)()
+        if isinstance(status, dict) and status.get("camera") != "stopped":
+            return _("GPS: waiting...")
+        return _("Lock boost on")
+
     def update(self, force=False):
         self.clear_screen()
         draw_pos = self.display_class.titlebar_height + 1
@@ -203,7 +210,7 @@ class UIGPSStatus(GuideKeyMixin, UIModule):
             else:
                 self.draw.text(
                     (5, draw_pos),
-                    _("Lock boost on"),
+                    self._lock_banner(),
                     font=self.fonts.large.font,
                     fill=self.colors.get(255),
                 )

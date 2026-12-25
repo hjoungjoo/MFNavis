@@ -74,6 +74,80 @@ def read_status(path):
     return json.loads(path.read_text())
 
 
+def test_live_ubx_queue_delay_is_not_clock_jitter(tmp_path):
+    clock = FakeClock(unix=utc(0).timestamp(), monotonic=100)
+    monitor = GpsTimeSyncMonitor(
+        enabled=True,
+        min_samples=3,
+        status_file=tmp_path / "status.json",
+        time_fn=clock.time,
+        monotonic_fn=clock.monotonic_time,
+    )
+    for second, delay in [(1, 0.125), (2, 0.0), (3, 0.5)]:
+        clock.advance(100 + second + delay - clock.monotonic)
+        content = {"time": utc(second), "received_monotonic": 100 + second}
+        reference = utc(second) + datetime.timedelta(seconds=delay)
+        monitor.observe_time(content, reference)
+        assert monitor.clock_datetime(content) == reference
+    status = monitor.status_payload()
+    assert status["gps_time_sync_state"] == "stable"
+    assert status["offset"]["jitter_seconds"] == 0
+    assert status["latest"]["queue_delay_seconds"] == 0.5
+    assert status["latest"]["system_offset_seconds"] == 0
+    assert status["latest"]["age_seconds"] == 0.5
+    assert status["sources"]["gps"]["candidate"]["time"] == reference.isoformat()
+    # A real jump must still trip the original threshold.
+    clock.advance(0.5)
+    monitor.observe_time({"time": utc(5), "received_monotonic": 104}, utc(4))
+    assert monitor.gps_state == "unstable"
+
+
+def test_late_or_invalid_sample_cannot_refresh_clock(tmp_path):
+    clock = FakeClock(monotonic=100)
+    monitor = GpsTimeSyncMonitor(
+        enabled=True,
+        stale_seconds=5,
+        monotonic_fn=clock.monotonic_time,
+        status_file=tmp_path / "status.json",
+    )
+    for stamp in (94, 101, None, float("nan")):
+        content = {"time": utc(3), "received_monotonic": stamp}
+        monitor.observe_time(content, utc(3))
+        assert monitor.clock_datetime(content) is None
+        assert monitor.latest_sample is None
+    assert monitor.clock_datetime({"time": utc(1)}) == utc(1)
+    assert monitor.clock_datetime(utc(2)) == utc(2)
+    assert (
+        monitor.clock_datetime(
+            {"time": utc(1), "received_monotonic": 99, "tAcc": 2_000_000_000}
+        )
+        is None
+    )
+
+
+def test_chrony_time_progress_respects_status_write_interval(tmp_path):
+    clock = FakeClock(unix=utc(0).timestamp(), monotonic=100)
+    monitor = GpsTimeSyncMonitor(
+        enabled=True,
+        chrony_enabled=True,
+        min_samples=1,
+        time_fn=clock.time,
+        monotonic_fn=clock.monotonic_time,
+        chrony_client=FakeChronyClient([STABLE_CHRONY_RESULT]),
+        clock_trust_file=tmp_path / "trusted.json",
+        status_file=tmp_path / "status.json",
+    )
+    monitor.poll()
+    monitor.observe_time(utc(0), utc(0))
+    clock.advance(1)
+    monitor.observe_time(utc(1), utc(1))
+    assert monitor.last_status_write_monotonic == 100
+    assert monitor.selected_source["time"] == utc(1).isoformat()
+    clock.advance(4)
+    monitor.observe_time(utc(5), utc(5))
+    assert monitor.last_status_write_monotonic == 105
+
+
 def test_gps_time_monitor_marks_stable_after_enough_samples(tmp_path):
     clock = FakeClock()
     status_file = tmp_path / "gps_time_status.json"

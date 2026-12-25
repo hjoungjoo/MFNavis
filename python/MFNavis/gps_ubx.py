@@ -163,6 +163,8 @@ async def process_messages(
         if msg_class in ("NAV-PVT", "NAV-TIMEGPS"):
             time_msg = _gps_time_message(msg, info=info)
             if time_msg is not None:
+                if not pace_replay:
+                    time_msg[1]["received_monotonic"] = now
                 gps_queue.put(time_msg)
 
         if msg_class in ("NAV-PVT", "NAV-SOL"):

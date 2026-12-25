@@ -13,6 +13,11 @@ events to main through `gps_queue`. The last category is diagnostic only.
   week, week number and leap seconds to supply UTC. A sample with unknown
   accuracy (0xffffffff ns) is diagnostic only. Invalid and over-limit samples
   remain visible in the status report but stay out of the stability window.
+  The live UBX reader stamps each time message with a monotonic timestamp.
+  Main compares both clocks at receipt and advances the shared time by the
+  queue delay once. It drops stale or future-stamped readings. The GPS time
+  status file reports this delay separately as `latest.queue_delay_seconds`.
+  Manual time and paced file replay retain their original timestamps.
 - **Satellites**: MF retains four values: seen (signal-locked), used (in fix),
   in view, top C/N0 values.
   NAV-SAT remains preferred while fresh, with NAV-SVINFO fallback and
@@ -34,6 +39,16 @@ arrival timestamp. During bursts, events suppressed by the rate cap are not
 displayed individually.
 
 See [ADR 0032](../../adr/0032-ubx-parser-yields-undecodable-frames.md).
+
+## GPS screen and camera interference
+
+On the A0 test board the IMX678 stream produced a narrow peak near
+1559.25 MHz. The u-blox GPS status page requests camera idle through the
+board power policy, even before the display dims. Guide, motion, capture,
+live view, calibration and remote activity retain priority. Only the camera
+owner stops or resumes the stream, at a frame boundary. Leaving this page
+restores normal power policy. The unlocked banner reports boost only after
+the A0 camera reports stopped. This does not change the receiver rate.
 
 ## Manual version query and stalled-navigation recovery
 
