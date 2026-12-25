@@ -759,6 +759,31 @@ class AutoStarFrameController:
         )
 
     @classmethod
+    def _mixed_light(
+        cls, sample: FrameExposureSample, sky: Mapping[str, Optional[float]]
+    ) -> bool:
+        """Opposite clipped edges, with a usable centre and enough sky left."""
+        hybrid = sample.hybrid
+        if not (
+            hybrid
+            and hybrid.center_used
+            and not sample.center_contaminated
+            and hybrid.area_fraction >= 0.5
+            and (sky["contaminated_regions"] or 0) >= 2
+            and cls._use_hybrid(sample, sky)
+        ):
+            return False
+        clipped = {
+            name
+            for name, region in sample.regions.items()
+            if region.usable and cls._region_is_broadly_saturated(sample, region)
+        }
+        return any(
+            a in clipped and b in clipped
+            for a, b in (("L", "R"), ("U", "D"), ("UL", "DR"), ("UR", "DL"))
+        )
+
+    @classmethod
     def _metering_summary(
         cls, sample: FrameExposureSample
     ) -> Mapping[str, Optional[float]]:
@@ -815,6 +840,51 @@ class AutoStarFrameController:
         # remains available to the saturation path).
         return max(
             25_000, int(sample.actual_exposure_us * 0.25 / sample.motion_degrees)
+        )
+
+    def _solved_mixed_light(self, sample: FrameExposureSample) -> bool:
+        quality = self._latest_quality
+        if not (
+            quality
+            and quality.solve_success
+            and quality.peripheral
+            and quality.matched_stars >= 5
+            and quality.candidate_pressure < 4.0
+        ):
+            return False
+        solved = self._frames_by_id.get(quality.frame_id)
+        return bool(
+            solved
+            and 0 <= sample.captured_at - solved.captured_at <= 5.0
+            and solved.actual_exposure_us == sample.actual_exposure_us
+            and solved.actual_gain == sample.actual_gain
+            and self._mixed_light(sample, self._peripheral_summary(sample))
+        )
+
+    def _highlight_raise_target(
+        self,
+        sample: FrameExposureSample,
+        highlight_fraction: float,
+        p99_fraction: float,
+        reason: str,
+    ) -> Optional[ExposureGainTarget]:
+        if not self._highlight_raise_confirmed():
+            return None
+        ratio = min(
+            math.sqrt(2.0),
+            USABLE_HIGHLIGHT_TARGET_FRACTION / max(highlight_fraction, 1e-6),
+        )
+        # A lamp crossing a tile boundary can lower P99.9 abruptly while
+        # P99 stays high. Don't push a solved field past the P99 reduction
+        # threshold chasing that peak. Recovery probes remain independent.
+        if (
+            ratio * p99_fraction > USABLE_HIGHLIGHT_DOWN_P99_FRACTION
+            and self._solved_mixed_light(sample)
+        ):
+            ratio = max(1.0, USABLE_HIGHLIGHT_DOWN_P99_FRACTION / p99_fraction)
+            reason = "mixed_light_limited_exposure_up"
+        return self._target(
+            sample, sample.actual_exposure_us * ratio, sample.actual_gain, reason
         )
 
     def _target(
@@ -1115,15 +1185,10 @@ class AutoStarFrameController:
                     safety=True,
                 )
             if highlight_fraction < USABLE_HIGHLIGHT_LOW_FRACTION:
-                if not self._highlight_raise_confirmed():
-                    return None
-                acquisition_ratio = USABLE_HIGHLIGHT_TARGET_FRACTION / max(
-                    highlight_fraction, 1e-6
-                )
-                return self._target(
+                return self._highlight_raise_target(
                     sample,
-                    sample.actual_exposure_us * min(math.sqrt(2.0), acquisition_ratio),
-                    sample.actual_gain,
+                    highlight_fraction,
+                    p99_fraction,
                     "acquisition_highlight_exposure_up",
                 )
             self._highlight_low_streak = 0
@@ -1186,14 +1251,10 @@ class AutoStarFrameController:
                 self._highlight_low_streak = 0
                 return None
             self._reset_reacquisition()
-            if not self._highlight_raise_confirmed():
-                return None
-            # Upward changes are limited to +0.5 stop per actual application.
-            ratio = USABLE_HIGHLIGHT_TARGET_FRACTION / max(highlight_fraction, 1e-6)
-            return self._target(
+            return self._highlight_raise_target(
                 sample,
-                sample.actual_exposure_us * min(math.sqrt(2.0), ratio),
-                sample.actual_gain,
+                highlight_fraction,
+                p99_fraction,
                 "highlight_headroom_exposure_up",
             )
         self._highlight_low_streak = 0
@@ -1392,6 +1453,8 @@ class AutoStarFrameController:
                 else None
             ),
             "center_contaminated": latest.center_contaminated if latest else None,
+            "metering_frame_id": latest.frame_id if latest else None,
+            "mixed_light": bool(latest and self._mixed_light(latest, summary)),
             "metering_mode": hybrid.mode if hybrid else "legacy",
             "hybrid_active": bool(latest and self._use_hybrid(latest, summary)),
             "hybrid_p50_adu": hybrid.summary["p50"] if hybrid else None,

@@ -285,6 +285,51 @@ def test_hybrid_rejects_broad_near_white_light_but_keeps_isolated_star():
     assert sample.hybrid.area_fraction == pytest.approx(35 / 36)
 
 
+def _lit_edges(mode="hybrid", opposite=True):
+    raw = np.full((480, 480), 1750, dtype=np.uint16)
+    raw[::20, ::20] = 2650
+    raw[::80, ::80] = 3000
+    raw[160:320, :160] = 4095
+    if opposite:
+        raw[160:320, 320:] = 4095
+    else:
+        raw[:160, :160] = 4095
+    return replace(_wide_sample(raw, mode), captured_at=1.0)
+
+
+@pytest.mark.parametrize(
+    "mode,opposite,expected",
+    [("hybrid", True, True), ("hybrid", False, False), ("compare", True, False)],
+)
+def test_mixed_light_requires_opposite_edges_and_clear_center(mode, opposite, expected):
+    controller = _controller()
+    sample = _lit_edges(mode, opposite)
+    controller.on_frame(sample)
+    assert controller.status()["mixed_light"] is expected
+    assert controller.status()["metering_frame_id"] == 1
+    controller.on_frame(replace(sample, frame_id=2, center_contaminated=True))
+    assert controller.status()["mixed_light"] is False
+    assert controller.status()["metering_frame_id"] == 2
+
+
+@pytest.mark.parametrize(
+    "matches,age,limited", [(10, 1, True), (10, 6, False), (0, 1, False)]
+)
+def test_mixed_light_caps_only_recently_solved_highlight_raise(matches, age, limited):
+    controller = _controller(highlight_raise_confirm_frames=2)
+    sample = _lit_edges()
+    assert controller.on_frame(sample) is None
+    controller.update_quality(
+        _quality(1, matches=matches, candidates=15, success=bool(matches))
+    )
+    target = controller.on_frame(
+        replace(sample, frame_id=2, frame_sequence=2, captured_at=1.0 + age)
+    )
+    assert target is not None
+    ratio = 0.68 * 4095 / 2650 if limited else 0.84 * 4095 / 3000
+    assert target.exposure_us == pytest.approx(200_000 * ratio, abs=1)
+
+
 def test_hybrid_compare_only_keeps_legacy_decision():
     raw = np.full((480, 480), 500, dtype=np.uint16)
     # Two partially masked parents and the centre have bright star peaks.

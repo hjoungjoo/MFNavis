@@ -414,6 +414,7 @@ class SepShadowRunner:
         raw_entry=None,
         emergency=False,
         lunar_glare=False,
+        mixed_light=False,
     ) -> Optional[SepRun]:
         """Detect from the frozen RAW pair, or read RAW for legacy callers."""
         self._attempt_counter += 1
@@ -452,6 +453,27 @@ class SepShadowRunner:
             )
             if detection is None:
                 return None
+            # With glare on opposite edges, the darkest window can be trees
+            # rather than sky. Retry this RAW once only if the gated list
+            # cannot form a four-star pattern. Keep all other MFDS filters.
+            if (
+                mixed_light
+                and not emergency
+                and options["cloud_window_gate"]
+                and detection.backend == "mf"
+                and not detection.fallback_reason
+                and len(detection.centroids) < 4
+            ):
+                options["cloud_window_gate"] = False
+                retry = detect_primary_stars(frame, **options)
+                if (
+                    retry is not None
+                    and retry.backend == "mf"
+                    and len(retry.centroids) >= 8
+                ):
+                    retry.fallback_reason = "mixed_light_cloud_window"
+                    retry.elapsed_ms += detection.elapsed_ms
+                    detection = retry
             if emergency:
                 detection.fallback_reason = "all_mfds_solve_paths_failed"
             # LiveCam overlay entry: NOT published here -- solve() attaches

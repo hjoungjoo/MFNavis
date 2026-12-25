@@ -14,7 +14,7 @@ from PiFinder.sep_shadow import (
     configure_runtime_detection,
     detect_primary_stars,
 )
-from PiFinder.solver import _lunar_glare, _solve_sep_emergency
+from PiFinder.solver import _lunar_glare, _mixed_light_tracking, _solve_sep_emergency
 from PiFinder.solve_acceptance import SolveContinuityGate
 
 pytestmark = pytest.mark.unit
@@ -103,6 +103,48 @@ def test_lunar_glare_preserves_stars_only_on_stationary_moon_field(
     runner.detect(shared, expected_frame_id=10, raw_entry=entry, lunar_glare=glare)
     attempt(setup, lunar_glare=glare)
     assert gates == [expected_gate, expected_gate]
+
+
+def test_mixed_light_requires_stationary_tracking_and_same_raw():
+    control = {"metering_frame_id": 10, "mixed_light": True}
+    meta = {"frame_id": 10, "auto_star_control": control}
+    assert _mixed_light_tracking(meta, mode="tracking", moving=False)
+    assert not _mixed_light_tracking(meta, mode="tracking", moving=True)
+    assert not _mixed_light_tracking(meta, mode="fixed", moving=False)
+    for change in ({"synthetic": True}, {"frame_id": 11}, {"auto_star_control": {}}):
+        assert not _mixed_light_tracking(meta | change, mode="tracking", moving=False)
+
+
+@pytest.mark.parametrize(
+    "mixed,initial,recovered,expected,gates",
+    [
+        (True, 1, 8, 8, [True, False]),
+        (True, 2, 5, 2, [True, False]),
+        (True, 4, 8, 4, [True]),
+        (False, 2, 8, 2, [True]),
+    ],
+)
+def test_mixed_light_retries_only_starved_raw_once(
+    setup, monkeypatch, mixed, initial, recovered, expected, gates
+):
+    runner, shared, entry, sep_calls = setup
+    shared.camera_lens = lambda: "manual"
+    shared.camera_lens_focal_length_mm = lambda: 5.1017
+    calls = []
+
+    def detect(frame, **kwargs):
+        assert frame is entry["frame"]
+        calls.append(kwargs["cloud_window_gate"])
+        return detection(initial if calls[-1] else recovered)
+
+    monkeypatch.setattr("PiFinder.sep_shadow.detect_primary_stars", detect)
+    run = runner.detect(shared, 10, raw_entry=entry, mixed_light=mixed)
+    assert calls == gates
+    assert not sep_calls
+    assert len(run.detection.centroids) == expected
+    assert run.detection.fallback_reason == (
+        "mixed_light_cloud_window" if expected != initial else None
+    )
 
 
 @pytest.mark.parametrize("count", [0, 3, 8])

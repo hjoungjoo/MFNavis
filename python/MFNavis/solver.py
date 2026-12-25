@@ -158,6 +158,20 @@ def _lunar_glare(mount, metadata, *, mode, moving):
     )
 
 
+def _mixed_light_tracking(metadata, *, mode, moving):
+    """Use only the current RAW's metering, never a previous camera status."""
+    control = metadata.get("auto_star_control")
+    return (
+        mode == "tracking"
+        and not moving
+        and not metadata.get("synthetic")
+        and isinstance(control, dict)
+        and control.get("mixed_light") is True
+        and metadata.get("frame_id") is not None
+        and control.get("metering_frame_id") == metadata["frame_id"]
+    )
+
+
 def _runtime_snapshot(filename: str) -> dict:
     """Read an atomic status snapshot, falling back to unrestricted solving."""
     try:
@@ -2118,6 +2132,9 @@ def solver(
                                 expected_frame_id=last_image_metadata.get("frame_id"),
                                 raw_entry=solver_raw_entry,
                                 lunar_glare=lunar_glare,
+                                mixed_light=_mixed_light_tracking(
+                                    last_image_metadata, mode=mode, moving=frame_moving
+                                ),
                             )
                             if sep_run is not None:
                                 if visual_shadow is not None or _sep_cfg.get_option(
