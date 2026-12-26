@@ -528,6 +528,15 @@ class GpsTimeSyncMonitor:
         delay = now - received
         return delay if 0 <= delay <= self.stale_seconds else None
 
+    def _conflicts_with_chrony(self, content: Any, utc_now: datetime.datetime) -> bool:
+        return bool(
+            isinstance(content, dict)
+            and content.get("utc_source") == "leap_file"
+            and self.chrony_enabled
+            and self._chrony_candidate() is not None
+            and abs(utc_now.timestamp() - self.time_fn()) > self.stable_offset_seconds
+        )
+
     def clock_datetime(self, gps_content: Any) -> Optional[datetime.datetime]:
         """Advance live UBX time by the time spent waiting for the UI loop."""
         dt, accuracy, _, valid = self._extract_sample(gps_content)
@@ -541,7 +550,22 @@ class GpsTimeSyncMonitor:
             return None
         if accuracy is not None and accuracy > self.max_tacc_ns:
             return None
-        return dt + datetime.timedelta(seconds=delay)
+        adjusted = dt + datetime.timedelta(seconds=delay)
+        if self._conflicts_with_chrony(gps_content, adjusted):
+            return None
+        return adjusted
+
+    def seed_civil_time(self, shared_state) -> None:
+        """Supply an initial civil time only after chronyd reports sync."""
+        if (
+            self.time_sync_enabled
+            and self.chrony_enabled
+            and self._chrony_candidate() is not None
+            and shared_state.utc_datetime() is None
+        ):
+            shared_state.set_datetime(
+                datetime.datetime.fromtimestamp(self.time_fn(), tz=pytz.UTC)
+            )
 
     def observe_time(self, gps_content: Any, reference_dt: Any = None) -> None:
         if not self.time_sync_enabled or not self.enabled:
@@ -564,6 +588,10 @@ class GpsTimeSyncMonitor:
             return
         received = now_monotonic - delay
         received_unix = self.time_fn() - delay
+        if self._conflicts_with_chrony(
+            gps_content, gps_dt + datetime.timedelta(seconds=delay)
+        ):
+            valid = False
         ref_dt = None
         offset_seconds = None
         if isinstance(reference_dt, datetime.datetime):
@@ -572,6 +600,9 @@ class GpsTimeSyncMonitor:
 
         sample = {
             "gps_time": gps_dt.isoformat(),
+            "live_ubx": isinstance(gps_content, dict)
+            and "received_monotonic" in gps_content
+            and source == "GPS",
             "source": source,
             "valid": valid,
             "tAcc_ns": tacc_ns,
@@ -584,6 +615,7 @@ class GpsTimeSyncMonitor:
         }
         for key in (
             "message_class",
+            "utc_source",
             "lock_type",
             "mode",
             "satellites_seen",
@@ -703,6 +735,7 @@ class GpsTimeSyncMonitor:
             "age_seconds": age,
             "tAcc_ns": self.latest_sample.get("tAcc_ns"),
             "message_class": self.latest_sample.get("message_class"),
+            "utc_source": self.latest_sample.get("utc_source"),
             "server": None,
         }
 
@@ -735,9 +768,8 @@ class GpsTimeSyncMonitor:
         }
 
     def _evaluate_selected_source(self) -> bool:
-        # chronyd manages the system clock and already selects the most
-        # accurate of its sources (NTP / GPS refclock); the monitor only
-        # mirrors that choice.
+        # Chrony remains the only system clock manager. A live UBX clock
+        # can supply application time even when the OS has never synced.
         candidate = self._chrony_candidate() if self.chrony_enabled else None
         if candidate is not None:
             # Time and age change on every sample. Only a source change
@@ -750,6 +782,17 @@ class GpsTimeSyncMonitor:
                 self._set_state("stable", "Selected Chrony time source") or changed
             )
             return changed
+
+        if self.enabled and self.latest_sample and self.latest_sample.get("live_ubx"):
+            gps = self._gps_candidate()
+            if gps is not None:
+                previous = self.selected_source or {}
+                self.selected_source = gps
+                return (
+                    self._set_state("stable", "GPS time for MFNavis only")
+                    or previous.get("source") != "GPS"
+                    or previous.get("utc_source") != gps["utc_source"]
+                )
 
         previous_selected = self.selected_source
         self.selected_source = None
@@ -870,6 +913,8 @@ class GpsTimeSyncMonitor:
             return "disabled", "Time sync disabled"
         if self.selected_source is None:
             return "waiting_for_time_source", "Waiting for a stable time source"
+        if self.selected_source.get("source") != "Chrony":
+            return "waiting_for_time_source", "RTC sync requires Chrony"
         if self.state != "stable":
             return (
                 "waiting_for_time_source",
@@ -1099,6 +1144,7 @@ class GpsTimeSyncMonitor:
             },
             "latest": {
                 "gps_time": latest.get("gps_time"),
+                "utc_source": latest.get("utc_source"),
                 "source": latest.get("source"),
                 "valid": latest.get("valid"),
                 "tAcc_ns": latest.get("tAcc_ns"),

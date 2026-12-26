@@ -60,7 +60,7 @@ fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
     git sudo python3-pip python3-venv python3-dev build-essential pkg-config \
-    samba samba-common-bin avahi-daemon dnsmasq hostapd dhcpcd gpsd wget iw nftables \
+    samba samba-common-bin avahi-daemon dnsmasq hostapd dhcpcd gpsd tzdata wget iw nftables \
     libinput10 libcap2-bin libjpeg-dev zlib1g-dev libfreetype6-dev \
     liblcms2-dev libopenjp2-7-dev libtiff-dev libffi-dev libssl-dev \
     python3-picamera2 rpicam-apps i2c-tools spi-tools

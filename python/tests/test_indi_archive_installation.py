@@ -28,6 +28,7 @@ def installation(tmp_path):
     (repo / "scripts").mkdir(parents=True)
     for name in (
         "install_indi_mount_archive.sh",
+        "gps_refclock.sh",
         "verify_indi_archive.py",
         "indi_archive_platform.sh",
         "indi_archive_transaction.py",

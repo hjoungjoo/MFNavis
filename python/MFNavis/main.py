@@ -453,7 +453,7 @@ class PowerManager:
 class BoardPowerManager:
     """Apply manager decisions on the UI thread, the sole owner of the panel."""
 
-    def __init__(self, cfg, shared_state, display_device):
+    def __init__(self, cfg, shared_state, display_device, *, acquiring_gps=False):
         self.cfg, self.shared_state, self.display = cfg, shared_state, display_device
         self.keys = power.WakeKeys()
         self.screen = "on"
@@ -462,12 +462,14 @@ class BoardPowerManager:
         self.capture = False
         self.applied = None
         self.previous = None
+        self.gps_start_until = time.monotonic() + 60 if acquiring_gps else 0.0
 
     def request_sleep(self):
         # The confirming joystick press may still be held. Wait for release.
         self.sleep_pending = True
 
     def register_activity(self):
+        self.gps_start_until = 0.0
         self.shared_state.power_event("input")
         return False
 
@@ -511,7 +513,10 @@ class BoardPowerManager:
             self.cfg.get_option("screen_off_timeout"),
             local,
             self.capture,
-            gps_lock_boost=getattr(page, "gps_lock_boost", False) is True,
+            # Use the GPS page's idle-only policy during initial acquisition.
+            # Camera users, capture jobs, motion and guiding still take priority.
+            gps_lock_boost=now < self.gps_start_until
+            or getattr(page, "gps_lock_boost", False) is True,
         )
         if status is None:
             return
@@ -1150,7 +1155,12 @@ def main(
 
             controls = A0Controls(menu_manager, cfg, command_queues, keypad_align_queue)
             keyboard_mapping_manager.attach_controls(controls)
-            power_manager = BoardPowerManager(cfg, shared_state, display_device)
+            power_manager = BoardPowerManager(
+                cfg,
+                shared_state,
+                display_device,
+                acquiring_gps=gps_monitor.__name__ == "PiFinder.gps_ubx",
+            )
             menu_manager.adaptive_output = True
             shared_state.power_event("input")
             if "joystick_input" in locals():
@@ -1158,6 +1168,7 @@ def main(
         else:
             power_manager = PowerManager(cfg, shared_state, display_device)
 
+        seed_civil_time = gps_monitor.__name__ != "PiFinder.gps_fake"
         # Start main event loop
         console.write("   Event Loop")
         logger.info("   Event Loop")
@@ -1249,12 +1260,19 @@ def main(
                     sleep_for_framerate(shared_state, ui=board_power)
 
                 gps_time_monitor.poll()
+                if seed_civil_time and gps_time_monitor.chrony_state == "stable":
+                    gps_time_monitor.seed_civil_time(shared_state)
+                    seed_civil_time = False
 
                 # GPS
                 try:
                     while True:  # Consume from gps_queue until empty
                         gps_msg, gps_content = gps_queue.get(block=False)
                         if gps_msg == "fix":
+                            if isinstance(
+                                power_manager, BoardPowerManager
+                            ) and gps_content.get("lock"):
+                                power_manager.gps_start_until = 0.0
                             location = shared_state.location()
 
                             if should_apply_location_fix(location, gps_content):

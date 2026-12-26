@@ -474,3 +474,31 @@ def test_each_timer_combination_uses_the_full_dim_interval():
             deadline = delay + duration
             assert p.evaluate(deadline - 0.001, sleep, blank)["screen"] == "dim"
             assert p.evaluate(deadline, sleep, blank)["screen"] == "off"
+
+
+def test_startup_gps_quiet_period_ends_on_input_or_timeout(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from PiFinder import main
+
+    state = Mock()
+    state.power_tick.return_value = None
+    menu = SimpleNamespace(stack=[object()], error_dialog=None)
+    clock = Mock(return_value=10.0)
+    monkeypatch.setattr(main.time, "monotonic", clock)
+    monkeypatch.setattr(
+        "PiFinder.solver_capture.capture_status", lambda: {"requested_active": False}
+    )
+
+    def quiet(manager):
+        manager.update(menu)
+        return state.power_tick.call_args.kwargs["gps_lock_boost"]
+
+    assert not quiet(main.BoardPowerManager(Mock(), state, Mock()))
+    manager = main.BoardPowerManager(Mock(), state, Mock(), acquiring_gps=True)
+    assert quiet(manager)
+    manager.register_activity()
+    assert not quiet(manager)
+    manager = main.BoardPowerManager(Mock(), state, Mock(), acquiring_gps=True)
+    clock.return_value = 70.0
+    assert not quiet(manager)

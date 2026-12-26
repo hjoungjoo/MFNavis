@@ -9,6 +9,7 @@ import time
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.gps_comms import CommsPublisher
 from PiFinder.gps_ubx_parser import UBXParser
+from PiFinder.gps_utc import LeapTable, OfflineUTC, UNKNOWN_ACCURACY
 import logging
 
 logger = logging.getLogger("GPS.parser")
@@ -75,7 +76,7 @@ def _gps_time_message(msg, info=None):
         return None
 
     accuracy_ns = _time_accuracy_ns(msg)
-    valid = bool(msg.get("valid", True)) and accuracy_ns != 0xFFFFFFFF
+    valid = bool(msg.get("valid", True)) and accuracy_ns != UNKNOWN_ACCURACY
     return (
         "time" if valid else "time_sample",
         {
@@ -85,6 +86,7 @@ def _gps_time_message(msg, info=None):
             "message_class": msg.get("class", "unknown"),
             "lock_type": msg.get("mode"),
             "valid": valid,
+            "utc_source": msg.get("utc_source", "receiver"),
         },
     )
 
@@ -103,6 +105,7 @@ async def process_messages(
     gps_locked = False
     last_nav_sat = None  # monotonic stamp of the most recent NAV-SAT message
     comms = CommsPublisher(gps_queue, clock=clock)
+    offline = OfflineUTC(LeapTable.read()) if not pace_replay and not info else None
 
     async for msg in parser_iterator():
         msg_class = msg.get("class", "")
@@ -161,7 +164,10 @@ async def process_messages(
                 _publish_sats(gps_queue, used=msg[used_key])
 
         if msg_class in ("NAV-PVT", "NAV-TIMEGPS"):
-            time_msg = _gps_time_message(msg, info=info)
+            observation = offline.resolve(msg, now) if offline else msg
+            time_msg = (
+                _gps_time_message(observation, info=info) if observation else None
+            )
             if time_msg is not None:
                 if not pace_replay:
                     time_msg[1]["received_monotonic"] = now

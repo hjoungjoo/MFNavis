@@ -313,11 +313,8 @@ sudo systemctl enable indiwebmanager.service
 sudo systemctl restart indiwebmanager.service
 INDI_WAS_ACTIVE=0
 
-if ! sudo grep -q "refclock SHM 0 poll 3 refid gps1" /etc/chrony/chrony.conf; then
-    echo "" | sudo tee -a /etc/chrony/chrony.conf >/dev/null
-    echo "# Sync time from GPSD" | sudo tee -a /etc/chrony/chrony.conf >/dev/null
-    echo "refclock SHM 0 poll 3 refid gps1" | sudo tee -a /etc/chrony/chrony.conf >/dev/null
-fi
+source "${REPO_ROOT}/scripts/gps_refclock.sh"
+mfnavis_configure_gps_refclock /etc/chrony/chrony.conf
 sudo systemctl restart chrony
 if [ "${APP_WAS_ACTIVE}" -eq 1 ]; then
     sudo systemctl start mfnavis.service

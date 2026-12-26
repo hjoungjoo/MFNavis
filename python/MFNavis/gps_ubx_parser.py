@@ -556,6 +556,8 @@ class UBXParser:
 
         result = {
             "class": "NAV-TIMEGPS",
+            "iTOW": iTOW,
+            "time_flags": valid & 0x07,
             "time": utc_time,
             "leapSeconds": leapS,
             # UTC conversion requires towValid, weekValid and leapSValid.
@@ -655,6 +657,7 @@ class UBXParser:
 
         result = {
             "class": "NAV-PVT",
+            "iTOW": int.from_bytes(data[:4], "little"),
             "UTCyear": year,
             "UTCmonth": month,
             "UTCday": day,

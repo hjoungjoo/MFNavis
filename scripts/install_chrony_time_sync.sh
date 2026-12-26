@@ -19,7 +19,7 @@ fi
 
 CHRONY_CONF="/etc/chrony/chrony.conf"
 GPSD_DEFAULTS="/etc/default/gpsd"
-REFCLOCK_LINE="refclock SHM 0 poll 3 refid gps1"
+source "$(dirname "${BASH_SOURCE[0]}")/gps_refclock.sh"
 
 install_chrony() {
     if ! command -v chronyc >/dev/null 2>&1; then
@@ -34,11 +34,8 @@ install_chrony() {
 configure_time_chain() {
     local changed_chrony=0 changed_gpsd=0
 
-    # chrony: GPS SHM refclock (fed by gpsd)
-    if ! sudo grep -Eq '^refclock SHM 0\b' "${CHRONY_CONF}"; then
-        echo "${REFCLOCK_LINE}" | sudo tee -a "${CHRONY_CONF}" >/dev/null
-        changed_chrony=1
-    fi
+    mfnavis_configure_gps_refclock "${CHRONY_CONF}"
+    changed_chrony=$MFNAVIS_REFCLOCK_CHANGED
 
     # chrony: always step large offsets, not only during the first updates
     if sudo grep -Eq '^makestep\b' "${CHRONY_CONF}"; then

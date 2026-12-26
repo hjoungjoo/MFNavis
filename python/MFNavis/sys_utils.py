@@ -4288,10 +4288,11 @@ def resolve_gpsd_device(device: str | None) -> str:
 
 
 def _gpsd_options_line(baud_rate: int) -> str:
+    # Keep the receiver open for chrony's SHM refclock even when the only
+    # MFNavis subscriber is the binary UBX stream.
     if baud_rate == 115200:
-        # NOTE: the space before -s in the next line is really needed
-        return 'GPSD_OPTIONS=" -s 115200"'
-    return 'GPSD_OPTIONS=""'
+        return 'GPSD_OPTIONS="-n -s 115200"'
+    return 'GPSD_OPTIONS="-n"'
 
 
 def _gpsd_devices_line(device: str) -> str:

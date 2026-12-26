@@ -86,7 +86,11 @@ class UIGPSTimeSyncStatus(GuideKeyMixin, UIModule):
         return f"{seconds * 1000:.0f}ms"
 
     def _format_tacc(self, ns_value: Any) -> str:
-        if not isinstance(ns_value, (int, float)) or ns_value < 0:
+        if (
+            not isinstance(ns_value, (int, float))
+            or ns_value < 0
+            or ns_value == 0xFFFFFFFF
+        ):
             return "--"
         if ns_value >= 1_000_000_000:
             return f"{ns_value / 1_000_000_000:.1f}s"
@@ -139,6 +143,8 @@ class UIGPSTimeSyncStatus(GuideKeyMixin, UIModule):
         source = _get(latest, "source", default="--")
         message_class = _get(latest, "message_class", default="")
         source_text = f"{source} {message_class}".strip()
+        if _get(latest, "utc_source") == "leap_file":
+            source_text = "GPS + leap file"
 
         return [
             _("State: {state}").format(state=_get(status, "state", default="--")),
