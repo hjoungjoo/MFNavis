@@ -1325,3 +1325,126 @@ def test_repeat_centered_request_has_its_own_timing(rig):
     assert service.goto_timing["started_wall"] == clock[0]
     assert service.goto_timing["post_stop_seconds"] is None
     assert "pulse_end_wall" not in service.goto_timing
+
+
+@pytest.mark.parametrize(
+    "wait_phase", ["native_pending", "native_tracking", "waiting_solve_resume"]
+)
+def test_mars_repeat_during_solve_loss_keeps_arrival_check(rig, wait_phase):
+    service, clock, mount, pointing = rig
+    target = dict(type="goto_target", ra=161.5377049233, dec=11.1584485274, body="Mars")
+    service.handle_command(target)
+    assert commands(service)[-1]["type"] == "sync_and_goto"
+    acknowledge(rig)
+    assert service.phase == "native_tracking"
+    if wait_phase == "waiting_solve_resume":
+        mount["tracking_enabled"] = False
+        service._tick_state_machine()
+    elif wait_phase == "native_pending":
+        solve(rig, target["ra"], target["dec"] - 0.8)
+        service._tick_state_machine()
+        assert service.manual_approach_active
+        clock[0] += 13
+        pointing["usable_for_goto"] = False
+        service._tick_state_machine()
+    assert service.phase == wait_phase
+    commands(service)
+    clock[0] += 1
+    pointing["solved"] = {
+        **pointing["imu"],
+        "ra": 162.0331,
+        "dec": 11.5427,
+        "timestamp": clock[0],
+        "source": "pifinder_imu_estimate",
+        "metadata": {"has_plate_anchor": True},
+    }
+    repeated = dict(target, ra=161.5377047839, dec=11.1584485681)
+    started = service.goto_started_wall
+    service.handle_command(repeated)
+    assert not commands(service)
+    assert service.phase == wait_phase
+    assert service.goto_started_wall == started
+    assert service.goto_plan["target_ra"] == repeated["ra"]
+    assert not service.optical_arrival_confirmed
+    mount["tracking_enabled"] = True
+    clock[0] += 2
+    solve(rig, repeated["ra"], repeated["dec"])
+    service._tick_state_machine()
+    assert service.optical_arrival_confirmed
+    assert [cmd["type"] for cmd in commands(service)] == ["sync"]
+
+
+@pytest.mark.parametrize(
+    "body,ra", [("Jupiter", 110.0), ("Mars", 112.0), (None, 110.0)]
+)
+def test_other_request_still_replaces_unsolved_mars(rig, body, ra):
+    service, clock, _, pointing = rig
+    service.handle_command(dict(type="goto_target", ra=110, dec=30, body="Mars"))
+    acknowledge(rig)
+    commands(service)
+    pointing["imu"]["timestamp"] = clock[0]
+    service.handle_command(dict(type="goto_target", ra=ra, dec=30, body=body))
+    assert commands(service)[-1]["type"] == "sync_and_goto"
+    assert service.active_target_ra == ra
+
+
+def test_rejected_sync_needs_user_request_and_new_plate_after_reset(rig):
+    service, clock, mount, pointing = rig
+    command = start(rig)
+    mount["sync_goto"] = dict(
+        request_id=command["request_id"],
+        state="failed",
+        reason="Driver rejected waiting_sync_coordinates: OnStep slew/syncError: Unspecified Error",
+    )
+    service._tick_state_machine()
+    assert service.phase == "error"
+    assert service.goto_timing["stage"] == "error"
+    assert [c["type"] for c in commands(service)] == ["stop_movement"]
+    clock[0] += 1
+    solve(rig, ra=109.0)
+    service._tick_state_machine()
+    assert not commands(service)
+    pointing["usable_for_goto"] = False
+    pointing["imu"]["timestamp"] = clock[0]
+    service.handle_command(dict(type="goto_target", ra=110, dec=30))
+    assert service.initial_goto_deadline is not None
+    assert not commands(service)
+    solve(rig, ra=109.0, timestamp=999.9)
+    service._tick_state_machine()
+    assert not commands(service)
+    mount["initial_location_sync_state"] = "resetting"
+    solve(rig, ra=108.0)
+    service._tick_state_machine()
+    assert not commands(service)
+    clock[0] += 2
+    mount["initial_location_sync_state"] = "ready"
+    solve(rig, ra=107.0)
+    service._tick_state_machine()
+    (cmd,) = commands(service)
+    assert cmd["type"] == "sync_and_goto"
+    assert cmd["sync_ra"] == 107.0
+    assert cmd["origin"] == "pifinder_goto"
+
+
+def test_tracking_resume_counts_only_executed_slow_steps(rig):
+    service, clock, mount, _ = rig
+    start(rig)
+    acknowledge(rig)
+    clock[0] += 1
+    solve(rig, dec=30 - 47.24 / 60)
+    service._tick_state_machine()
+    assert service.manual_approach_active
+    commands(service)
+    for residual in (59.45, 58.0):
+        mount.update(
+            guide_last_solve_timestamp=clock[0],
+            guide_observation_after_wall=clock[0] + 2,
+        )
+        service._wait_for_tracking_resume()
+        clock[0] += 24
+        solve(rig, dec=30 - residual / 60)
+        service._tick_state_machine()
+    corrections = [cmd for cmd in commands(service) if cmd["type"] == "sync_and_goto"]
+    assert len(corrections) == 1
+    assert corrections[0]["motion_purpose"] == "correction"
+    assert corrections[0]["sync_dec"] == pytest.approx(30 - 58 / 60)

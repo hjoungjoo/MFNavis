@@ -624,6 +624,7 @@ class UIObjectDetails(UIModule):
             "pifinder_goto",
             "pifinder_goto_blocked",
             "native_pending",
+            "waiting_solve_resume",
             "native_goto",
         }:
             movement = _("WAIT")

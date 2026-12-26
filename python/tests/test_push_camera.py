@@ -639,11 +639,12 @@ def test_arrival_border_requires_optical_confirmation(phase, confirmed, visible)
     assert ui.draw.rectangle.call_count == (2 if visible else 0)
 
 
-def test_unsolved_native_tracking_shows_wait():
+@pytest.mark.parametrize("phase", ["native_tracking", "waiting_solve_resume"])
+def test_unsolved_native_tracking_shows_wait(phase):
     ui = camera_ui((176, 176), (256, 256))
     ui._refresh_push_status = Mock()
     ui._push_mount_status = {"state": "connected", "tracking_enabled": True}
-    ui._push_guide_status = {"phase": "native_tracking"}
+    ui._push_guide_status = {"phase": phase}
     ui._push_last_attempt = None
     ui.shared_state.imu = lambda: None
     ui.shared_state.solution = lambda: SimpleNamespace(last_solve_attempt=None)

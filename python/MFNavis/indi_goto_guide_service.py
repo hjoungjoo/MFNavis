@@ -153,6 +153,7 @@ class IndiGotoGuideService:
         self.runtime_goto_method: Optional[str] = None
         self.last_command: Optional[str] = None
         self.sync_goto_request_id: Optional[str] = None
+        self._sync_rejected_wall: Optional[float] = None
         self._user_goto_pending = False
         self._limit_goto_pending: Optional[dict[str, Any]] = None
         self.service_state = "starting"
@@ -600,7 +601,47 @@ class IndiGotoGuideService:
         )
         return True
 
+    def _continue_pending_goto(self, command: dict[str, Any]) -> bool:
+        """Keep the post-motion solve boundary when SkySafari repeats a target."""
+        if (
+            self.phase
+            not in {"native_pending", "native_tracking", "waiting_solve_resume"}
+            or not self.solve_fallback_armed
+            or self.optical_arrival_confirmed
+            or self.tracking_guide_suspended
+            or self.sync_goto_request_id is not None
+            or self.config_values.get("indi_goto_method", "mfnavis") != "mfnavis"
+        ):
+            return False
+        ra = self._finite_float(command.get("ra"))
+        dec = self._finite_float(command.get("dec"))
+        if ra is None or dec is None or abs(dec) > 90:
+            return False
+        body = str(command.get("body") or "").strip().upper() or None
+        if body != self.tracking_body:
+            return False
+        # Planet coordinates can advance between requests. Never merge two
+        # distinct fixed targets just because both fall inside the same field.
+        separation = self._angular_error_arcmin(
+            self.active_target_ra, self.active_target_dec, ra % 360, dec
+        )
+        if separation is None or separation > (
+            min(1.0, self._final_accuracy_arcmin()) if body else 0.0001
+        ):
+            return False
+        self.active_target_ra = self.tracking_target_ra = ra % 360
+        self.active_target_dec = self.tracking_target_dec = dec
+        if self.goto_plan is not None:
+            self.goto_plan.update(target_ra=self.active_target_ra, target_dec=dec)
+        self.last_action = "repeat GoTo retained; waiting for post-motion solve"
+        logger.info(
+            "Repeat GoTo during %s; retaining optical arrival check", self.phase
+        )
+        return True
+
     def _handle_goto_target(self, command: dict[str, Any]) -> None:
+        if self._continue_pending_goto(command):
+            return
         self._user_goto_pending = False
         self._limit_goto_pending = None
         self.optical_arrival_confirmed = False
@@ -944,7 +985,7 @@ class IndiGotoGuideService:
         self.service_state = "running"
         self.wait_reason = ""
         self.final_sync_sent = False
-        self._evaluate_goto_arrival(current)
+        self._evaluate_goto_arrival(current, recovered_mount=mount)
         if not self.resume_pending:
             logger.info("Tracking target resumed from fresh camera solve")
 
@@ -1049,7 +1090,7 @@ class IndiGotoGuideService:
         any plate solve or alignment. It remains provisional; a purely
         relative heading still requires the explicit indoor test setting.
         """
-        if not pointing.get("fresh"):
+        if self._sync_rejected_wall is not None or not pointing.get("fresh"):
             return None
         for sample in (
             pointing.get("solved"),
@@ -1739,6 +1780,7 @@ class IndiGotoGuideService:
         self.phase = "error"
         self.wait_reason = reason
         self.last_action = "MFNavis goto stopped"
+        self.goto_timing.update(stage="error", failed_wall=time.time())
         self._update_goto_plan()
         logger.warning("MFNavis GoTo stopped: %s", reason)
 
@@ -3522,6 +3564,10 @@ class IndiGotoGuideService:
                 reason = "No verified sync+GoTo acknowledgement"
             # A failed alignment must not lead to an automatic recovery retry
             # based on the same unconfirmed mount frame.
+            if state == "failed" and reason.startswith(
+                "Driver rejected waiting_sync_coordinates"
+            ):
+                self._sync_rejected_wall = time.time()
             self.tracking_guide_suspended = True
             self._disable_tracking_guide(reason)
             self._stop_with_error(reason)
@@ -3603,6 +3649,8 @@ class IndiGotoGuideService:
     def _pifinder_goto_block_reason(self) -> str:
         pointing = self._refresh_pointing_status()
         if not pointing.get("usable_for_goto"):
+            if self._sync_rejected_wall is not None:
+                return RECENT_SOLVE_REQUIRED
             return str(pointing.get("reason") or "pointing coordinate unavailable")
 
         mount_status = self._mount_status_summary()
@@ -3619,6 +3667,17 @@ class IndiGotoGuideService:
         if self._finite_float(current.get("dec")) is None:
             return "current Dec unavailable"
 
+        if self._sync_rejected_wall is not None:
+            # Reinitialization can restore tracking but lose the coordinate
+            # reference. Only a later plate on a ready mount may re-anchor it.
+            if (
+                not self._mount_status_fresh(mount_status)
+                or self._mount_summary_reports_motion(mount_status)
+                or mount_status.get("initial_location_sync_state") != "ready"
+                or float(current["timestamp"]) <= self._sync_rejected_wall
+            ):
+                return RECENT_SOLVE_REQUIRED
+            self._sync_rejected_wall = None
         return ""
 
     def _load_pointing_status(self) -> dict[str, Any]:
@@ -3877,6 +3936,7 @@ class IndiGotoGuideService:
             "updated": status.get("updated"),
             "device": status.get("device"),
             "connection_epoch": status.get("connection_epoch", -1),
+            "initial_location_sync_state": status.get("initial_location_sync_state"),
             "alignment_min_altitude": status.get("alignment_min_altitude"),
             "alignment_max_altitude": status.get("alignment_max_altitude"),
             "park_state": status.get("park_state"),
