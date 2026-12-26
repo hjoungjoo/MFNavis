@@ -711,6 +711,7 @@ class MountControlIndi(
         self._manual_speed_apply_state = "idle"
         self._manual_approach = None
         self._guide_manual_approach = False
+        self._guide_goto_acquisition = False
         self._manual_approach_progress = None
         self.guide_rate_we = GUIDE_RATE_FINE_X
         self.guide_rate_ns = GUIDE_RATE_FINE_X
@@ -4189,6 +4190,7 @@ class MountControlIndi(
         reset_convergence: bool = False,
         manual_approach: bool = False,
         body_session: Optional[str] = None,
+        goto_acquisition: bool = False,
     ) -> bool:
         if self._smooth_runtime is not None and self._smooth_runtime.claimed:
             # A delayed legacy disable also changes the guide rate. Handover
@@ -4203,6 +4205,7 @@ class MountControlIndi(
             if not self._cancel_manual_approach():
                 return False
             self._guide_manual_approach = False
+            self._guide_goto_acquisition = False
             self._guide_centering_active = False
             self._guide_rearm_candidate = None
             self._guide_rearm_intervals.clear()
@@ -4256,6 +4259,7 @@ class MountControlIndi(
         self._guide_manual_approach = bool(
             manual_approach and not continue_on_solve_loss
         )
+        self._guide_goto_acquisition = goto_acquisition and not continue_on_solve_loss
         if manual_approach:
             self._manual_approach_progress = None
         self._guide_correction_enabled = True
@@ -4575,11 +4579,12 @@ class MountControlIndi(
         self._guide_axis_scale = min(1.0, separation / error) if error > 0 else 1.0
         if error > self._guide_correction_accuracy_arcmin:
             self._guide_centering_active = True
-        # Finish a correction near the center, then tolerate normal solve
-        # scatter inside the user's outer accuracy before starting another.
-        finish_accuracy = self._guide_correction_accuracy_arcmin * (
-            0.5 if self._guide_centering_active else 1.0
-        )
+        # GoTo needs a stopped exposure inside the requested accuracy.
+        # Replacing pulses down to half that error delays the observation.
+        # Continuous tracking still centers inside its outer deadband.
+        finish_accuracy = self._guide_correction_accuracy_arcmin
+        if self._guide_centering_active and not self._guide_goto_acquisition:
+            finish_accuracy *= 0.5
         if error <= finish_accuracy:
             if not self._finish_active_guide_pulses():
                 return
@@ -4587,9 +4592,8 @@ class MountControlIndi(
             # ended during the pulse. Brake immediately, but don't widen the
             # tracking deadband or coast on that moving observation.
             if (
-                self._guide_continue_on_solve_loss
-                and now - solve_age < self._guide_pulse_until
-            ):
+                self._guide_continue_on_solve_loss or self._guide_goto_acquisition
+            ) and now - solve_age < self._guide_pulse_until:
                 self._guide_correction_last_solve_time = solve_time
                 self._guide_correction_mode = "settling"
                 self._write_controller_status(
@@ -7232,6 +7236,7 @@ class MountControlIndi(
                 command.get("accuracy_arcmin"),
                 predictive_tracking=bool(command.get("predictive_tracking", False)),
                 manual_approach=bool(command.get("goto_manual_approach", False)),
+                goto_acquisition=bool(command.get("goto_acquisition", False)),
                 observation_after_wall=float(
                     command.get("observation_after_wall", 0.0)
                 ),

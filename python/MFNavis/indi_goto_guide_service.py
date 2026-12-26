@@ -1988,6 +1988,8 @@ class IndiGotoGuideService:
             return
         accuracy = self._final_accuracy_arcmin()
         self.manual_approach_active = manual_approach
+        # Capture this before a manual retry clears the failed-pulse latch.
+        acquisition = not self.pulse_alignment_unreliable
         if manual_approach:
             self.pulse_alignment_unreliable = False
         else:
@@ -2002,6 +2004,7 @@ class IndiGotoGuideService:
                 "target_ra": self.active_target_ra,
                 "target_dec": self.active_target_dec,
                 "accuracy_arcmin": accuracy,
+                "goto_acquisition": acquisition,
                 **({"goto_manual_approach": True} if manual_approach else {}),
             }
         )
@@ -2122,6 +2125,10 @@ class IndiGotoGuideService:
         )
         self._update_goto_plan()
 
+        # The executor can hand off to timed pulses without a service restart.
+        if self.manual_approach_active and correction_mode == "pulse":
+            self.manual_approach_active = False
+            self.goto_timing["stage"] = "pulse_align"
         if not self.manual_approach_active and self._pulse_approach_stalled(current):
             # Stop scheduling this ineffective pulse trial. Existing finite
             # pulses finish before the next tick may use a post-pulse SYNC.
@@ -2358,7 +2365,9 @@ class IndiGotoGuideService:
         final_accuracy_arcmin = self._final_accuracy_arcmin()
         pulse_entry_arcmin = min(
             near_threshold_arcmin,
-            manual_approach_pulse_entry(final_accuracy_arcmin),
+            manual_approach_pulse_entry(
+                final_accuracy_arcmin, acquisition=not self.pulse_alignment_unreliable
+            ),
         )
         goto_stalled = (
             self.previous_goto_error_arcmin is not None

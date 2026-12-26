@@ -385,7 +385,8 @@ def test_fresh_solve_uses_arrival_error_for_fine_alignment(rig, residual):
     cmd = commands(service)[-1]
     assert service.phase == "pifinder_pulse_align"
     assert cmd["type"] == "toggle_guide_correction"
-    assert cmd["goto_manual_approach"]
+    assert cmd["goto_acquisition"]
+    assert bool(cmd.get("goto_manual_approach")) is (residual > 3.0)
     assert "manual_approach" not in cmd
     assert "manual_fallback" not in cmd
     assert service.correction_count == 1

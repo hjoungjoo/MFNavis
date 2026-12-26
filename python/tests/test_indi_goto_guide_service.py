@@ -1584,7 +1584,9 @@ def _arrived_goto(monkeypatch, clock):
     "accuracy,error,manual",
     [
         (1, 1.4, False),
-        (1, 2.9, True),
+        (1, 1.98, False),
+        (1, 2.9, False),
+        (1, 3.1, True),
         (1, 4.17, True),
         (2, 2.9, False),
         (2, 5.9, True),

@@ -346,7 +346,7 @@ def test_near_approach_does_not_repeat_native_goto(lifecycle, residual):
     assert sum(c["type"] == "sync_and_goto" for c in rig.commands) == 1
 
 
-@pytest.mark.parametrize("residual", [4.17, 6.0, 14.0, 45.0])
+@pytest.mark.parametrize("residual", [1.98, 4.17, 6.0, 14.0, 45.0])
 @pytest.mark.parametrize("cadence", [3.0, 6.0])
 @pytest.mark.parametrize("response", [0.65, 1.0, 1.2])
 @pytest.mark.parametrize("postarrival", [False, True])
@@ -360,6 +360,7 @@ def test_approach_timing_with_simulated_mount(
     else:
         rig.start()
         rig.arrive(30 - residual / 60)
+    started = rig.now
     error = residual
     next_solve = rig.now + cadence
     manual_moves = 0
@@ -379,7 +380,7 @@ def test_approach_timing_with_simulated_mount(
         active = rig.mount._guide_active_pulses.get("TELESCOPE_TIMED_GUIDE_NS")
         if active and active[1] > rig.now:
             assert not rig.mount._guide_manual_approach
-            assert abs(rig.observation[1] - 30) * 60 <= 1.5
+            assert abs(rig.observation[1] - 30) * 60 <= (1.5 if postarrival else 3.0)
             direction, end = active
             duration = min(0.1, max(0, end - rig.now))
             travel = duration * executor.SIDEREAL_ARCSEC_PER_SEC / 60 * response
@@ -389,7 +390,11 @@ def test_approach_timing_with_simulated_mount(
             rig.solve(30 - error / 60)
             next_solve = rig.now + cadence
         rig.tick(0)
-    assert manual_moves
+    if not postarrival and residual <= 3.0:
+        assert not manual_moves
+        assert rig.now - started < 60
+    else:
+        assert manual_moves
     assert rig.service.optical_arrival_confirmed
     assert abs(error) <= 1
     assert sum(command["type"] == "sync_and_goto" for command in rig.commands) == 1
@@ -872,3 +877,60 @@ def test_slow_approach_requires_new_post_stop_plate_before_correction(lifecycle)
     rig.tick(0)
     assert rig.service.correction_count == 2
     assert rig.commands[-1]["sync_dec"] == pytest.approx(30 - 27 / 60)
+
+
+@pytest.mark.parametrize("residual", [1.55, 1.98, 2.34, 2.9])
+def test_small_goto_residual_keeps_camera_tracking_until_post_pulse_solve(
+    lifecycle, residual
+):
+    rig = lifecycle
+    rig.start()
+    rig.arrive(30 - residual / 60)
+    assert rig.mount._guide_correction_mode == "pulse"
+    assert rig.mount._manual_approach is None
+    assert rig.mount._guide_pulse_until > rig.now
+    before = len(rig.mount.client.numbers)
+
+    # A solve inside the requested 1' radius during the pulse should brake,
+    # not keep replacing the pulse to reach the tracking loop's inner 0.5'.
+    rig.now += 0.4
+    rig.solve(30 - 0.85 / 60)
+    rig.tick(0)
+    assert not rig.service.optical_arrival_confirmed
+    assert rig.mount._guide_pulse_until <= rig.now + 0.002
+    assert len(rig.mount.client.numbers) == before + 1
+    rig.tick(1)
+    assert not rig.service.optical_arrival_confirmed
+    assert rig.mount._guide_correction_mode == "settling"
+    rig.solve(30 - 0.78 / 60)
+    rig.tick(0)
+    assert rig.service.optical_arrival_confirmed
+    assert rig.service.last_error_arcmin == pytest.approx(0.78)
+    assert sum(c["type"] == "sync_and_goto" for c in rig.commands) == 1
+    rig.tick(2)
+    assert rig.mount._guide_continue_on_solve_loss
+    assert not rig.mount._guide_goto_acquisition
+
+
+def test_manual_goto_hands_off_at_two_arcmin_but_failed_pulses_can_use_axes(lifecycle):
+    rig = lifecycle
+    rig.start()
+    rig.arrive(29.9)
+    rig.tick(0)
+    assert rig.mount._manual_motion_origin == "goto_approach"
+    rig.tick(2)
+    rig.now += 1
+    rig.solve(30 - 1.98 / 60)
+    rig.tick(0)
+    assert rig.mount._guide_correction_mode == "pulse"
+    rig.tick(0.1)
+    assert not rig.service.manual_approach_active
+    rig.mount._guide_correction_enabled = False
+    rig.mount._guide_correction_mode = "reacquire"
+    rig.now += 4
+    rig.solve(30 - 1.98 / 60)
+    rig.tick(0)
+    rig.tick(0)
+    assert rig.service.manual_approach_active
+    assert rig.mount._manual_motion_origin == "goto_approach"
+    assert not rig.mount._guide_goto_acquisition

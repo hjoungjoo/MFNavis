@@ -16,8 +16,14 @@ MANUAL_APPROACH_FRACTION = 0.6
 MANUAL_APPROACH_RATES = ((7, 48.0), (6, 20.0), (5, 8.0), (4, 4.0))
 
 
-def manual_approach_pulse_entry(accuracy_arcmin):
-    return min(15.0, max(0.75, accuracy_arcmin * MANUAL_APPROACH_PULSE_MULTIPLE))
+def manual_approach_pulse_entry(accuracy_arcmin, *, acquisition=False):
+    entry = max(0.75, accuracy_arcmin * MANUAL_APPROACH_PULSE_MULTIPLE)
+    if acquisition:
+        # Small manual moves interrupt optical tracking and can require a
+        # full field solve after each axis. Let timed pulses finish both axes.
+        # Keep the narrower handoff for failed pulses and tracking recovery.
+        entry = max(entry, min(3.0, 3.0 * accuracy_arcmin))
+    return min(15.0, entry)
 
 
 def manual_approach_motion(residual_arcsec):
@@ -123,7 +129,10 @@ class ManualGotoApproachMixin:
             return False
         if self._indi_mount_is_busy() is not False:
             return True
-        entry = manual_approach_pulse_entry(self._guide_correction_accuracy_arcmin)
+        entry = manual_approach_pulse_entry(
+            self._guide_correction_accuracy_arcmin,
+            acquisition=self._guide_goto_acquisition,
+        )
         if error <= entry:
             restoring_speed = self._manual_approach is not None
             if not self._cancel_manual_approach():
