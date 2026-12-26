@@ -62,10 +62,11 @@ require_commands() {
 }
 
 freq_to_channel() {
-    local freq="$1"
-    if [[ -z "${freq}" ]]; then
+    # iw may report whole MHz as either 5180 or 5180.0.
+    if [[ ! "$1" =~ ^([1-9][0-9]{3})(\.0+)?$ ]]; then
         return 1
     fi
+    local freq="${BASH_REMATCH[1]}"
     if [[ "${freq}" -eq 2484 ]]; then
         printf "14\n"
     elif [[ "${freq}" -ge 2412 && "${freq}" -le 2472 ]]; then

@@ -1,5 +1,9 @@
 from __future__ import annotations
+
+import subprocess
 from pathlib import Path
+
+import pytest
 
 import PiFinder.i18n  # noqa: F401
 
@@ -47,6 +51,30 @@ def test_network_page_includes_apsta_option():
     assert 'name="ssid_select"' in network_html
     assert "AP Connected Devices" in network_html
     assert "Lease only" in network_html
+
+
+@pytest.mark.parametrize(
+    ("link", "expected"),
+    [
+        ("freq: 5180.0", "36"),
+        ("freq: 5180", "36"),
+        ("freq: 2412.00", "1"),
+        ("freq: 2484", "14"),
+        ("freq: 5180.5", "7"),
+        ("Not connected.", "7"),
+    ],
+)
+def test_apsta_channel_from_iw_link(tmp_path, monkeypatch, link, expected):
+    iw = tmp_path / "iw"
+    iw.write_text(f"#!/bin/sh\necho '{link}'\n")
+    iw.chmod(0o755)
+    monkeypatch.setenv("IW_BIN", str(iw))
+    monkeypatch.setenv("MFNAVIS_AP_DEFAULT_CHANNEL", "7")
+
+    channel = subprocess.check_output(
+        ["bash", str(REPO / "scripts/mfnavis_apsta.sh"), "channel"], text=True
+    )
+    assert channel.strip() == expected
 
 
 def test_apsta_system_files_target_virtual_ap_interface():
