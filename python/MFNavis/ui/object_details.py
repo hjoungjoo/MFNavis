@@ -6,6 +6,7 @@ This module contains all the UI code for the object details screen
 
 """
 
+from copy import copy
 from datetime import datetime, timezone
 
 from pydeepskylog.exceptions import InvalidParameterError
@@ -129,6 +130,40 @@ DM_SDSS = 3  # Display mode for SDSS
 DM_CONTRAST = 4  # Display mode for Contrast Reserve explanation
 DM_CAMERA = 5  # Live camera with compact push guidance and alignment ring
 PUSH_MARGIN = 3  # Leave room for the two-tone tracking frame.
+
+
+def _same_push_target(obj, ra, dec):
+    try:
+        return (
+            abs((float(ra) - obj.ra + 180) % 360 - 180) <= 1e-6
+            and abs(float(dec) - obj.dec) <= 1e-6
+        )
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+def _push_display_target(obj, guide):
+    """Follow an identified planet only on its original GoTo page."""
+    if not (
+        guide.get("tracking_body")
+        and guide.get("phase") in {"complete", "tracking"}
+        and guide.get("optical_arrival_confirmed")
+    ):
+        return obj
+    plan = guide.get("goto_plan") or {}
+    if not _same_push_target(obj, plan.get("target_ra"), plan.get("target_dec")):
+        return obj
+    try:
+        ra = float(guide["tracking_target_ra"])
+        dec = float(guide["tracking_target_dec"])
+    except (KeyError, TypeError, ValueError):
+        return obj
+    if not (0 <= ra < 360 and -90 <= dec <= 90):
+        return obj
+    # Preserve the catalog and alignment reference for later key presses.
+    target = copy(obj)
+    target.ra, target.dec = ra, dec
+    return target
 
 
 class UIObjectDetails(UIModule):
@@ -516,14 +551,13 @@ class UIObjectDetails(UIModule):
             guide.get("tracking_target_ra"),
             guide.get("tracking_target_dec"),
         )
-        if target_ra is not None and target_dec is not None:
-            if (
-                abs((target_ra - self.object.ra + 180) % 360 - 180) > 1e-6
-                or abs(target_dec - self.object.dec) > 1e-6
-            ):
-                return _("Other target")
+        target = _push_display_target(self.object, guide)
+        if target_ra is None or target_dec is None:
+            return _("WAIT")
+        if not _same_push_target(target, target_ra, target_dec):
+            return _("Other target")
         errors = calc_utils.aim_degrees(
-            self.shared_state, self.mount_type, self.screen_direction, self.object
+            self.shared_state, self.mount_type, self.screen_direction, target
         )
         if any(value is None for value in errors):
             return _("WAIT")
@@ -532,6 +566,10 @@ class UIObjectDetails(UIModule):
             / 60.0
         )
         if all(abs(value) <= accuracy for value in errors):
+            if guide.get("phase") == "complete" and guide.get(
+                "optical_arrival_confirmed"
+            ):
+                return _("Complete")
             return (
                 _("Tracking") if guide.get("tracking_guide_enabled") else _("Complete")
             )
@@ -695,17 +733,10 @@ class UIObjectDetails(UIModule):
             value = str(mount.get(key, "")).lower()
             if "park" in value and "unpark" not in value:
                 return
-        try:
-            ra = float(guide["tracking_target_ra"])
-            dec = float(guide["tracking_target_dec"])
-            if not (
-                math.isfinite(ra)
-                and math.isfinite(dec)
-                and abs((ra - self.object.ra + 180) % 360 - 180) <= 1e-6
-                and abs(dec - self.object.dec) <= 1e-6
-            ):
-                return
-        except (KeyError, TypeError, ValueError):
+        target = _push_display_target(self.object, guide)
+        if not _same_push_target(
+            target, guide.get("tracking_target_ra"), guide.get("tracking_target_dec")
+        ):
             return
 
         # IMU estimates may remain fresh during cloud cover. Only a successful
@@ -913,11 +944,14 @@ class UIObjectDetails(UIModule):
             dt = self.shared_state.datetime()
             if dt is None:
                 dt = datetime.now(timezone.utc)
+            target = _push_display_target(
+                self.object, getattr(self, "_push_guide_status", {})
+            )
             errors = calc_utils.pointing_axis_errors(
                 ra,
                 dec,
-                self.object.ra,
-                self.object.dec,
+                target.ra,
+                target.dec,
                 self.mount_type,
                 self._push_observer_location(),
                 dt,
@@ -1022,7 +1056,7 @@ class UIObjectDetails(UIModule):
             self.shared_state,
             self.mount_type,
             self.screen_direction,
-            self.object,
+            _push_display_target(self.object, self._push_guide_status),
             solution=display_solution,
         )
 
@@ -1092,7 +1126,9 @@ class UIObjectDetails(UIModule):
                     self.camera_zoom_level,
                     top,
                     side,
-                    self.object,
+                    _push_display_target(
+                        self.object, getattr(self, "_push_guide_status", {})
+                    ),
                     self.config_object,
                     PUSH_SOLVE_STALE_SECONDS,
                 )
@@ -1163,10 +1199,13 @@ class UIObjectDetails(UIModule):
         camera = solution.pointing.camera.estimate
         if camera is None or self.object.ra is None or self.object.dec is None:
             return
+        target = _push_display_target(
+            self.object, getattr(self, "_push_guide_status", {})
+        )
         angle = target_direction(
             camera,
-            self.object.ra,
-            self.object.dec,
+            target.ra,
+            target.dec,
             target_pixel,
             fov,
             projection=getattr(solution, "alignment_projection", None),

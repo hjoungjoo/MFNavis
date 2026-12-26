@@ -161,6 +161,10 @@ def test_chart_uses_imu_for_sync_and_displayed_destination_for_goto(
     page.message = lambda *args: None
     page.key_goto()
     service.handle_command(guide.get_nowait())
+    assert not commands(service)
+    clock[0] += mod.PROVISIONAL_HEADING_WAIT_SECONDS
+    pointing["imu"]["timestamp"] = clock[0]
+    service._tick_state_machine()
     command = commands(service)[-1]
     assert command["type"] == "sync_and_goto"
     assert command["pointing_source"] == "imu_provisional"
@@ -197,9 +201,21 @@ def test_first_goto_uses_startup_heading_then_recovers_with_plate_solve(rig):
         startup_heading_status="acquired",
         alignment_applied=False,
     )
-    command = start(rig)
+    service.handle_command({"type": "goto_target", "ra": 110.0, "dec": 30.0})
+    assert not commands(service)
+    clock[0] += mod.PROVISIONAL_HEADING_WAIT_SECONDS - 0.5
+    pointing["imu"].update(timestamp=clock[0], ra=101.0)
+    service._tick_state_machine()
+    assert not commands(service)
+    clock[0] += 0.5
+    service._tick_state_machine()
+    (command,) = commands(service)
     assert command["type"] == "sync_and_goto"
-    assert (command["sync_ra"], command["sync_dec"]) == (100.0, 20.0)
+    assert (command["sync_ra"], command["sync_dec"]) == (101.0, 20.0)
+    assert (service.goto_plan["target_ra"], service.goto_plan["target_dec"]) == (
+        110.0,
+        30.0,
+    )
     assert command["pointing_source"] == "imu_provisional"
     assert service.phase == "native_goto"
     assert not pointing["solved"]
@@ -279,10 +295,14 @@ def test_invalid_imu_cannot_start_motion(rig, change, startup_heading):
 def test_initial_goto_requires_heading_reference_or_indoor_setting(
     rig, allow, metadata, accepted
 ):
-    service, _, _, pointing = rig
+    service, clock, _, pointing = rig
     service.config_values["indi_goto_allow_unaligned_imu"] = allow
     pointing["imu"]["metadata"] = metadata
     service.handle_command({"type": "goto_target", "ra": 110.0, "dec": 30.0})
+    if metadata.get("heading_reference") == "startup_magnetic":
+        clock[0] += mod.PROVISIONAL_HEADING_WAIT_SECONDS
+        pointing["imu"]["timestamp"] = clock[0]
+        service._tick_state_machine()
     assert bool(commands(service)) is accepted
 
 
@@ -1233,3 +1253,75 @@ def test_deferred_skysafari_align_changes_eyepiece_axis_not_catalogue_target(
             catalog_to_equinox_of_date(110, 30, shared.datetime())
         )
         assert syncs[0]["origin"] == "skysafari_align"
+
+
+def _startup_goto(rig):
+    service, _, _, pointing = rig
+    service.config_values["indi_goto_allow_unaligned_imu"] = False
+    pointing["imu"].update(ra=135.8804, dec=6.4037)
+    pointing["imu"]["metadata"].update(
+        heading_reference="startup_magnetic", startup_heading_status="acquired"
+    )
+    service.handle_command(
+        {"type": "goto_target", "ra": 148.8908, "dec": 13.5914, "body": "Jupiter"}
+    )
+    assert not commands(service)
+    assert service.initial_goto_deadline is not None
+
+
+@pytest.mark.parametrize("delay", [0.5, 5.0, 9.0])
+def test_confirmed_field_preempts_provisional_heading(rig, delay):
+    service, clock, _, pointing = rig
+    _startup_goto(rig)
+    clock[0] += delay
+    pointing["imu"]["timestamp"] = clock[0]
+    solve(rig, ra=150.6690, dec=14.8066)
+    service._tick_state_machine()
+    (cmd,) = commands(service)
+    assert cmd["origin"] == "pifinder_goto"
+    assert (cmd["sync_ra"], cmd["sync_dec"]) == (150.6690, 14.8066)
+    assert (cmd["ra"], cmd["dec"]) == (148.8908, 13.5914)
+    assert service.tracking_body == "JUPITER"
+    assert service.initial_goto_deadline is None
+    assert service.phase == "pifinder_goto"
+
+
+@pytest.mark.parametrize(
+    "case", ["stale_imu", "stop", "tracking_stop", "park", "stale_mount", "disabled"]
+)
+def test_provisional_wait_cannot_authorize_late_motion(rig, case):
+    service, clock, mount, pointing = rig
+    _startup_goto(rig)
+    clock[0] += mod.PROVISIONAL_HEADING_WAIT_SECONDS
+    if case != "stale_imu":
+        pointing["imu"]["timestamp"] = clock[0]
+    if case == "stop":
+        service.handle_command({"type": "stop_movement"})
+    elif case == "tracking_stop":
+        mount["last_user_tracking_stopped_wall"] = clock[0]
+    elif case == "park":
+        mount["park_state"] = "Parked"
+    elif case == "stale_mount":
+        mount["updated"] = 990.0
+    elif case == "disabled":
+        service.config_values["mount_control"] = False
+    service._tick_state_machine()
+    clock[0] = 1012.0
+    mount.update(updated=clock[0], park_state="Unparked")
+    pointing["imu"]["timestamp"] = clock[0]
+    service._tick_state_machine()
+    assert service.initial_goto_deadline is None
+    assert not any(c["type"] == "sync_and_goto" for c in commands(service))
+
+
+def test_repeat_centered_request_has_its_own_timing(rig):
+    service, clock, _, _ = rig
+    service.goto_timing.update(
+        started_wall=600.0, mount_completed_wall=900.0, pulse_end_wall=950.0
+    )
+    solve(rig)
+    service.handle_command({"type": "goto_target", "ra": 110.0, "dec": 30.0})
+    assert service.phase == "complete"
+    assert service.goto_timing["started_wall"] == clock[0]
+    assert service.goto_timing["post_stop_seconds"] is None
+    assert "pulse_end_wall" not in service.goto_timing

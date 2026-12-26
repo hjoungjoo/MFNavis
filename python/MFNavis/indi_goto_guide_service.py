@@ -107,6 +107,10 @@ SLOW_APPROACH_MIN_PROGRESS = 0.25
 # Post-motion recovery retains the target rather than expiring after this
 # interval. Neither expiry nor a warning authorizes an estimated sync anchor.
 MFNAVIS_SOLVE_ANCHOR_WAIT_SECONDS = 12.0
+# Leave time within the initial deadline to re-read the IMU if the camera
+# cannot confirm its first field before the provisional heading is needed.
+PROVISIONAL_HEADING_WAIT_SECONDS = 9.0
+RECENT_SOLVE_REQUIRED = "MFNavis GoTo requires a recent plate solve"
 # Status-file freshness does not bound the age of the underlying exposure.
 MFNAVIS_SOLVE_ANCHOR_MAX_AGE_SECONDS = 12.0
 TRACKING_GUIDE_MAX_RECOVERY_GOTOS = 5
@@ -287,6 +291,8 @@ class IndiGotoGuideService:
         logger.info("INDI GoTo/Guide service stopped")
 
     def _loop_timeout(self) -> float:
+        if self.initial_goto_deadline is not None:
+            return ACTIVE_GOTO_POLL_SECONDS
         if self.phase in {
             "pifinder_goto",
             "pifinder_pulse_align",
@@ -675,6 +681,7 @@ class IndiGotoGuideService:
         self.final_goto_sent_at = 0.0
         self.manual_retarget_pending = False
         self.goto_started_wall = time.time()
+        self.goto_timing = {"started_wall": self.goto_started_wall, "stage": "starting"}
         self._disable_pulse_align()
 
         goto_method = self.config_values.get("indi_goto_method", "mfnavis")
@@ -718,13 +725,16 @@ class IndiGotoGuideService:
                 and not self._mount_summary_reports_parked(mount)
                 and not self._mount_summary_reports_motion(mount)
             ):
-                self._start_native_goto(anchor)
-                return
+                if not self._prefer_initial_solve(anchor):
+                    self._start_native_goto(anchor)
+                    return
+                logger.info("Waiting for optical confirmation before startup IMU sync")
+                block_reason = RECENT_SOLVE_REQUIRED
             self.service_state = "waiting"
             self.phase = "pifinder_goto_blocked"
             self.wait_reason = block_reason
             self.last_action = "MFNavis goto blocked"
-            if block_reason == "MFNavis GoTo requires a recent plate solve":
+            if block_reason == RECENT_SOLVE_REQUIRED:
                 self._disable_tracking_guide("waiting for new GoTo solve anchor")
                 self._reset_tracking_recovery()
                 self.tracking_target_ra = self.tracking_target_dec = None
@@ -1149,6 +1159,14 @@ class IndiGotoGuideService:
         self.solve_fallback_since_wall = time.time()
         self.solve_fallback_source = str(anchor.get("source"))
         self.current_ra, self.current_dec = anchor["ra"], anchor["dec"]
+        # Keep the original Push coordinates even when the ephemeris updates
+        # the live tracking target after a native acquisition.
+        self.goto_plan = {
+            "method": "mfnavis",
+            "target_ra": self.active_target_ra,
+            "target_dec": self.active_target_dec,
+            "current_source": self.solve_fallback_source,
+        }
         self.final_sync_sent = False
         self.last_error_arcmin = None
         self._send_sync_and_goto(first=True, origin="imu_goto_fallback")
@@ -1656,6 +1674,18 @@ class IndiGotoGuideService:
         self.last_action = "pending GoTo canceled"
         logger.info("MFNavis pending GoTo canceled: %s", reason)
 
+    def _prefer_initial_solve(self, anchor: dict[str, Any]) -> bool:
+        # A startup magnetic bearing can be many degrees off. Starting a
+        # slew also invalidates the next frame needed to confirm a cold solve.
+        if anchor.get("source") != "imu_provisional" or self.config_values.get(
+            "indi_goto_allow_unaligned_imu", False
+        ):
+            return False
+        if self.initial_goto_deadline is None:
+            return True
+        started = self.initial_goto_deadline - MFNAVIS_SOLVE_ANCHOR_WAIT_SECONDS
+        return time.monotonic() - started < PROVISIONAL_HEADING_WAIT_SECONDS
+
     def _tick_initial_goto_wait(self) -> None:
         # A rejected click must not become an indefinitely armed future slew.
         # Expiry and cancellation win even if a solve arrives on that tick.
@@ -1676,14 +1706,20 @@ class IndiGotoGuideService:
         ) or self._mount_summary_reports_motion(mount):
             self._cancel_initial_goto_wait("mount parked or moved while waiting")
             return
+        stopped = self._finite_float(mount.get("last_user_tracking_stopped_wall"))
+        if stopped is not None and stopped > self.goto_started_wall:
+            self._cancel_initial_goto_wait("tracking stopped while waiting")
+            return
+        if not self.config_values.get("mount_control", True):
+            self._cancel_initial_goto_wait("mount control disabled while waiting")
+            return
+        if not self._mount_status_fresh(mount):
+            self.wait_reason = "waiting for fresh mount status"
+            return
         reason = self._pifinder_goto_block_reason()
         if reason:
             anchor = self._imu_goto_anchor(self.pointing_status)
-            if (
-                anchor is not None
-                and self.config_values.get("mount_control", True)
-                and self._mount_status_fresh(mount)
-            ):
+            if anchor is not None and not self._prefer_initial_solve(anchor):
                 self._start_native_goto(anchor)
                 return
             self.wait_reason = reason
@@ -3577,7 +3613,7 @@ class IndiGotoGuideService:
 
         current = pointing.get("current") or {}
         if not self._is_recent_solve(current):
-            return "MFNavis GoTo requires a recent plate solve"
+            return RECENT_SOLVE_REQUIRED
         if self._finite_float(current.get("ra")) is None:
             return "current RA unavailable"
         if self._finite_float(current.get("dec")) is None:

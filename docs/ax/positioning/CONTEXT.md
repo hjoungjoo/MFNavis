@@ -186,7 +186,12 @@ Before the first plate solve or SkySafari Align, GoTo may use a fresh, valid
 `imu_fallback` sample when `heading_reference=startup_magnetic` and
 `startup_heading_status=acquired`. The GoTo service records this coarse Sync
 reference as `imu_provisional`, without claiming optical or IMU alignment.
-A purely relative heading still needs the explicit indoor test option.
+By default, GoTo gives the camera up to nine seconds to confirm the first
+field before using this provisional heading. A confirmed solve can start
+the slew immediately. The service checks the current IMU sample and mount
+state again before falling back. The initial request still expires after
+twelve seconds if no usable coordinate arrives. The explicit indoor test
+option skips the nine-second wait and permits a purely relative heading.
 After arrival, a fresh plate solve supplies the optical correction reference.
 
 **`ImuSample`**:

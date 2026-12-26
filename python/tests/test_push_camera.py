@@ -810,3 +810,60 @@ def test_solid_field_replaces_overlapping_guide_without_hiding_star():
     draw_reticle(draw, (88, 88), 10, 255, diameters=(4, 2, 0.5), eyepiece=0.08)
     draw.ellipse.assert_not_called()
     assert draw.arc.call_count == 12
+
+
+@pytest.mark.parametrize("resolution", [(128, 128), (176, 176)])
+@pytest.mark.parametrize(
+    "case,expected,border",
+    [
+        ("arrived", "Complete", True),
+        ("other", "Other target", False),
+        ("unconfirmed", "Other target", False),
+        ("manual", "Other target", False),
+        ("adjusting", "Adjusting", True),
+        ("lost", "WAIT", False),
+    ],
+)
+def test_push_planet_uses_original_goto_for_identity_and_live_position_for_aim(
+    monkeypatch, resolution, case, expected, border
+):
+    ui = camera_ui(resolution, (256, 256))
+    ui._refresh_push_status = Mock()
+    ui._push_last_attempt = None
+    ui.mount_type = "AltAz"
+    ui.screen_direction = "flat3"
+    ui.shared_state.imu = lambda: None
+    ui.shared_state.solution = lambda: SimpleNamespace(
+        last_solve_success=time.time(), last_solve_attempt=time.time()
+    )
+    ui._push_mount_status = {"state": "guide_correction", "tracking_enabled": True}
+    original = (148.89075512565347, 13.59169179066156)
+    live = (148.892421464635, 13.59028123095549)
+    ui.object.ra, ui.object.dec = original
+    ui._push_guide_status = {
+        "phase": "complete",
+        "tracking_body": "JUPITER",
+        "optical_arrival_confirmed": case != "unconfirmed",
+        "tracking_target_ra": live[0],
+        "tracking_target_dec": live[1],
+        "tracking_guide_enabled": True,
+        "tracking_guide_state": "enabled",
+        "goto_plan": {"target_ra": original[0], "target_dec": original[1]},
+    }
+    if case == "other":
+        ui._push_guide_status["goto_plan"]["target_ra"] += 0.001
+    if case == "manual":
+        ui._push_guide_status["tracking_body"] = None
+    if case == "lost":
+        ui._push_guide_status["tracking_target_dec"] = None
+    aim = Mock(return_value=(0.03 if case == "adjusting" else 0.005, 0.0))
+    monkeypatch.setattr("PiFinder.ui.object_details.calc_utils.aim_degrees", aim)
+    ui.draw = Mock(wraps=ui.draw)
+    UIObjectDetails._render_push_status(ui)
+    ui._render_push_tracking_border()
+    assert ui.draw.text.call_args.args[1].startswith(expected)
+    assert ui.draw.rectangle.call_count == (2 if border else 0)
+    if border:
+        target = aim.call_args.args[3]
+        assert (target.ra, target.dec) == live
+    assert (ui.object.ra, ui.object.dec) == original
