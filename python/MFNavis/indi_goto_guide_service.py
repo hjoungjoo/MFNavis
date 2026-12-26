@@ -98,6 +98,11 @@ MFNAVIS_PULSE_ENTRY_ACCURACY_MULTIPLE = 3.0
 # activity (mount-control pulses every 3 s off a fresh solve).
 MFNAVIS_PULSE_ALIGN_TIMEOUT_SECONDS = 90.0
 MFNAVIS_PULSE_PROGRESS_WINDOW_SECONDS = 12.0
+# A manual step requests 60% of the larger axis. If two consecutive
+# post-motion plates each take over a solve window and close less than
+# a quarter of the residual, allow one verified two-axis correction.
+SLOW_APPROACH_MIN_ARCMIN = 6.0
+SLOW_APPROACH_MIN_PROGRESS = 0.25
 # Initial solve-anchor deadline and periodic post-stop solve-wait warning.
 # Post-motion recovery retains the target rather than expiring after this
 # interval. Neither expiry nor a warning authorizes an estimated sync anchor.
@@ -179,6 +184,9 @@ class IndiGotoGuideService:
         self.pulse_align_progress: dict[str, Any] = {}
         self.pulse_alignment_unreliable = False
         self.manual_approach_active = False
+        self._manual_trial: Optional[tuple[float, float]] = None
+        self._slow_manual_steps = 0
+        self._slow_manual_retry_used = False
         self.tracking_target_ra: Optional[float] = None
         self.tracking_target_dec: Optional[float] = None
         self.tracking_guide_active_sent = False
@@ -657,6 +665,9 @@ class IndiGotoGuideService:
         # "complete". Stale correction_count / previous_goto_error_arcmin would
         # likewise mis-fire the GoTo limit and the "error did not improve" guard.
         self.correction_count = 0
+        self._manual_trial = None
+        self._slow_manual_steps = 0
+        self._slow_manual_retry_used = False
         self.sync_goto_request_id = None
         self.previous_goto_error_arcmin = None
         self.final_sync_sent = False
@@ -1342,7 +1353,7 @@ class IndiGotoGuideService:
         # unconditionally sends a slew even when centered and discards both
         # the retry count and a failed guide-direction/convergence assessment.
         logger.info("Plate solve restored; evaluating post-arrival error")
-        self._evaluate_goto_arrival(current)
+        self._evaluate_goto_arrival(current, recovered_mount=mount)
         return True
 
     def _hold_for_mount_limit(self) -> bool:
@@ -1923,6 +1934,8 @@ class IndiGotoGuideService:
         ):
             self.solve_fallback_armed = False
             return
+        self._manual_trial = None
+        self._slow_manual_steps = 0
         self.correction_count = 1 if first else self.correction_count + 1
         # A corrective slew does not prove that failed guide pulses now work.
         self.previous_goto_error_arcmin = self.last_error_arcmin
@@ -1977,6 +1990,9 @@ class IndiGotoGuideService:
         self.manual_approach_active = manual_approach
         if manual_approach:
             self.pulse_alignment_unreliable = False
+        else:
+            self._manual_trial = None
+            self._slow_manual_steps = 0
         self.tracking_target_ra = self.active_target_ra
         self.tracking_target_dec = self.active_target_dec
         self._forward_to_mountcontrol(
@@ -2260,8 +2276,54 @@ class IndiGotoGuideService:
         self.solve_anchor_wait_since = 0.0
         self._evaluate_goto_arrival(current)
 
+    def _slow_manual_correction_due(
+        self, mount: Optional[dict[str, Any]], timestamp: float, error: float
+    ) -> bool:
+        """Count executed steps across solve outages, never the outage itself."""
+        previous = self._manual_trial
+        self._manual_trial = (timestamp, error)
+        if previous is None or not mount or self._slow_manual_retry_used:
+            self._slow_manual_steps = 0
+            return False
+        started, initial = previous
+        consumed = self._finite_float(mount.get("guide_last_solve_timestamp"))
+        settled = self._finite_float(mount.get("guide_observation_after_wall"))
+        if not (
+            consumed is not None
+            and settled is not None
+            and self.goto_started_wall <= started <= consumed < settled <= timestamp
+            and timestamp - consumed > MFNAVIS_SOLVE_ANCHOR_MAX_AGE_SECONDS
+            and error
+            > max(
+                SLOW_APPROACH_MIN_ARCMIN,
+                MFNAVIS_PULSE_ENTRY_ACCURACY_MULTIPLE * self._final_accuracy_arcmin(),
+            )
+            and error > initial * (1 - SLOW_APPROACH_MIN_PROGRESS)
+            and mount.get("tracking_enabled") is True
+            and not mount.get("manual_approach")
+            and self.correction_count < self._max_gotos()
+        ):
+            self._slow_manual_steps = 0
+            return False
+        self._slow_manual_steps += 1
+        if self._slow_manual_steps < 2:
+            return False
+        logger.info(
+            "Slow manual GoTo approach: %.2f to %.2f arcmin in %.1fs; "
+            "using one verified sync + GoTo",
+            initial,
+            error,
+            timestamp - consumed,
+        )
+        self._slow_manual_retry_used = True
+        return True
+
     def _evaluate_goto_arrival(
-        self, current: dict[str, Any], *, measured: bool = True
+        self,
+        current: dict[str, Any],
+        *,
+        measured: bool = True,
+        recovered_mount: Optional[dict[str, Any]] = None,
     ) -> None:
         """Choose a correction from a verified, fresh post-motion solve."""
         completed = self.goto_timing.get("mount_completed_wall")
@@ -2312,6 +2374,13 @@ class IndiGotoGuideService:
             self.last_error_arcmin <= self._manual_approach_threshold_arcmin()
             and self.last_error_arcmin > pulse_entry_arcmin
         ):
+            # Only the solve-recovery path supplies the stopped mount and
+            # a fresh optical observation newer than the last correction.
+            if self._slow_manual_correction_due(
+                recovered_mount, current["timestamp"], self.last_error_arcmin
+            ):
+                self._send_sync_and_goto(first=False)
+                return
             self._begin_pulse_align(manual_approach=True)
             return
         if (
@@ -2388,6 +2457,8 @@ class IndiGotoGuideService:
             }
         )
         self.final_sync_sent = True
+        self._manual_trial = None
+        self._slow_manual_steps = 0
         self.optical_arrival_confirmed = True
         # A fresh optical arrival establishes tracking's new baseline. Do not
         # turn an acquisition pulse failure into permanent small GoTo recovery.

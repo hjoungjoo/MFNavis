@@ -754,3 +754,121 @@ def test_cloud_during_tracking_recovery_preserves_acquisition_completion(lifecyc
     assert rig.service.tracking_recovery_state == "idle"
     assert rig.service.goto_timing == completed
     assert sum(c["type"] == "sync" for c in rig.commands) == 1
+
+
+def _manual_step_with_solve_gap(rig, residual):
+    rig.tick(0)
+    assert rig.mount._manual_motion_origin == "goto_approach"
+    rig.tick(2)
+    rig.fail()
+    rig.tick(12)
+    assert not rig.mount._guide_correction_enabled
+    assert rig.service.phase == "native_pending"
+    rig.now += 10
+    rig.solve(30 - residual / 60)
+    rig.tick(0)
+
+
+def test_m44_slow_manual_steps_use_one_verified_correction(lifecycle):
+    rig = lifecycle
+    rig.start()
+    rig.arrive(30 - 38.08 / 60)
+    _manual_step_with_solve_gap(rig, 35.89)
+    assert rig.service.correction_count == 1
+    _manual_step_with_solve_gap(rig, 33.60)
+    assert rig.service.phase == "pifinder_goto"
+    assert rig.service.correction_count == 2
+    assert not rig.mount._guide_correction_enabled
+    assert not rig.service.optical_arrival_confirmed
+    command = rig.commands[-1]
+    assert command["type"] == "sync_and_goto"
+    assert command["sync_dec"] == pytest.approx(30 - 33.60 / 60)
+    assert command["dec"] == 30
+    assert command["motion_purpose"] == "correction"
+    rig.acknowledge()
+    rig.arrive(30 - 1.2 / 60)
+    assert not rig.service.optical_arrival_confirmed
+    rig.now += 5
+    rig.solve(30 - 0.8 / 60)
+    rig.tick(0)
+    assert rig.service.optical_arrival_confirmed
+    assert rig.service.phase == "complete"
+
+
+@pytest.mark.parametrize(
+    "errors,budget",
+    [
+        ((38, 35, 32), 1),
+        ((38, 18, 16), 10),
+        ((6, 5.9, 5.8), 10),
+    ],
+)
+def test_sparse_plates_respect_goto_budget_progress_and_near_finish(
+    lifecycle, errors, budget
+):
+    rig = lifecycle
+    rig.service.config_values["indi_pifinder_goto_max_gotos"] = budget
+    rig.start()
+    rig.arrive(30 - errors[0] / 60)
+    for residual in errors[1:]:
+        _manual_step_with_solve_gap(rig, residual)
+    assert rig.service.phase == "pifinder_pulse_align"
+    assert rig.service.correction_count == 1
+
+
+def test_slow_manual_correction_cannot_loop_or_cross_targets(lifecycle):
+    rig = lifecycle
+    rig.start()
+    rig.arrive(29.5)
+    for residual in (29, 28):
+        _manual_step_with_solve_gap(rig, residual)
+    rig.acknowledge()
+    rig.arrive(30 - 27 / 60)
+    for residual in (26, 25, 24):
+        _manual_step_with_solve_gap(rig, residual)
+    assert rig.service.correction_count == 2
+    assert rig.service.phase == "pifinder_pulse_align"
+    rig.service.handle_command({"type": "goto_target", "ra": 110, "dec": 31})
+    assert not rig.service._slow_manual_retry_used
+    assert rig.service._slow_manual_steps == 0
+    assert rig.service._manual_trial is None
+
+
+def test_slow_approach_outage_without_another_move_does_not_authorize_slew(lifecycle):
+    rig = lifecycle
+    rig.start()
+    rig.arrive(29.5)
+    _manual_step_with_solve_gap(rig, 29)
+    # Second rate request is pending, but no second axis move has occurred.
+    assert rig.mount._manual_motion_direction is None
+    rig.fail()
+    rig.tick(14)
+    assert rig.service.phase == "native_pending"
+    rig.now += 10
+    rig.solve(30 - 28 / 60)
+    rig.tick(0)
+    assert rig.service.correction_count == 1
+    assert rig.service.manual_approach_active
+
+
+def test_slow_approach_requires_new_post_stop_plate_before_correction(lifecycle):
+    rig = lifecycle
+    rig.start()
+    rig.arrive(29.5)
+    _manual_step_with_solve_gap(rig, 29)
+    rig.tick(0)
+    assert rig.mount._manual_motion_origin == "goto_approach"
+    rig.tick(2)
+    rig.fail()
+    rig.tick(14)
+    rig.now += 10
+    rig.solve(30 - 28 / 60)
+    rig.mount._guide_observation_after_wall = rig.now + 0.5
+    rig.tick(0)
+    rig.tick(1)
+    assert rig.service.correction_count == 1
+    assert not rig.service.optical_arrival_confirmed
+    rig.solve(30 - 27 / 60)
+    rig.tick(0)
+    assert rig.service.correction_count == 2
+    assert rig.commands[-1]["sync_dec"] == pytest.approx(30 - 27 / 60)
