@@ -990,6 +990,9 @@ class MountControlIndi(
             "guide_rate_confirmed": not self._guide_rate_needs_reassert,
             "ra": self.current_ra,
             "dec": self.current_dec,
+            # Heartbeats also publish cached coordinates. Only INDI callbacks
+            # advance this timestamp, even during a long slew.
+            "position_received_monotonic": self._last_fresh_position_at,
         }
         low, high = self._alignment_altitude_limits()
         payload["alignment_min_altitude"] = low

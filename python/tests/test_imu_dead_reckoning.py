@@ -61,11 +61,54 @@ def test_mfnavis_mount_uses_measured_camera_axes():
 
 
 @pytest.mark.unit
+def test_a0_imu_up_matches_plate_solved_zenith():
+    # BNO086 sample from an A0 exposure. The reference is the local zenith
+    # projected into that frame by the star solve, independent of IMU yaw.
+    imu = quaternion.quaternion(-0.252424, -0.958601, 0.125508, 0.040165)
+    solved_up = np.array([-0.060346, 0.851265, 0.521255])
+    dr = ImuDeadReckoning(A0_MODE, solve_rotation_deg=90)
+    imu_up = quaternion.as_rotation_matrix(imu * dr.q_imu2cam)[2]
+    assert np.dot(imu_up, solved_up) > np.cos(np.deg2rad(5))
+
+
+@pytest.mark.unit
+def test_a0_prediction_follows_observed_sky_motion():
+    # Paired BNO086 and camera observations. Express the second plate in
+    # the first local frame by removing sidereal rotation from its RA.
+    samples = [
+        # Initial plate, elapsed seconds, final plate, IMU before and after.
+        (
+            (29.03057, -1.69924, 313.45789),
+            524.54,
+            (27.05538, 8.50089),
+            (-0.252424, -0.958601, 0.125508, 0.040165),
+            (0.286969, 0.945194, -0.151818, -0.034774),
+        ),
+        (
+            (117.38654, 23.55412, 64.28992),
+            129,
+            (117.39762, 23.57180),
+            (-0.364642, -0.898147, -0.201621, -0.140418),
+            (-0.367892, -0.896714, -0.201643, -0.141064),
+        ),
+    ]
+    for start, seconds, end, anchor, moved in samples:
+        dr = ImuDeadReckoning(A0_MODE, solve_rotation_deg=90)
+        point = RaDecRoll(*np.deg2rad(start))
+        dr.solve(point, point, quaternion.quaternion(*anchor))
+        camera, _ = dr.predict(quaternion.quaternion(*moved))
+        expected = np.deg2rad(end) - [point.ra + seconds * 2 * np.pi / 86164, point.dec]
+        predicted = np.array([camera.ra - point.ra, camera.dec - point.dec])
+        # Yaw drifts during the long gap. Check direction, not absolute position.
+        assert np.dot(predicted, expected) > 0
+
+
+@pytest.mark.unit
 def test_mfnavis_camera_roll_change_preserves_predicted_pointing():
     anchor = make_imu((0, 0, 1), 0.3)
     moved = anchor * make_imu((1, 0, 0), 0.1)
     predictions = []
-    for rotation, roll in ((270, 0.0), (90, np.pi)):
+    for rotation, roll in ((90, 0.0), (270, np.pi)):
         dr = ImuDeadReckoning(A0_MODE, solve_rotation_deg=rotation)
         point = RaDecRoll(1.0, 0.2, roll)
         dr.solve(point, point, anchor)

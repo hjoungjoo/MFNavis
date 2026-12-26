@@ -137,13 +137,13 @@ class ImuDeadReckoning:
         Hardware geometry only; no per-unit calibration is applied.
         """
         if screen_direction == A0_MODE:
-            # The level, pitch and roll checks used a 270° CCW solve image.
-            # Keep that physical reference for attitude readings and apply
-            # any image roll change when working in the solver frame.
+            # On A0, the measured IMU axes match the 90° CCW solver canvas.
+            # A 270° reference reverses both image axes during dead reckoning.
+            # Without an image rotation only the physical attitude is needed.
             mount = qt.axis_angle2quat([1, 0, 0], -np.pi / 2)
             if solve_rotation_deg is None:
                 return mount
-            roll = np.deg2rad((solve_rotation_deg - 270) % 360)
+            roll = np.deg2rad((solve_rotation_deg - 90) % 360)
             return (mount * qt.axis_angle2quat([0, 0, 1], roll)).normalized()
         if screen_direction == "left":
             q1 = qt.axis_angle2quat([1, 0, 0], np.pi / 2)

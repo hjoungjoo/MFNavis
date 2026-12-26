@@ -2778,6 +2778,17 @@ def test_stale_indi_client_disconnect_callback_is_ignored():
     assert len(mount.statuses) == status_count
 
 
+def test_cached_position_does_not_refresh_indi_readback_time(monkeypatch):
+    mount = DummyConnectedMount()
+    monkeypatch.setattr(time, "monotonic", lambda: 1000.0)
+    mount.receive_current_position(120.0, 45.0)
+    monkeypatch.setattr(time, "monotonic", lambda: 1010.0)
+    mount.set_current_position(120.0, 45.0)
+    assert mount._status_fields()["position_received_monotonic"] == 1000.0
+    mount.receive_current_position(121.0, 45.0)
+    assert mount._status_fields()["position_received_monotonic"] == 1010.0
+
+
 def test_late_position_callback_does_not_overwrite_disconnected_status():
     mount = DummyConnectedMount()
     mount.connected = False

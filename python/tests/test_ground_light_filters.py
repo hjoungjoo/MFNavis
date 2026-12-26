@@ -119,7 +119,7 @@ def test_horizon_mask_at_horizon_splits_frame():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("rotation", [90.0, 270.0])
+@pytest.mark.parametrize("rotation", [0.0, 90.0, 180.0, 270.0])
 def test_a0_horizon_mask_puts_lower_altitude_on_lowered_image_side(rotation):
     # Level A0 with lens forward on IMU +Y, then the right edge lowered.
     q = _axis_angle([1, 0, 0], np.pi) * _axis_angle([0, 1, 0], np.pi / 6)
@@ -132,7 +132,8 @@ def test_a0_horizon_mask_puts_lower_altitude_on_lowered_image_side(rotation):
         A0_MODE,
         512,
     )
-    assert alts[0] > 0 > alts[1]
+    # At 90° CCW the raw bottom maps to the lowered right edge.
+    assert alts[0] < 0 < alts[1]
 
 
 @pytest.mark.unit

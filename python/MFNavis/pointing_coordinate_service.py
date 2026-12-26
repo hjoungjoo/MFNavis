@@ -25,6 +25,7 @@ import quaternion
 from PiFinder.board_config import get_imu_mount
 from PiFinder.calc_utils import sf_utils
 from PiFinder.display_pointing import DisplayPointing
+from PiFinder.mount_status import mount_ready
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
 
 
@@ -958,6 +959,14 @@ class PointingCoordinateService:
                 "mount_motion_type": status.get("mount_motion_type"),
                 "mount_readback_priority": status.get("mount_readback_priority"),
                 "goto_motion_active": status.get("goto_motion_active"),
+                "goto_completed_wall": _as_float(status.get("goto_completed_wall")),
+                # A nested coordinate_sync can describe the original sync point.
+                "position_received_monotonic": (
+                    _as_float(status.get("position_received_monotonic"))
+                    if mount_ready(status)
+                    and valid_radec(status.get("ra"), status.get("dec")) is not None
+                    else None
+                ),
                 "goto_refine_pending": status.get("goto_refine_pending"),
                 "manual_motion_direction": status.get("manual_motion_direction"),
                 "target_ra": status.get("target_ra"),

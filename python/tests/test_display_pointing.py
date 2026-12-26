@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -225,3 +226,159 @@ def test_skysafari_protocol_uses_display_but_guide_status_keeps_control(
     assert payload["current"]["ra"] == pytest.approx(120.2)
     assert payload["solved"]["ra"] == pytest.approx(120.2)
     assert payload["display"]["ra"] == pytest.approx(122.2)
+
+
+def _slew_status(**overrides):
+    return {
+        "updated": NOW,
+        "state": "slewing",
+        "position_received_monotonic": time.monotonic(),
+        "connection_established": True,
+        "mount_connected": True,
+        "mount_motion_active": True,
+        "mount_motion_type": "goto",
+        "goto_motion_active": True,
+        "coordinate_sync": {
+            "active": True,
+            "origin": "pifinder_goto",
+            "ra": 120.2,
+            "dec": 20.1,
+        },
+        "ra": 122.2,
+        "dec": 21.0,
+        "target_ra": 168.8,
+        "target_dec": 43.4,
+        **overrides,
+    }
+
+
+def _publish_slew(scene, status, imu_ra=118, stamp=NOW):
+    from PiFinder import pos_server
+
+    solution, state, _ = scene
+    state.imu = lambda: sample_at_ra(solution, imu_ra, stamp)
+    service = pos_server._coordinate_service
+    return service.update_state(
+        state,
+        state.datetime(),
+        config_get=lambda key, default=None: True
+        if key == "mount_control"
+        else default,
+        mount_status_provider=lambda: status,
+    )
+
+
+@pytest.fixture
+def sky(monkeypatch):
+    from PiFinder import pos_server
+
+    monkeypatch.setattr("time.time", lambda: NOW)
+    monkeypatch.setattr(pos_server, "_coordinate_service", PointingCoordinateService())
+    monkeypatch.setattr(pos_server, "is_stellarium", False)
+    return pos_server
+
+
+def test_skysafari_goto_tracks_mount_when_imu_runs_backwards(scene, sky, monkeypatch):
+    _, state, _ = scene
+    for i in range(1, 4):
+        ra, dec = 120.2 + i * 2, 20.1 + i
+        status = _slew_status(ra=ra, dec=dec)
+        coord = _publish_slew(scene, status, 120 - i * 2, NOW - 0.3 + i * 0.1)
+        assert coord.display.ra_deg < 120
+        assert coord.radec() == pytest.approx((120.2, 20.1))
+        expected = sky.catalog_to_equinox_of_date(ra, dec, state.datetime())
+        assert sky.get_telescope_ra(state, ":GR#") == sky._format_ra_degrees(
+            expected[0]
+        )
+        assert sky.get_telescope_dec(state, ":GD#") == sky._format_dec_degrees(
+            expected[1]
+        )
+    monkeypatch.setattr(sky, "is_stellarium", True)
+    assert sky._current_pointing(state) == pytest.approx(coord.display.radec())
+
+
+def test_skysafari_native_goto_preserves_mount_epoch_and_ra_wrap(scene, sky):
+    _, state, _ = scene
+    for ra in (359.9, 0.1):
+        status = _slew_status(
+            ra=ra,
+            dec=-22.5,
+            coordinate_sync={"active": True, "origin": "skysafari_align"},
+        )
+        _publish_slew(scene, status)
+        assert sky._current_pointing(state) == pytest.approx((ra, -22.5))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"updated": NOW - 6},
+        {"updated": NOW + 1},
+        {
+            "state": "connected",
+            "mount_motion_active": False,
+            "mount_motion_type": None,
+            "goto_motion_active": False,
+            "goto_completed_wall": NOW - 6,
+        },
+        {
+            "state": "guide_correction",
+            "mount_motion_type": "guide_correction",
+            "goto_motion_active": False,
+            "goto_completed_wall": NOW - 1,
+        },
+        {"mount_connected": False},
+        {"connection_established": False},
+        {"position_received_monotonic": None},
+        {"position_received_monotonic": time.monotonic() - 60},
+        {"coordinate_sync": None},
+        {"ra": None, "dec": None},
+        {"dec": 91},
+        {"park_state": "Parked"},
+        {"state": "disconnected"},
+        {
+            "goto_motion_active": False,
+            "mount_motion_type": "manual",
+            "state": "connected",
+        },
+    ],
+)
+def test_skysafari_goto_requires_live_aligned_readback(scene, sky, overrides):
+    _, state, _ = scene
+    coord = _publish_slew(scene, _slew_status(**overrides))
+    normal = coord.display or coord.current
+    expected = sky.catalog_to_equinox_of_date(*normal.radec(), state.datetime())
+    assert sky._current_pointing(state) == pytest.approx(expected)
+
+
+def test_skysafari_holds_readback_only_until_post_goto_solve(scene, sky):
+    solution, state, _ = scene
+    _publish_slew(scene, _slew_status())
+    stopped = _slew_status(
+        state="connected",
+        mount_motion_active=False,
+        mount_motion_type=None,
+        goto_motion_active=False,
+        goto_completed_wall=NOW - 1,
+    )
+    _publish_slew(scene, stopped)
+    assert sky._current_pointing(state) == pytest.approx(
+        sky.catalog_to_equinox_of_date(122.2, 21, state.datetime())
+    )
+    state.solution = lambda: replace(
+        solution, last_solve_success=NOW, estimate_time=NOW
+    )
+    _publish_slew(scene, stopped)
+    assert sky._current_pointing(state) == pytest.approx(
+        sky.catalog_to_equinox_of_date(120.2, 20.1, state.datetime())
+    )
+
+
+def test_distance_bars_do_not_drop_during_position_callback(sky, monkeypatch):
+    status = _slew_status(state="connected")
+    monkeypatch.setattr(sky, "_mount_control_status", lambda: status)
+    monkeypatch.setattr(sky, "_skysafari_slew_started_at", 0)
+    monkeypatch.setattr(sky, "_skysafari_saw_mount_slew", False)
+    assert sky.get_distance_bars(None, ":D#") == "\x7f"
+    status["updated"] = NOW - 6
+    assert sky.get_distance_bars(None, ":D#") == ""

@@ -781,24 +781,61 @@ def _start_coordinate_service_loop(shared_state) -> None:
     _coordinate_service_thread.start()
 
 
+def _skysafari_goto_readback(state):
+    """Use an aligned INDI position during GoTo and briefly until re-solve."""
+    mount = getattr(state, "mount", None)
+    if not (mount and mount.valid and mount.aligned):
+        return None
+    meta = mount.metadata
+    received = meta.get("position_received_monotonic")
+    if not (
+        received
+        and 0 <= time.monotonic() - received < 5
+        and status_fresh({"updated": mount.timestamp})
+    ):
+        return None
+    if meta.get("manual_motion_direction") or meta.get("mount_motion_type") in {
+        "manual",
+        "guide_correction",
+        "backlash_auto",
+    }:
+        return None
+    if meta.get("goto_motion_active") or meta.get("state") in _SKYSAFARI_SLEW_STATES:
+        return mount
+
+    completed = meta.get("goto_completed_wall")
+    if completed and 0 <= time.time() - completed < 5:
+        solved = state.solved.metadata.get("last_solve_success")
+        if solved is None or solved < completed:
+            return mount
+    return None
+
+
 def _current_pointing(_shared_state) -> Optional[Tuple[float, float]]:
     state = _coordinate_service.get_state()
     if state is None:
         logger.debug("No published pointing coordinate state yet")
         return None
+    mount = None if is_stellarium else _skysafari_goto_readback(state)
     display = getattr(state, "display", None)
     pointing: Optional[Tuple[float, float]]
-    if display is not None and display.valid:
+    if mount is not None:
+        pointing = mount.radec()
+        # MFNavis syncs its GoTo in catalog coordinates. Native LX200
+        # coordinates are already equinox-of-date.
+        sync = mount.metadata.get("coordinate_sync") or {}
+        catalog = isinstance(sync, dict) and sync.get("origin") in {
+            "pifinder_goto",
+            "pifinder_final_sync",
+            "imu_goto_fallback",
+        }
+    elif display is not None and display.valid:
         pointing = display.radec()
-        source = display.source
+        catalog = display.source in {"solve", "pifinder_imu_estimate"}
     else:
         pointing = state.radec()
-        source = state.current.source
-    if (
-        pointing is not None
-        and not is_stellarium
-        and source in {"solve", "pifinder_imu_estimate"}
-    ):
+        catalog = state.current.source in {"solve", "pifinder_imu_estimate"}
+    if pointing is not None and not is_stellarium and catalog:
         return catalog_to_equinox_of_date(*pointing, _current_datetime(_shared_state))
     return pointing
 
@@ -848,7 +885,9 @@ def get_distance_bars(_shared_state, _input_str):
     state = str((status or {}).get("state", ""))
     now = time.monotonic()
 
-    if state in _SKYSAFARI_SLEW_STATES:
+    if state in _SKYSAFARI_SLEW_STATES or (
+        status_fresh(status) and status.get("goto_motion_active") is True
+    ):
         _skysafari_saw_mount_slew = True
         return "\x7f"
 
