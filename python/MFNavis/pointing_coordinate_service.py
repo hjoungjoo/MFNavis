@@ -1072,7 +1072,16 @@ class PointingCoordinateService:
                 quality=QUALITY_MEDIUM,
                 timestamp=displayed.estimate_time,
                 valid=True,
-                metadata={"display_prediction": True, "has_plate_anchor": True},
+                metadata={
+                    "display_prediction": True,
+                    "has_plate_anchor": True,
+                    # A slow slew can leave the integrator at its pre-slew
+                    # coordinates. Keep the newer preview while observed.
+                    "imu_observed_time": _as_float(displayed.imu_observed_time),
+                    "target_pixel": (displayed.alignment_projection or {}).get(
+                        "target_pixel"
+                    ),
+                },
             )
         except Exception:
             logger.debug("Display prediction unavailable", exc_info=True)

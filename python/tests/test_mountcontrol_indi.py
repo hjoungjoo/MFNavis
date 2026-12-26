@@ -2789,6 +2789,18 @@ def test_cached_position_does_not_refresh_indi_readback_time(monkeypatch):
     assert mount._status_fields()["position_received_monotonic"] == 1010.0
 
 
+def test_goto_target_cache_needs_new_position_callback(monkeypatch):
+    mount = DummyConnectedMount()
+    monkeypatch.setattr(time, "monotonic", lambda: 1000.0)
+    mount.receive_current_position(120.0, 45.0)
+    mount._goto_motion = {"started_at": 1000.1, "target_ra": 130, "target_dec": 40}
+    mount.set_current_position(130, 40)
+    assert mount._status_fields()["position_received_monotonic"] is None
+    monkeypatch.setattr(time, "monotonic", lambda: 1001.0)
+    mount.receive_current_position(121.0, 44.0)
+    assert mount._status_fields()["position_received_monotonic"] == 1001.0
+
+
 def test_late_position_callback_does_not_overwrite_disconnected_status():
     mount = DummyConnectedMount()
     mount.connected = False

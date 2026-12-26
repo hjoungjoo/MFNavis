@@ -1011,6 +1011,10 @@ class MountControlIndi(
                 "accuracy_arcmin"
             )
         if self._goto_motion is not None:
+            # Sending EQUATORIAL_EOD_COORD can put the target in the cache.
+            # A pre-slew callback cannot validate that as our current position.
+            if self._last_fresh_position_at <= self._goto_motion.get("started_at", 0):
+                payload["position_received_monotonic"] = None
             payload["goto_motion_active"] = True
             payload["target_ra"] = self._goto_motion.get("target_ra")
             payload["target_dec"] = self._goto_motion.get("target_dec")

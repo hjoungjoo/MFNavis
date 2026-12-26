@@ -195,6 +195,49 @@ def test_push_and_skysafari_follow_same_slow_motion(scene, mount_type):
     assert state.solution() is solution
 
 
+def test_push_holds_slow_slew_preview_while_stationary_imu_is_observed(
+    scene, monkeypatch
+):
+    from PiFinder.pos_server import _sample_status_payload
+    from PiFinder.ui.object_details import UIObjectDetails
+
+    solution, state, status = scene
+    solution.alignment_projection = {"target_pixel": [256, 256]}
+    state.imu = lambda: sample_at_ra(solution, 122)
+    state.target_pixel = lambda: (256, 256)
+    service = PointingCoordinateService()
+    view = UIObjectDetails.__new__(UIObjectDetails)
+    view.config_object = SimpleNamespace(
+        get_option=lambda key, default=None: True if key == "mount_control" else default
+    )
+    view.shared_state = state
+
+    def snapshot():
+        coord = service.current_state(
+            state,
+            state.datetime(),
+            config_get=view.config_object.get_option,
+            mount_status_provider=lambda: status,
+        )
+        return {
+            "solved": _sample_status_payload(coord.solved),
+            "display": _sample_status_payload(coord.display),
+        }
+
+    snapshot()
+    status.clear()
+    monkeypatch.setattr(time, "time", lambda: NOW + 10)
+    solution.imu_observed_time = NOW + 9
+    view._push_pointing_status = snapshot()
+    source, ra, dec = view._push_guidance_coordinates()
+    assert source == "I"
+    assert (ra, dec) == pytest.approx((122.2, 20.1))
+    assert view._push_pointing_status["display"]["timestamp"] == NOW
+    assert view._push_pointing_status["solved"]["ra"] == pytest.approx(120.2)
+    state.target_pixel = lambda: (100, 100)
+    assert view._push_guidance_coordinates() is None
+
+
 def test_skysafari_protocol_uses_display_but_guide_status_keeps_control(
     scene, monkeypatch, tmp_path
 ):
@@ -278,11 +321,15 @@ def sky(monkeypatch):
     return pos_server
 
 
-def test_skysafari_goto_tracks_mount_when_imu_runs_backwards(scene, sky, monkeypatch):
+@pytest.mark.parametrize("origin", ["pifinder_goto", "tracking_recovery"])
+def test_skysafari_goto_tracks_mount_when_imu_runs_backwards(
+    scene, sky, monkeypatch, origin
+):
     _, state, _ = scene
     for i in range(1, 4):
         ra, dec = 120.2 + i * 2, 20.1 + i
         status = _slew_status(ra=ra, dec=dec)
+        status["coordinate_sync"]["origin"] = origin
         coord = _publish_slew(scene, status, 120 - i * 2, NOW - 0.3 + i * 0.1)
         assert coord.display.ra_deg < 120
         assert coord.radec() == pytest.approx((120.2, 20.1))

@@ -26,6 +26,7 @@ from PiFinder.mf_manual_lens import manual_focal_from_state
 from PiFinder import cat_images
 from PiFinder.board_config import get_imu_mount
 from PiFinder.display_pointing import DisplayPointing
+from PiFinder.mount_status import goto_readback_active, mount_uses_catalog_coordinates
 from PiFinder.state import Location
 from PiFinder.composite_object import MagnitudeObject
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
@@ -781,8 +782,46 @@ class UIObjectDetails(UIModule):
     def _push_guidance_coordinates(self):
         """Select display coordinates only; never change control or tracking."""
         status = getattr(self, "_push_pointing_status", {})
-        mount_mode = self._effective_goto_method() == "indi_mount"
-        keys = ("mount",) if mount_mode else ("display", "solved", "imu")
+        mount = status.get("mount")
+        if self._effective_goto_method() == "indi_mount":
+            return self._push_coordinate(mount)
+
+        solved = status.get("solved")
+        solve_meta = self._push_metadata(solved)
+        mount_meta = self._push_metadata(mount)
+        if (
+            mount_uses_catalog_coordinates(mount_meta)
+            and mount.get("aligned")
+            and goto_readback_active(
+                mount_meta, mount.get("timestamp"), solve_meta.get("last_solve_success")
+            )
+        ):
+            coordinate = self._push_coordinate(mount)
+            if coordinate is not None:
+                return coordinate
+
+        for sample in (status.get("display"), solved):
+            coordinate = self._push_coordinate(sample)
+            if coordinate is not None:
+                return coordinate
+
+        # The startup heading can be many degrees away from the optical frame.
+        # Never switch back to it when a plate anchor goes stale.
+        imu = status.get("imu")
+        if solve_meta.get("has_plate_anchor") and not self._push_metadata(imu).get(
+            "alignment_applied"
+        ):
+            return None
+        return self._push_coordinate(imu)
+
+    @staticmethod
+    def _push_metadata(sample):
+        meta = sample.get("metadata") if isinstance(sample, dict) else None
+        return meta if isinstance(meta, dict) else {}
+
+    def _push_coordinate(self, sample):
+        if not isinstance(sample, dict) or not sample.get("valid"):
+            return None
         sources = {
             "solve": "S",
             "imu_fallback": "I",
@@ -790,34 +829,43 @@ class UIObjectDetails(UIModule):
             "mount": "M",
             "visual_estimate": "V",
         }
-        for key in keys:
-            sample = status.get(key) or {}
-            if not isinstance(sample, dict):
-                continue
-            try:
-                source = sources.get(sample.get("source"))
-                if not sample.get("valid") or source is None:
-                    continue
-                age = time.time() - float(sample["timestamp"])
-                if not 0 <= age <= (PUSH_SOLVE_STALE_SECONDS if source == "S" else 5):
-                    continue
-                pixel = (sample.get("metadata") or {}).get("target_pixel")
-                if pixel is not None and tuple(pixel) != tuple(
-                    self.shared_state.target_pixel()
-                ):
-                    continue
-                ra, dec = float(sample["ra"]), float(sample["dec"])
+        try:
+            source = sources.get(sample.get("source"))
+            if source is None:
+                return None
+            meta = self._push_metadata(sample)
+            now = time.time()
+            stamp = float(sample["timestamp"])
+            max_age = PUSH_SOLVE_STALE_SECONDS if source == "S" else 5
+            if not 0 <= now - stamp <= max_age:
+                # A stationary IMU keeps observing without advancing the
+                # estimate timestamp. This confirms an estimate, never a solve.
+                observed = meta.get("imu_observed_time")
                 if not (
-                    math.isfinite(ra)
-                    and math.isfinite(dec)
-                    and 0 <= ra < 360
-                    and -90 <= dec <= 90
+                    sample["source"] in {"solve", "pifinder_imu_estimate"}
+                    and meta.get("has_plate_anchor")
+                    and observed is not None
+                    and 0 < stamp <= observed
+                    and 0 <= now - observed <= 5
                 ):
-                    continue
-                return source, ra, dec
-            except (KeyError, TypeError, ValueError):
-                continue
-        return None
+                    return None
+                source = "I"
+            pixel = meta.get("target_pixel")
+            if pixel is not None and tuple(pixel) != tuple(
+                self.shared_state.target_pixel()
+            ):
+                return None
+            ra, dec = float(sample["ra"]), float(sample["dec"])
+            if not (
+                math.isfinite(ra)
+                and math.isfinite(dec)
+                and 0 <= ra < 360
+                and -90 <= dec <= 90
+            ):
+                return None
+            return source, ra, dec
+        except (KeyError, TypeError, ValueError):
+            return None
 
     def _push_observer_location(self):
         """Use the saved observing site for display when GPS has no fix."""

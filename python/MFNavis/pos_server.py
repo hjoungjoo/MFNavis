@@ -34,7 +34,13 @@ from PiFinder.calc_utils import (
 )
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 from PiFinder.multiproclogging import MultiprocLogging
-from PiFinder.mount_status import mount_ready, status_fresh
+from PiFinder.mount_status import (
+    GOTO_SLEW_STATES,
+    goto_readback_active,
+    mount_ready,
+    mount_uses_catalog_coordinates,
+    status_fresh,
+)
 from PiFinder.pointing_coordinate_service import PointingCoordinateService
 from PiFinder.state import Location as StateLocation
 from PiFinder.track_freq_policy import track_freq_command_for_coordinates
@@ -71,7 +77,6 @@ _GUIDE_RESTART_SECONDS = 8.0
 _GUIDE_MAX_HOLD_SECONDS = 60.0
 _MOUNT_STATUS_CACHE_SECONDS = 0.2
 _SKYSAFARI_SLEW_GRACE_SECONDS = 2.0
-_SKYSAFARI_SLEW_STATES = {"slewing", "refine_wait", "refine_sent"}
 # Auto re-sync of the INDI mount's site location/time when the observing
 # location changes (first GPS lock, or a manual location selection -- both
 # arrive as a locked shared_state.location). The mount otherwise only learns
@@ -787,28 +792,10 @@ def _skysafari_goto_readback(state):
     mount = getattr(state, "mount", None)
     if not (mount and mount.valid and mount.aligned):
         return None
-    meta = mount.metadata
-    received = meta.get("position_received_monotonic")
-    if not (
-        received
-        and 0 <= time.monotonic() - received < 5
-        and status_fresh({"updated": mount.timestamp})
+    if goto_readback_active(
+        mount.metadata, mount.timestamp, state.solved.metadata.get("last_solve_success")
     ):
-        return None
-    if meta.get("manual_motion_direction") or meta.get("mount_motion_type") in {
-        "manual",
-        "guide_correction",
-        "backlash_auto",
-    }:
-        return None
-    if meta.get("goto_motion_active") or meta.get("state") in _SKYSAFARI_SLEW_STATES:
         return mount
-
-    completed = meta.get("goto_completed_wall")
-    if completed and 0 <= time.time() - completed < 5:
-        solved = state.solved.metadata.get("last_solve_success")
-        if solved is None or solved < completed:
-            return mount
     return None
 
 
@@ -822,14 +809,7 @@ def _current_pointing(_shared_state) -> Optional[Tuple[float, float]]:
     pointing: Optional[Tuple[float, float]]
     if mount is not None:
         pointing = mount.radec()
-        # MFNavis syncs its GoTo in catalog coordinates. Native LX200
-        # coordinates are already equinox-of-date.
-        sync = mount.metadata.get("coordinate_sync") or {}
-        catalog = isinstance(sync, dict) and sync.get("origin") in {
-            "pifinder_goto",
-            "pifinder_final_sync",
-            "imu_goto_fallback",
-        }
+        catalog = mount_uses_catalog_coordinates(mount.metadata)
     elif display is not None and display.valid:
         pointing = display.radec()
         catalog = display.source in {"solve", "pifinder_imu_estimate"}
@@ -886,7 +866,7 @@ def get_distance_bars(_shared_state, _input_str):
     state = str((status or {}).get("state", ""))
     now = time.monotonic()
 
-    if state in _SKYSAFARI_SLEW_STATES or (
+    if state in GOTO_SLEW_STATES or (
         status_fresh(status) and status.get("goto_motion_active") is True
     ):
         _skysafari_saw_mount_slew = True

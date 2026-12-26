@@ -315,6 +315,102 @@ def test_solve_and_live_imu_prediction_are_labelled_by_actual_source():
     assert ui._push_guidance_coordinates() == ("I", 12, 22)
 
 
+@pytest.mark.parametrize("source", ["solve", "pifinder_imu_estimate"])
+def test_stationary_push_keeps_observed_plate_frame_when_solve_expires(source):
+    ui = camera_ui((176, 176), (256, 256))
+    solved = coordinate_sample(source, 114.164, -14.505, age=22)
+    solved["metadata"] = {
+        "target_pixel": [256, 256],
+        "has_plate_anchor": True,
+        "imu_observed_time": time.time() - 1,
+    }
+    ui._push_pointing_status = {
+        "solved": solved,
+        "display": coordinate_sample("pifinder_imu_estimate", 114.15, -14.50, age=6),
+        "imu": coordinate_sample("imu_fallback", 103.32, -17.64),
+    }
+    before = solved.copy()
+    assert ui._push_guidance_coordinates() == ("I", 114.164, -14.505)
+    assert solved == before
+    solved["metadata"]["target_pixel"] = [100, 100]
+    assert ui._push_guidance_coordinates() is None
+
+
+@pytest.mark.parametrize("age", [None, 6, -1, float("nan")])
+def test_stale_plate_does_not_jump_to_startup_heading(age):
+    ui = camera_ui((176, 176), (256, 256))
+    solved = coordinate_sample("pifinder_imu_estimate", age=20)
+    solved["metadata"] = {
+        "has_plate_anchor": True,
+        "imu_observed_time": time.time() - age if age is not None else None,
+    }
+    imu = coordinate_sample("imu_fallback", 103, -17)
+    ui._push_pointing_status = {"solved": solved, "imu": imu}
+    assert ui._push_guidance_coordinates() is None
+    imu["metadata"] = {"alignment_applied": True}
+    assert ui._push_guidance_coordinates() == ("I", 103, -17)
+
+
+def test_push_tracks_aligned_goto_then_returns_to_post_stop_solve():
+    ui = camera_ui((176, 176), (256, 256))
+    meta = {
+        "goto_motion_active": True,
+        "state": "connected",
+        "position_received_monotonic": time.monotonic(),
+        "coordinate_sync": {"origin": "pifinder_goto"},
+    }
+    mount = dict(coordinate_sample("mount", 114.3, -14.4), aligned=True, metadata=meta)
+    ui._push_pointing_status = {
+        "mount": mount,
+        "display": coordinate_sample("pifinder_imu_estimate", 115, -14.2),
+    }
+    assert ui._push_guidance_coordinates() == ("M", 114.3, -14.4)
+    meta.update(goto_motion_active=False, goto_completed_wall=time.time() - 1)
+    assert ui._push_guidance_coordinates() == ("M", 114.3, -14.4)
+    ui._push_pointing_status.update(
+        display=None,
+        solved=dict(
+            coordinate_sample("solve"), metadata={"last_solve_success": time.time()}
+        ),
+    )
+    assert ui._push_guidance_coordinates() == ("S", 10, 20)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"aligned": False},
+        {"valid": False},
+        {"age": 7},
+        {"position_received_monotonic": None},
+        {"position_received_monotonic": 0},
+        {"mount_motion_type": "manual"},
+        {"mount_motion_type": "guide_correction"},
+        {"coordinate_sync": {"origin": "skysafari_align"}},
+        {"goto_motion_active": False},
+    ],
+)
+def test_push_rejects_unsuitable_goto_readback(change):
+    ui = camera_ui((176, 176), (256, 256))
+    meta = {
+        "goto_motion_active": True,
+        "position_received_monotonic": time.monotonic(),
+        "coordinate_sync": {"origin": "pifinder_goto"},
+        **change,
+    }
+    mount = coordinate_sample("mount", age=change.get("age", 0))
+    mount.update(
+        valid=change.get("valid", True),
+        aligned=change.get("aligned", True),
+        metadata=meta,
+    )
+    ui._push_pointing_status = {
+        "mount": mount,
+        "display": coordinate_sample("pifinder_imu_estimate", 115, -14.2),
+    }
+    assert ui._push_guidance_coordinates() == ("I", 115, -14.2)
+
+
 @pytest.mark.parametrize(
     "invalid",
     [
