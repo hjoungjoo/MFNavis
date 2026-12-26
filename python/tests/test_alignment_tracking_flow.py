@@ -1,6 +1,8 @@
 """The observed SkySafari -> alignment -> LCD -> continuous guide contract."""
 
 import datetime
+import json
+import time
 import queue
 from types import SimpleNamespace
 
@@ -159,6 +161,64 @@ def test_skysafari_alignment_zeroes_lcd_and_reports_same_position(
     assert dec == pytest.approx(2 + 34 / 60 + 58 / 3600, abs=1e-8)
 
 
+def test_alignment_requires_the_exposure_to_start_after_manual_stop(monkeypatch):
+    monkeypatch.setattr(time, "monotonic", lambda: 200.0)
+    plate = {"tracking_timing": {"start_min": 198.5}}
+    estimate = SimpleNamespace(last_solve_success=999.5, alignment_projection=plate)
+    status = {"last_user_motion_stopped_wall": 999.0}
+    with pytest.raises(ValueError, match="camera solve after manual stop"):
+        pos_server._check_manual_alignment_plate(estimate, status, 1000.0)
+    plate["tracking_timing"]["start_min"] = 199.1
+    pos_server._check_manual_alignment_plate(estimate, status, 1000.0)
+
+
+@pytest.mark.parametrize("age", [25.151, 43.640, 2.0])
+def test_manual_align_waits_for_a_post_release_plate(monkeypatch, tmp_path, age):
+    # Orion: a live IMU heartbeat accompanied an old camera pose after release.
+    from PiFinder import goto_arrival
+
+    state, objects = make_state()
+    estimate = state.solution()
+    now = DT.timestamp() + age
+    estimate.solve_source = SolveSource.CAMERA_FAILED
+    estimate.estimate_time = now - 0.1
+    estimate.imu_observed_time = now
+    state.imu = lambda: ImuSample(quat=estimate.imu_anchor, timestamp=now, status=3)
+    mount, guide = Commands(), Commands()
+    monkeypatch.setattr(pos_server, "ui_queue", queue.Queue(), raising=False)
+    stopped = now - min(age / 2, 6.12)
+    status = dict(last_user_motion_stopped_wall=stopped, updated=now)
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr(pos_server, "pos_server_config", Config())
+    monkeypatch.setattr(pos_server, "_mount_control_status", lambda: status)
+    monkeypatch.setattr(pos_server, "mountcontrol_queue", mount)
+    monkeypatch.setattr(pos_server, "goto_guide_queue", guide)
+    monkeypatch.setattr(pos_server, "console_queue", None)
+    monkeypatch.setattr(pos_server, "projection_context", lambda *_: ("optics",))
+    monkeypatch.setattr(pos_server, "_get_config_option", Config().get_option)
+    monkeypatch.setattr(pos_server, "_catalog_target", lambda *a: (12.49, 2.44))
+    monkeypatch.setattr(pos_server, "_target_from_parsed_coordinates", lambda: (13, 3))
+    monkeypatch.setattr(pos_server, "is_stellarium", False)
+    monkeypatch.setattr(goto_arrival.utils, "runtime_dir", tmp_path)
+    (tmp_path / "indi_goto_guide_status.json").write_text(
+        json.dumps(dict(updated=now, phase="manual_retarget", goto_method="mfnavis"))
+    )
+
+    assert pos_server.handle_sync_command(state, ":CM#") == "Alignment requested."
+    assert state.target_pixel() == (256, 256)
+    assert not mount.commands and not objects
+    assert guide.commands == [
+        dict(
+            type="confirm_goto_arrival",
+            ra=12.49,
+            dec=2.44,
+            requested_wall=now,
+            align_target=True,
+            skysafari_request_id="sync",
+        )
+    ]
+
+
 @pytest.mark.parametrize("mount_type", ["EQ", "Alt/Az"])
 def test_completion_checks_lcd_axes_even_when_spherical_error_passes(mount_type):
     state, _ = make_state()
@@ -201,6 +261,8 @@ def test_alignment_replaces_active_guide_target_and_waits_for_publication(monkey
         "dec": 2.44,
         "alignment_target_pixel": pixel,
     }
+    now = DT.timestamp()
+    monkeypatch.setattr(time, "time", lambda: now)
     service.handle_command(command)
     assert not service.tracking_guide_active_sent
     assert service.phase == "tracking"
@@ -214,23 +276,38 @@ def test_alignment_replaces_active_guide_target_and_waits_for_publication(monkey
     # not permission to start recovery from the old service snapshot.
     service._tick_tracking_guide_states()
     assert service.alignment_target_pixel is not None
+    current = {
+        "ra": 12.49,
+        "dec": 2.44,
+        "source": "solve",
+        "quality": "high",
+        "timestamp": now,
+        "metadata": {"target_pixel": pixel},
+    }
     monkeypatch.setattr(
         service,
         "_refresh_pointing_status",
-        lambda: {
-            "usable_for_goto": True,
-            "current": {
-                "ra": 12.49,
-                "dec": 2.44,
-                "source": "solve",
-                "quality": "high",
-                "metadata": {"target_pixel": pixel},
-            },
-        },
+        lambda: {"usable_for_goto": True, "current": current},
     )
     monkeypatch.setattr(service, "_mount_status_summary", lambda: {"available": True})
     monkeypatch.setattr(service, "_tracking_target_altitude_deg", lambda: 45.0)
     service.config_values["indi_tracking_guide_settle_seconds"] = 0.0
+    # The integrator can publish the new pixel on a pre-Align exposure.
+    # Do not resume correction on that exposure, IMU holdover or the 36.35'
+    # offset recorded when the first Orion plate finally arrived.
+    for age, source, delta in (
+        (0, "solve", 0),
+        (1, "pifinder_imu_estimate", 0),
+        (17, "solve", -36.35 / 60),
+        (37, "solve", -36.35 / 60),
+    ):
+        now = DT.timestamp() + age
+        current.update(timestamp=now, source=source, dec=2.44 + delta)
+        service._tick_tracking_guide_states()
+        assert service.alignment_target_pixel is not None
+        assert len(mount.commands) == 1
+    now += 1
+    current.update(timestamp=now, dec=2.44)
     service._tick_tracking_guide_states()
     assert service.alignment_target_pixel is None
     assert mount.commands[-1]["target_ra"] == 12.49

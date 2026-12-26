@@ -156,6 +156,7 @@ class IndiGotoGuideService:
         self.current_dec: Optional[float] = None
         self.last_error_arcmin: Optional[float] = None
         self.alignment_target_pixel = None
+        self.alignment_set_wall = 0.0
         self.goto_plan: Optional[dict[str, Any]] = None
         self.final_goto_sent_at = 0.0
         self.final_goto_idle_since = 0.0
@@ -492,6 +493,9 @@ class IndiGotoGuideService:
                 if not command.get("manual_retarget"):
                     self.manual_target_origin = None
                 self.alignment_target_pixel = command.get("alignment_target_pixel")
+                self.alignment_set_wall = (
+                    time.time() if self.alignment_target_pixel else 0.0
+                )
                 self.phase = "tracking"
                 self.optical_arrival_confirmed = bool(
                     command.get("optical_confirmed")
@@ -2476,6 +2480,33 @@ class IndiGotoGuideService:
             )
         return True
 
+    def _aligned_pointing_confirmed(self) -> bool:
+        solution = self.shared_state.solution()
+        plate = getattr(solution, "alignment_projection", None) or {}
+        pointing = self._refresh_pointing_status()
+        current = pointing.get("current") or {}
+        metadata = current.get("metadata") or {}
+        expected: tuple[float, ...] = tuple(self.alignment_target_pixel or ())
+        captured = self._finite_float(
+            metadata.get("last_solve_success", current.get("timestamp"))
+        )
+        if (
+            tuple(plate.get("target_pixel") or ()) != expected
+            or tuple(metadata.get("target_pixel") or ()) != expected
+            or not pointing.get("usable_for_goto")
+            or not self._is_recent_solve(current)
+            or captured is None
+            or captured <= self.alignment_set_wall
+        ):
+            return False
+        error = self._angular_error_arcmin(
+            self._finite_float(metadata.get("unstabilized_ra", current.get("ra"))),
+            self._finite_float(metadata.get("unstabilized_dec", current.get("dec"))),
+            self.tracking_target_ra,
+            self.tracking_target_dec,
+        )
+        return error is not None and error <= self._pulse_align_threshold_arcmin()
+
     def _tick_tracking_guide(self) -> None:
         previous_state = self.tracking_guide_state
         self._tick_tracking_guide_states()
@@ -2537,13 +2568,10 @@ class IndiGotoGuideService:
             return
 
         if self.alignment_target_pixel is not None:
-            solution = self.shared_state.solution()
-            plate = getattr(solution, "alignment_projection", None) or {}
-            current = self._refresh_pointing_status().get("current") or {}
-            published_pixel = (current.get("metadata") or {}).get("target_pixel")
-            if tuple(plate.get("target_pixel") or ()) != tuple(
-                self.alignment_target_pixel
-            ) or tuple(published_pixel or ()) != tuple(self.alignment_target_pixel):
+            # The integrator immediately reprojects the old estimate onto the
+            # new pixel. Wait for optical confirmation before any holdover,
+            # guide pulse or recovery slew can undo the user's centring.
+            if not self._aligned_pointing_confirmed():
                 self._disable_tracking_guide("waiting for aligned pointing")
                 self.tracking_guide_state = "settling"
                 self.tracking_guide_last_action = "waiting for aligned pointing"

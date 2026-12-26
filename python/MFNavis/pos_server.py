@@ -126,6 +126,7 @@ _guide_motion_state: dict[str, Any] = {
     "token": 0,
     "started_at": 0.0,
     "next_restart_at": 0.0,
+    "released_wall": 0.0,
 }
 _coordinate_service = PointingCoordinateService()
 _POINTING_STATUS_FILE = utils.runtime_dir / "pointing_coordinate_status.json"
@@ -1216,6 +1217,31 @@ def _set_imu_alignment_from_target_if_no_solve(
     return True
 
 
+def _check_manual_alignment_plate(estimate, mount, now):
+    """A live IMU cannot establish the optical centre after a manual slew."""
+    with _guide_motion_lock:
+        if _guide_motion_state["direction"]:
+            raise ValueError("manual movement in progress")
+        # Cover an immediate :CM# before the stop reaches the status file.
+        released = _guide_motion_state.get("released_wall", 0.0)
+    started = float(mount.get("last_user_motion_started_wall") or 0.0)
+    stopped = float(mount.get("last_user_motion_stopped_wall") or 0.0)
+    if started > stopped:
+        raise ValueError("waiting for manual stop")
+    if 0 <= now - released < _GUIDE_LEASE_SECONDS:
+        stopped = max(stopped, released)
+    if stopped <= 0:
+        return
+    captured = float(estimate.last_solve_success or 0.0)
+    plate = getattr(estimate, "alignment_projection", None) or {}
+    timing = plate.get("tracking_timing") or {}
+    start = timing.get("start_min")
+    if not stopped < captured <= now or (
+        start is not None and not float(start) > time.monotonic() - (now - stopped)
+    ):
+        raise ValueError("waiting for camera solve after manual stop")
+
+
 def _align_pifinder_if_enabled(
     shared_state,
     ra_deg: float,
@@ -1236,12 +1262,14 @@ def _align_pifinder_if_enabled(
         if float(mount.get("guide_pulse_until_wall") or 0.0) > time.time():
             raise ValueError("guide pulse is still settling")
         estimate = shared_state.solution()
+        now = time.time()
+        _check_manual_alignment_plate(estimate, mount, now)
         target_pixel = cached_target_pixel(
             estimate,
             shared_state.imu(),
             ra_deg,
             dec_deg,
-            now=time.time(),
+            now=now,
             context=projection_context(shared_state, pos_server_config),
         )
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -1364,6 +1392,8 @@ def _start_skysafari_guide_keepalive(direction: str) -> Optional[str]:
 def _stop_skysafari_guide_keepalive() -> bool:
     with _guide_motion_lock:
         had_direction = _guide_motion_state["direction"] is not None
+        if had_direction:
+            _guide_motion_state["released_wall"] = time.time()
         timer = _guide_motion_state.get("timer")
         _guide_motion_state["token"] = int(_guide_motion_state["token"]) + 1
         _guide_motion_state["direction"] = None

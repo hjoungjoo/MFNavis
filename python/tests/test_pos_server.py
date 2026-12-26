@@ -117,7 +117,8 @@ def sidereal_mount_status(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def reset_imu_alignment_correction():
+def reset_imu_alignment_correction(monkeypatch):
+    monkeypatch.setitem(pos_server._guide_motion_state, "released_wall", 0.0)
     pos_server._stop_skysafari_guide_keepalive()
     pos_server._reset_imu_alignment_correction("test setup")
     pos_server._coordinate_service.clear_state()
@@ -447,7 +448,14 @@ def test_skysafari_guide_move_sends_keepalive_until_stop(monkeypatch):
         "lease_seconds": pos_server._GUIDE_LEASE_SECONDS,
     }
 
+    before_release = time.time()
     assert pos_server.handle_guide_stop(None, ":Qn#") is None
+    assert pos_server._guide_motion_state["released_wall"] >= before_release
+    # The position server can receive Align before the stop status arrives.
+    with pytest.raises(ValueError, match="camera solve after manual stop"):
+        pos_server._check_manual_alignment_plate(
+            SimpleNamespace(last_solve_success=before_release - 0.5), {}, time.time()
+        )
     assert commands.get_nowait() == {"type": "stop_movement"}
     with pytest.raises(queue.Empty):
         guide_commands.get_nowait()

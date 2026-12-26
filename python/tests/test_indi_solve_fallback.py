@@ -1142,8 +1142,9 @@ def test_cancel_user_confirmed_arrival_also_clears_waiting_display(rig, command)
     "cancel", [None, "goto_target", "stop_movement", "manual_movement"]
 )
 @pytest.mark.parametrize("enable_sync", [False, True])
+@pytest.mark.parametrize("phase", ["native_pending", "manual_retarget"])
 def test_deferred_skysafari_align_changes_eyepiece_axis_not_catalogue_target(
-    rig, monkeypatch, cancel, enable_sync
+    rig, monkeypatch, cancel, enable_sync, phase
 ):
     from datetime import datetime, timezone
     from types import SimpleNamespace
@@ -1153,7 +1154,7 @@ def test_deferred_skysafari_align_changes_eyepiece_axis_not_catalogue_target(
     service, clock, _, _ = rig
     start(rig, optical=True)
     service.sync_goto_request_id = None
-    service.phase = "native_pending"
+    service.phase = phase
     service.handle_command(
         dict(
             type="confirm_goto_arrival",
