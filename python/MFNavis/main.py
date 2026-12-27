@@ -116,6 +116,15 @@ def should_apply_location_fix(current_location: Any, gps_content: dict) -> bool:
     return current_error == 0 or new_error < current_error
 
 
+def show_startup_gps_status(menu: MenuManager, gps_backend: str) -> None:
+    """Open GPS Status while a real receiver is acquiring the initial location."""
+    if gps_backend == "PiFinder.gps_fake" or menu.error_dialog is not None:
+        return
+    if not menu.shared_state.location().lock:
+        logger.info("Waiting for initial location, opening GPS Status")
+        menu.jump_to_label("gps_status")
+
+
 def prepare_hardware_settings():
     """Identify A0 and reconcile FRAM before any startup settings are consumed."""
     global _detected_board_mode
@@ -1190,6 +1199,7 @@ def main(
             pygame_key_map, pygame_ctrl_key_map = _build_pygame_keymaps()
 
         log_time = True
+        startup_gps_pending = True
         location_ready = time_ready = False
         next_keypad_status_poll = 0.0
         pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="UI-save")
@@ -1353,6 +1363,13 @@ def main(
                             shared_state.set_gps_comms((gps_content, time.monotonic()))
                 except queue.Empty:
                     pass
+
+                # Apply fixes queued during boot before choosing the first screen.
+                # Once the user leaves GPS Status, never force it open again.
+                if startup_gps_pending:
+                    startup_gps_pending = False
+                    if gps_process.is_alive():
+                        show_startup_gps_status(menu_manager, gps_monitor.__name__)
 
                 if _detected_board_mode == A0_MODE and keypad_led is not None:
                     now = time.monotonic()

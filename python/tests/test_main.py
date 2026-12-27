@@ -12,6 +12,57 @@ def test_smoke():
     assert True
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("backend", ["PiFinder.gps_ubx", "PiFinder.gps_gpsd"])
+def test_startup_gps_status_opens_over_main_menu(monkeypatch, backend):
+    from queue import Queue
+    from unittest.mock import Mock
+
+    from PiFinder.ui import menu_manager
+    from PiFinder.ui.gpsstatus import UIGPSStatus
+
+    # Keep the shared menu tree intact for the other menu tests.
+    monkeypatch.setattr(menu_manager, "dyn_menu_indi", lambda cfg: None)
+    monkeypatch.setattr(menu_manager, "dyn_menu_equipment", lambda cfg: None)
+    monkeypatch.setattr(main.MenuManager, "preload_modules", lambda self: None)
+    state = main.SharedStateObj()
+    state.set_ui_state(main.UIState())
+    state.enable_power_policy()
+    menu = main.MenuManager(
+        main.get_display("headless"),
+        None,
+        state,
+        {"camera": Queue(), "gps": Queue()},
+        main.config.Config(),
+        Mock(),
+    )
+    root = menu.stack[0]
+    main.show_startup_gps_status(menu, backend)
+    assert isinstance(menu.stack[-1], UIGPSStatus)
+    menu.update()
+    menu.key_left()
+    assert menu.stack == [root]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "backend,locked,error",
+    [
+        ("PiFinder.gps_ubx", True, None),
+        ("PiFinder.gps_gpsd", True, None),
+        ("PiFinder.gps_fake", False, None),
+        ("PiFinder.gps_ubx", False, object()),
+    ],
+)
+def test_startup_gps_preserves_screen(backend, locked, error):
+    from unittest.mock import Mock
+
+    menu = Mock(error_dialog=error)
+    menu.shared_state.location.return_value.lock = locked
+    main.show_startup_gps_status(menu, backend)
+    menu.jump_to_label.assert_not_called()
+
+
 class _Location:
     def __init__(self, source="None", error_in_m=0):
         self.source = source

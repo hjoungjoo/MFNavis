@@ -81,6 +81,7 @@ pifinder_menu: dict[str, Any] = {
                 {
                     "name": _("GPS Status"),
                     "class": UIGPSStatus,
+                    "label": "gps_status",
                 },
                 {
                     "name": _("INDI"),
