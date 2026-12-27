@@ -513,12 +513,17 @@ class CameraInterface:
         pass
 
     _idle_stopped = False
+    _idle_confirmed = False
     _idle_failures = 0
     _idle_retry_at = 0.0
 
     def _sync_idle_stream(self, idle, shared_state, console_queue):
         """Only stop from the capture owner, at a frame boundary. Explicit
         camera stops (replay) are never undone by a power transition."""
+        if idle and self._idle_stopped:
+            if not self._idle_confirmed:
+                self._confirm_idle_stop(shared_state)
+            return
         if idle == self._idle_stopped or (idle and not self._camera_started):
             return
         if self._capture_thread is not None and self._capture_thread.is_alive():
@@ -532,7 +537,9 @@ class CameraInterface:
                     return
                 self.stop_camera()
                 self._idle_stopped = True
-                shared_state.power_event("stream", "stopped")
+                self._idle_confirmed = False
+                shared_state.power_event("stream", "stopping")
+                self._confirm_idle_stop(shared_state)
             else:
                 shared_state.power_event("stream", "starting")
                 self.resume_idle_camera()
@@ -548,6 +555,20 @@ class CameraInterface:
             if self._idle_failures == 1:
                 logger.exception("Camera power transition failed")
                 console_queue.put("CAM ERROR: Power transition failed")
+
+    def idle_power_down_complete(self) -> bool:
+        return True
+
+    def _confirm_idle_stop(self, shared_state):
+        try:
+            if not self.idle_power_down_complete():
+                return
+        except OSError:
+            logger.warning("Could not verify camera suspend", exc_info=True)
+            shared_state.power_event("stream", "unverified")
+        else:
+            shared_state.power_event("stream", "stopped")
+        self._idle_confirmed = True
 
     def resume_idle_camera(self):
         self.start_camera()

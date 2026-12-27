@@ -492,7 +492,9 @@ class SharedStateObj:
         with self._power_lock:
             return (self._power.idle, self._power.epoch) if self._power else None
 
-    def power_tick(self, sleep, blank, local, capture, *, gps_lock_boost=False):
+    def power_tick(
+        self, sleep, blank, local, capture, *, gps_lock_boost=False, gps_page=False
+    ):
         with self._power_lock:
             policy = self._power
             if policy is None:
@@ -524,6 +526,7 @@ class SharedStateObj:
                 moving=bool(imu and imu.is_usable() and imu.moving),
                 jobs=jobs,
                 gps_lock_boost=gps_lock_boost,
+                gps_page=gps_page,
             )
             self.__power_state = int(status["screen"] == "on")
             if previous != policy.epoch:

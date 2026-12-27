@@ -79,6 +79,7 @@ class PowerPolicy:
         self.failure = ""
         self.last_event = "startup"
         self.manual_sleep = False
+        self.gps_page = False
 
     def event(self, source, value, now):
         if source == "sleep":
@@ -129,6 +130,10 @@ class PowerPolicy:
             self.jobs.discard(source)
             return
         self.last_event = source
+        # The capture process reads idle between UI ticks. Display activity
+        # (including a mount warning) must not briefly restart the sensor.
+        if self.gps_page and source in ("remote", "input", "alert"):
+            return
         if self.idle:
             self.idle = False
             self.changed = now
@@ -143,7 +148,12 @@ class PowerPolicy:
         moving=False,
         jobs=(),
         gps_lock_boost=False,
+        gps_page=False,
     ):
+        if self.gps_page and not gps_page:
+            self.manual_sleep = False
+            self.last_input = now
+        self.gps_page = gps_page
         timeout, off = SLEEP.get(sleep, 60), BLANK.get(blank, 0)
         if self.blank is not None and (timeout, off) != (self.timeout, self.blank):
             self.last_input = now
@@ -165,11 +175,11 @@ class PowerPolicy:
             reasons.add(self.motion)
         if local:
             reasons.add("local")
-        if self.remote or now - self.last_remote < timeout:
+        if self.remote or (not gps_page and now - self.last_remote < timeout):
             reasons.add("remote")
-        # The A0 camera produces a spur near the GNSS band. On the GPS
-        # page waive only the activity timeout. All camera users keep priority.
-        quiet = gps_lock_boost and not moving and not self.failure
+        # GPS Status also ignores passive web activity and hand movement.
+        # Camera jobs, mount motion, guiding and LX200 still take priority.
+        quiet = (gps_page or (gps_lock_boost and not moving)) and not self.failure
         if not self.manual_sleep and not quiet:
             if not timeout:
                 reasons.add("disabled")
@@ -207,6 +217,7 @@ class PowerPolicy:
             if self.dim_since is None or not self.blank
             else max(0.0, round(self.blank - (now - self.dim_since), 2)),
             idle=self.idle,
+            gps_page=self.gps_page,
             epoch=self.epoch,
             camera=self.stream,
             reasons=self.reasons,

@@ -507,8 +507,13 @@ class BoardPowerManager:
 
         now = time.monotonic()
         page = menu.stack[-1]
+        gps_page = getattr(page, "gps_lock_boost", False) is True
+        if gps_page:
+            # Leaving this page must wake even during the startup quiet period.
+            self.gps_start_until = 0.0
         local = bool(
-            menu.error_dialog or self.keys.down or getattr(page, "needs_camera", False)
+            (not gps_page and (menu.error_dialog or self.keys.down))
+            or getattr(page, "needs_camera", False)
         )
         if now >= self.next_check:
             self.capture = solver_capture.capture_status()["requested_active"]
@@ -522,10 +527,8 @@ class BoardPowerManager:
             self.cfg.get_option("screen_off_timeout"),
             local,
             self.capture,
-            # Use the GPS page's idle-only policy during initial acquisition.
-            # Camera users, capture jobs, motion and guiding still take priority.
-            gps_lock_boost=now < self.gps_start_until
-            or getattr(page, "gps_lock_boost", False) is True,
+            gps_lock_boost=now < self.gps_start_until,
+            gps_page=gps_page,
         )
         if status is None:
             return

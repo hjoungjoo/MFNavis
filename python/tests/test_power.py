@@ -43,6 +43,42 @@ def test_gps_page_can_stop_camera_without_dimming_or_interrupting_observation():
     assert not gps()["idle"]
 
 
+def test_gps_page_ignores_polls_and_keys_until_exit_even_after_sleep():
+    p = PowerPolicy(0)
+    p.event("remote", True, 1)
+    assert not p.evaluate(1, "1m", "5m", gps_lock_boost=True)["idle"]
+    assert p.evaluate(2, "1m", "5m", gps_page=True)["idle"]
+    for source in ("remote", "input", "alert", "remote"):
+        p.event(source, True, 3)
+        assert p.idle
+        assert p.evaluate(3, "1m", "5m", gps_page=True, moving=True)["idle"]
+    assert p.epoch == 1
+    assert p.evaluate(70, "1m", "5m", gps_page=True)["screen"] == "dim"
+    assert p.evaluate(380, "1m", "5m", gps_page=True)["screen"] == "off"
+    status = p.evaluate(381, "1m", "5m")
+    assert not status["idle"] and status["screen"] == "on"
+    assert p.evaluate(441, "1m", "5m")["idle"]
+
+
+def test_gps_page_protects_active_observations():
+    p = PowerPolicy(0)
+    for job in ("capture", "livecam", "tracking"):
+        assert not p.evaluate(1, "Off", "Off", jobs=[job], gps_page=True)["idle"]
+    for source, value in (
+        ("guide", "tracking"),
+        ("motion", "manual"),
+        ("connect", "lx200"),
+    ):
+        p.event(source, value, 1)
+        assert not p.evaluate(1, "Off", "Off", gps_page=True)["idle"]
+        p.event(
+            "disconnect" if source == "connect" else source,
+            value if source == "connect" else "",
+            2,
+        )
+        assert p.evaluate(2, "Off", "Off", gps_page=True)["idle"]
+
+
 def test_slew_arrival_tracking_recovery_stop():
     p = PowerPolicy(0)
     p.event("goto", True, 1)
@@ -159,6 +195,49 @@ def test_timeout_worker_never_stopped_or_overlapped():
     camera.stop_camera.assert_not_called()
 
 
+def test_gps_converter_waits_for_power_down_and_handles_early_exit(tmp_path):
+    from unittest.mock import Mock
+    from PiFinder.camera_pi import CameraPI, _converter_pm_status
+
+    sensor = tmp_path / "27-001a"
+    node = tmp_path / "base/axi/imx678@1a"
+    node.mkdir(parents=True)
+    (sensor / "power").mkdir(parents=True)
+    (sensor / "of_node").symlink_to(node)
+    camera_id = "/base/axi/imx678@1a"
+    (node / "compatible").write_bytes(b"sony,imx678\0")
+    assert _converter_pm_status(camera_id, tmp_path) is None
+    (node / "compatible").write_bytes(b"mfnavis,imx678-cm5-converter\0")
+    pm = _converter_pm_status(camera_id, tmp_path)
+    assert pm == sensor / "power/runtime_status"
+    cam = CameraPI.__new__(CameraPI)
+    cam._converter_pm = pm
+    cam.camera = Mock()
+    cam._camera_started = True
+    cam._native_ae_enabled = True
+    ss, console = Mock(), Mock()
+    ss.power_work.return_value = (True, 1)
+    for state in ("suspended", "suspending", None):
+        pm.write_text("active")
+        cam._sync_idle_stream(True, ss, console)
+        ss.power_event.assert_called_with("stream", "stopping")
+        if state:
+            pm.write_text(state)
+        else:
+            pm.unlink()
+        cam._sync_idle_stream(True, ss, console)
+        ss.power_event.assert_called_with(
+            "stream",
+            {None: "unverified", "suspended": "stopped", "suspending": "stopping"}[
+                state
+            ],
+        )
+        cam._sync_idle_stream(False, ss, console)
+        assert cam._camera_started
+    assert cam.camera.stop.call_count == cam.camera.start.call_count == 3
+    console.put.assert_not_called()
+
+
 def test_manager_generation_disallows_old_buffers_and_estimates(monkeypatch):
     from PiFinder.state import SharedStateObj
     from types import SimpleNamespace
@@ -261,6 +340,10 @@ def test_remote_and_goto_restore_panel_without_restarting_tracking(
     menu.stack.append(SimpleNamespace(gps_lock_boost=True))
     manager.update(menu)
     assert menu.output_idle and manager.screen == "on"
+    menu.error_dialog = object()
+    manager.update(menu)
+    assert menu.output_idle
+    menu.error_dialog = None
     menu.stack.pop()
     manager.update(menu)
     assert not menu.output_idle

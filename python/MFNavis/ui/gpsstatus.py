@@ -55,8 +55,9 @@ class UIGPSStatus(GuideKeyMixin, UIModule):
         self._update_version_menu()
 
     def _update_version_menu(self):
-        ublox = self.config_object.get_option("gps_type") == "ublox"
-        self.gps_lock_boost = ublox
+        backend = self.config_object.get_option("gps_type")
+        ublox = backend == "ublox"
+        self.gps_lock_boost = backend in ("ublox", "gpsd")
         self.marking_menu.down = MarkingMenuOption(
             label="Get VER" if ublox else "",
             callback=self.mm_get_version if ublox else None,

@@ -10,6 +10,7 @@ This module is the camera
 """
 
 from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image
 from PiFinder.camera_controls import canonical_exposure, EXPOSURE_AUTO_STAR
@@ -50,6 +51,26 @@ CONTINUOUS_BUFFER_COUNT = 3
 # Limit the shortest frame, not ExposureTime. Preserve Picamera2 still mode's
 # long frame limit so that Auto(Star), manual and native AE can all go slower.
 A0_FRAME_DURATION_LIMITS_US = (100_000, 1_000_000_000)
+
+
+def _converter_pm_status(
+    camera_id: str, devices: Path = Path("/sys/bus/i2c/devices")
+) -> Optional[Path]:
+    """Match libcamera's DT path without relying on the Linux I2C bus number."""
+    if not camera_id.startswith("/base/") or not camera_id.endswith("/imx678@1a"):
+        return None
+    for sensor in devices.glob("*-001a"):
+        node = sensor / "of_node"
+        try:
+            if not str(node.resolve()).endswith(camera_id):
+                continue
+            if b"mfnavis,imx678-cm5-converter" in (
+                node / "compatible"
+            ).read_bytes().split(b"\0"):
+                return sensor / "power/runtime_status"
+        except OSError:
+            continue
+    return None
 
 
 @lru_cache(maxsize=4)
@@ -128,6 +149,7 @@ class CameraPI(CameraInterface):
         from picamera2 import Picamera2
 
         self.camera = Picamera2()
+        self._converter_pm = _converter_pm_status(self.camera.camera.id)
         self._limit_capture_rate = bool(cfg and cfg.get_option("board_mode") == A0_MODE)
         self.exposure_time = exposure_time
 
@@ -382,6 +404,14 @@ class CameraPI(CameraInterface):
     def stop_camera(self) -> None:
         self.camera.stop()
         self._camera_started = False
+
+    def idle_power_down_complete(self) -> bool:
+        # STREAMOFF schedules runtime suspend. The converter driver gates
+        # XCLR/oscillator and the supply, then waits 150 ms for discharge.
+        # Never drive the kernel-owned pins from userspace.
+        if self._converter_pm is None:
+            return True
+        return self._converter_pm.read_text().strip() == "suspended"
 
     def capture(self) -> Image.Image:
         """
