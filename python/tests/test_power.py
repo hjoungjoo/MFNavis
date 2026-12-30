@@ -60,6 +60,31 @@ def test_gps_page_ignores_polls_and_keys_until_exit_even_after_sleep():
     assert p.evaluate(441, "1m", "5m")["idle"]
 
 
+def test_gps_motion_wakes_dim_and_off_panel_but_not_camera():
+    p = PowerPolicy(0)
+
+    def gps(t):
+        return p.evaluate(t, "1m", "5m", gps_page=True)
+
+    gps(0)
+    p.event("stream", "stopped", 1)
+    assert gps(60)["screen"] == "dim"
+    p.event("imu_motion", True, 61)
+    assert gps(61)["screen"] == "on"
+    assert gps(121)["screen"] == "dim"
+    assert gps(421)["screen"] == "off"
+    p.event("imu_motion", True, 422)
+    assert p.idle
+    status = gps(422)
+    assert status["screen"] == "on" and status["camera"] == "stopped"
+    assert status["idle"] and status["epoch"] == 1
+    assert status["event"] == "imu_motion"
+    assert not p.evaluate(423, "1m", "5m")["idle"]
+    assert p.evaluate(484, "1m", "5m")["idle"]
+    p.event("imu_motion", True, 485)
+    assert p.evaluate(485, "1m", "5m")["idle"]
+
+
 def test_gps_page_protects_active_observations():
     p = PowerPolicy(0)
     for job in ("capture", "livecam", "tracking"):

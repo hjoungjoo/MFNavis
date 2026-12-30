@@ -82,6 +82,14 @@ class PowerPolicy:
         self.gps_page = False
 
     def event(self, source, value, now):
+        if source == "imu_motion":
+            # Only wake the GPS display. Never turn this into a camera job
+            # or a usable pointing estimate while fusion is calibrating.
+            if self.gps_page and not (self.guide or self.motion):
+                self.last_input = now
+                self.manual_sleep = False
+                self.last_event = source
+            return
         if source == "sleep":
             if self.guide != "slew" and self.motion not in ("manual", "slew"):
                 self.manual_sleep = True
@@ -162,7 +170,10 @@ class PowerPolicy:
         if moving and not (self.guide or self.motion):
             if self.moving_since is None:
                 self.moving_since = now
-            bright = bright or now - self.moving_since >= 0.12
+            if now - self.moving_since >= 0.12:
+                if self.screen != "on":
+                    self.last_event = "imu_motion"
+                bright = True
         else:
             self.moving_since = None
         if bright:
@@ -177,7 +188,7 @@ class PowerPolicy:
             reasons.add("local")
         if self.remote or (not gps_page and now - self.last_remote < timeout):
             reasons.add("remote")
-        # GPS Status also ignores passive web activity and hand movement.
+        # On GPS Status motion wakes the display but not the camera.
         # Camera jobs, mount motion, guiding and LX200 still take priority.
         quiet = (gps_page or (gps_lock_boost and not moving)) and not self.failure
         if not self.manual_sleep and not quiet:

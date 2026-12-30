@@ -501,6 +501,7 @@ class SharedStateObj:
                 return None
             now = time.monotonic()
             imu = self.__imu
+            imu_usable = bool(imu and imu.is_usable())
             jobs = []
             if self.__livecam_settings.get("processing_enabled"):
                 jobs.append("livecam")
@@ -523,11 +524,19 @@ class SharedStateObj:
                 sleep,
                 blank,
                 local=local or self.__camera_align,
-                moving=bool(imu and imu.is_usable() and imu.moving),
+                moving=bool(imu_usable and imu.moving),
                 jobs=jobs,
                 gps_lock_boost=gps_lock_boost,
                 gps_page=gps_page,
             )
+            # Record transport freshness separately from the pointing gate.
+            # A healthy sensor can still be acquiring orientation accuracy.
+            last_io = getattr(imu, "last_success_time", None)
+            status["imu_age_s"] = (
+                round(max(0.0, time.time() - last_io), 3) if last_io else None
+            )
+            status["imu_healthy"] = bool(imu and imu.sensor_healthy)
+            status["imu_usable"] = imu_usable
             self.__power_state = int(status["screen"] == "on")
             if previous != policy.epoch:
                 # Never publish a retained pointing or buffer as a new observation.

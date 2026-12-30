@@ -230,6 +230,58 @@ def test_initialization_configures_requested_mode_without_host_calibration(
     assert (8 in sensor._features) is not mag
 
 
+@pytest.mark.parametrize("feature,amplitude", [(GYRO, 256), (4, 768)])
+def test_gps_wake_requires_two_fresh_motion_reports(monkeypatch, feature, amplitude):
+    sensor = bare_sensor()
+    now = [10.0]
+    monkeypatch.setattr(imu_bno086.time, "monotonic", lambda: now[0])
+
+    def push(seq, value=amplitude):
+        sensor._process_report(feature, report(feature, seq, 0, (value, 0, 0)))
+
+    push(1)
+    push(1)
+    assert not sensor.consume_wake_motion()
+    now[0] += 1
+    push(2)
+    assert not sensor.consume_wake_motion()
+    push(3, 0)
+    push(4)
+    assert not sensor.consume_wake_motion()
+    now[0] += 0.034
+    push(5)
+    assert sensor.consume_wake_motion()
+    assert not sensor.consume_wake_motion()
+    push(6)
+    now[0] += 1
+    assert not sensor.consume_wake_motion()
+
+
+def test_save_dcd_waits_and_retries_busy_read_without_rewriting(monkeypatch):
+    import errno
+
+    sensor = bare_sensor()
+    events = []
+    sensor._send_packet = lambda *args: events.append("write")
+    monkeypatch.setattr(imu_bno086.time, "sleep", events.append)
+
+    def respond():
+        busy = "read" not in events
+        events.append("read")
+        if busy:
+            raise OSError(errno.EREMOTEIO, "busy")
+        sensor._responses[(6, 0)] = 0
+
+    sensor._process_available_packets = respond
+    sensor.save_calibration()
+    delay = imu_bno086.DCD_WRITE_DELAY
+    assert events == ["write", delay, "read", delay, "read"]
+    sensor._process_available_packets = Mock(side_effect=OSError(errno.EIO, "bus"))
+    with pytest.raises(OSError, match="bus"):
+        sensor.save_calibration()
+    sensor._process_available_packets.assert_called_once()
+
+
 def test_command_requires_matching_acknowledgement():
     sensor = bare_sensor()
     sensor._send_packet = Mock()

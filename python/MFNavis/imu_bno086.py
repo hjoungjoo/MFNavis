@@ -5,6 +5,7 @@ sequences, channel routing and FIFO batch processing. Import only when A0
 has been identified: importing Blinka can access GPIO on a Raspberry Pi.
 """
 
+import errno
 import logging
 import math
 import struct
@@ -19,6 +20,11 @@ ACCEL, GYRO, MAG, LINEAR_ACCEL, ROTATION, GAME_ROTATION = 1, 2, 3, 4, 5, 8
 REPORT_INTERVAL_US = 33333
 REPORT_TIMEOUT = 1.0
 HEADING_STARTUP_TIMEOUT = 5.0
+# Two distinct, recent reports qualify a shake, independently of compass
+# accuracy. Units are rad/s and m/s², using reports already enabled on A0.
+WAKE_THRESHOLDS = {GYRO: 0.35, LINEAR_ACCEL: 1.8}
+WAKE_WINDOW = 0.15
+DCD_WRITE_DELAY = 0.1
 
 
 def magnetic_yaw_offset(quat, magnetic):
@@ -58,6 +64,8 @@ class BNO086(BNO08X_I2C):
     packets, so quaternion, accuracy and receipt epoch refer to one report.
     SH-2 accuracy levels are not BNO055 offset-calibration levels.
     """
+
+    _wake_at = None
 
     def __init__(self, i2c, *, use_magnetometer=False):
         self.use_magnetometer = use_magnetometer
@@ -191,13 +199,28 @@ class BNO086(BNO08X_I2C):
             old = self._samples.get(report_id)
             if old is not None and old[0] == data[1]:
                 return  # Repeated sensor sequence must not renew freshness.
+            values = tuple(self._readings[report_id])
+            now = time.monotonic()
+            threshold = WAKE_THRESHOLDS.get(report_id)
+            if (
+                threshold is not None
+                and old is not None
+                and now - old[3] <= WAKE_WINDOW
+                and math.hypot(*values) >= threshold
+                and math.hypot(*old[1]) >= threshold
+            ):
+                self._wake_at = now
             self._samples[report_id] = (
                 data[1],
-                tuple(self._readings[report_id]),
+                values,
                 data[2] & 3,
-                time.monotonic(),
+                now,
                 time.time(),
             )
+
+    def consume_wake_motion(self):
+        at, self._wake_at = self._wake_at, None
+        return at is not None and time.monotonic() - at <= WAKE_WINDOW
 
     def _process_available_packets(self, max_packets=32):
         deadline = time.monotonic() + 0.025
@@ -225,8 +248,18 @@ class BNO086(BNO08X_I2C):
         if not response:
             return
         deadline = time.monotonic() + 2.0
+        # A header read immediately after Save DCD can hit a busy flash
+        # write. Wait before polling, and never retransmit the write itself.
+        if command == 6:
+            time.sleep(DCD_WRITE_DELAY)
         while time.monotonic() < deadline:
-            self._process_available_packets()
+            try:
+                self._process_available_packets()
+            except OSError as error:
+                if command != 6 or error.errno != errno.EREMOTEIO:
+                    raise
+                time.sleep(DCD_WRITE_DELAY)
+                continue
             if key in self._responses:
                 status = self._responses.pop(key)
                 if status:
@@ -260,6 +293,7 @@ class BNO086(BNO08X_I2C):
         else:
             raise TimeoutError("BNO086 did not start required motion reports")
         self._seed_magnetic_heading()
+        self._wake_at = None
 
     def _seed_magnetic_heading(self):
         """Check magnetic north before publishing the configured orientation.

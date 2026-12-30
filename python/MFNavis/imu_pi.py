@@ -622,6 +622,14 @@ def imu_monitor(shared_state, console_queue, log_queue, command_queue=None):
 
         if shared_state is not None:
             shared_state.set_imu(imu_sample)
+            if (
+                not using_fake
+                and imu.sensor_model == "BNO086"
+                and imu.sensor.consume_wake_motion()
+                and not update_failed
+                and imu_sample.sensor_healthy
+            ):
+                shared_state.power_event("imu_motion")
 
         # Pace the loop to the IMU sample rate: sleep only the remainder of the
         # sample period (period minus the work already done this iteration), so
