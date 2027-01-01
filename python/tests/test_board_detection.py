@@ -105,6 +105,39 @@ def test_missing_bus_is_not_legacy(monkeypatch):
         hardware_detect.detect_board_mode()
 
 
+@pytest.mark.parametrize(
+    "selection,probe,expected,sync",
+    [
+        (A0_MODE, LEGACY_MODE, A0_MODE, False),
+        (A0_MODE, OSError("bus fault"), A0_MODE, False),
+        (A0_MODE, A0_MODE, A0_MODE, True),
+        ("auto", LEGACY_MODE, LEGACY_MODE, False),
+    ],
+)
+def test_installed_board_profile_is_independent_of_fram_detection(
+    monkeypatch, tmp_path, selection, probe, expected, sync
+):
+    from PiFinder import config, fram_config, main
+
+    monkeypatch.setattr(main.utils, "data_dir", tmp_path)
+    monkeypatch.setattr(main.utils, "runtime_dir", tmp_path / "runtime")
+    monkeypatch.setattr(main, "_detected_board_mode", None)
+    (tmp_path / "board_mode.txt").write_text(selection + "\n")
+    (tmp_path / "config.json").write_text('{"board_mode":"legacy","language":"ko"}')
+    monkeypatch.setattr(hardware_detect, "detect_board_mode", Mock(side_effect=[probe]))
+    startup = Mock()
+    monkeypatch.setattr(fram_config, "startup_sync", startup)
+    main.prepare_hardware_settings()
+    assert startup.called is sync
+    main._save_detected_board_mode(config.Config())
+    cfg = config.Config()
+    assert get_board_mode(cfg) == expected
+    assert cfg.get_option("language") == "ko"
+    if expected == A0_MODE:
+        assert cfg.get_option("gps_baud_rate") == 115200
+        assert cfg.get_option("camera_lens_focal_length_mm") == 5.1017
+
+
 def test_board_changes_persist_without_losing_user_settings(monkeypatch, tmp_path):
     from PiFinder import config, keypad_led, main
 

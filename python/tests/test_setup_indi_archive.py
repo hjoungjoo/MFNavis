@@ -165,6 +165,30 @@ def test_install_failure_propagates(installation):
     assert "unexpected" not in result.stdout
 
 
+def test_fresh_install_defaults_to_a0_and_preserves_selection(installation):
+    def configure(**env):
+        return run_helper(
+            installation,
+            "mfnavis_configure_setup_board",
+            MFNAVIS_DATA_DIR=str(installation),
+            **env,
+        )
+
+    path = installation / "board_mode.txt"
+    assert configure().returncode == 0
+    assert path.read_text().strip() == "MFNavis_A0"
+    assert configure(MFNAVIS_BOARD_MODE="auto").returncode == 0
+    assert configure().returncode == 0
+    assert configure(MFNAVIS_BOARD_MODE="typo").returncode != 0
+    assert path.read_text().strip() == "auto"
+    path.unlink()
+    (installation / "config.json").write_text('{"board_mode":"legacy"}')
+    assert configure().returncode == 0
+    assert not path.exists()
+    assert configure(MFNAVIS_BOARD_MODE="MFNavis_A0").returncode == 0
+    assert path.read_text().strip() == "MFNavis_A0"
+
+
 def test_service_units_use_app_python(installation):
     # Capture sudo tee inputs in the temporary repository, with no host writes.
     script = """

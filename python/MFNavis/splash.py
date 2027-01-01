@@ -15,7 +15,7 @@ from PIL import ImageDraw
 from PiFinder import displays
 from PiFinder import hardware_detect
 from PiFinder import utils
-from PiFinder.board_config import A0_MODE
+from PiFinder.board_config import A0_MODE, installed_board_mode
 from PiFinder.branding import welcome_image as product_welcome_image
 from PiFinder.image_util import convert_image_to_mode
 
@@ -26,7 +26,9 @@ def do_nothing():
 
 def show_splash():
     try:
-        board_mode = hardware_detect.detect_board_mode()
+        board_mode = (
+            installed_board_mode(utils.data_dir) or hardware_detect.detect_board_mode()
+        )
     except (OSError, RuntimeError):
         board_mode = None
     if board_mode == A0_MODE:

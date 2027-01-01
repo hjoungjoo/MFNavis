@@ -44,6 +44,16 @@ wget -O /tmp/mfnavis-setup.sh https://raw.githubusercontent.com/hjoungjoo/MFNavi
 MFNAVIS_INSTALL_BRANCH=main bash /tmp/mfnavis-setup.sh
 ```
 
+**Fresh installations use the MFNavis_A0 board profile.** Setup saves the
+selection in `board_mode.txt` in the data directory. Reinstalling preserves
+the selection. Older installations with only `config.json` retain automatic
+detection. To change the selection, add `MFNAVIS_BOARD_MODE=MFNavis_A0` or
+`MFNAVIS_BOARD_MODE=auto` before `bash` in the setup command.
+
+The A0 display, keypad and GPS defaults apply even when sensors are missing.
+FRAM synchronization requires responses from both the BNO086 and FRAM.
+Camera selection is independent.
+
 **Fresh installations default to IMX462.** The ordinary setup command also
 installs IMX678 dependencies, the DKMS driver, overlays, generic tuning and menu
 permissions on Pi 5/CM5 Trixie. No camera installation options are required.

@@ -14,6 +14,15 @@ from PiFinder.image_util import convert_image_to_mode
 pytestmark = pytest.mark.unit
 
 
+def test_installed_a0_leaves_oled_to_main_even_without_sensors(monkeypatch, tmp_path):
+    monkeypatch.setattr(splash.utils, "data_dir", tmp_path)
+    (tmp_path / "board_mode.txt").write_text("MFNavis_A0\n")
+    probe = Mock(return_value="legacy")
+    monkeypatch.setattr(splash.hardware_detect, "detect_board_mode", probe)
+    splash.show_splash()
+    probe.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "mode,expected", [("RGB", (240, 80, 10)), ("BGR", (10, 80, 240))]
 )

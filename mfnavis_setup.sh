@@ -161,6 +161,8 @@ sudo install -d -o "${MFNAVIS_USER}" -g "${MFNAVIS_GROUP}" -m 755 \
     "${MFNAVIS_DATA_DIR}/logs" \
     "${MFNAVIS_DATA_DIR}/migrations"
 
+mfnavis_configure_setup_board
+
 # Wi-Fi config: retain the current mode and live network files on reinstall.
 for template in "${MFNAVIS_REPO_DIR}"/pi_config_files/dhcpcd.*; do
     target="/etc/${template##*/}"

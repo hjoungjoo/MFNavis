@@ -76,6 +76,10 @@ wget -O /tmp/mfnavis-setup.sh https://raw.githubusercontent.com/hjoungjoo/MFNavi
 MFNAVIS_INSTALL_BRANCH=main bash /tmp/mfnavis-setup.sh
 ```
 
+Fresh installations use **MFNavis_A0** as the default board. Reinstalling
+preserves the current selection. For older boards that need automatic
+detection, add `MFNAVIS_BOARD_MODE=auto` before `bash` in the command above.
+
 Fresh installations default to **IMX462**. Pi 5/CM5 Trixie also installs IMX678
 support without extra options. After installation, select **IMX678 (Auto)** in
 the camera menu. On CM5 this applies the CSI0 converter configuration

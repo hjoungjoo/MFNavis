@@ -126,20 +126,21 @@ def show_startup_gps_status(menu: MenuManager, gps_backend: str) -> None:
 
 
 def prepare_hardware_settings():
-    """Identify A0 and reconcile FRAM before any startup settings are consumed."""
+    """Select the installed profile, but only sync FRAM on confirmed hardware."""
     global _detected_board_mode
     from PiFinder import fram_config
-    from PiFinder.board_config import A0_MODE
+    from PiFinder.board_config import A0_MODE, installed_board_mode
     from PiFinder.hardware_detect import detect_board_mode
 
-    _detected_board_mode = None
     fram_config.disable(utils.runtime_dir)
+    _detected_board_mode = installed_board_mode(utils.data_dir)
     try:
-        _detected_board_mode = detect_board_mode()
+        detected = detect_board_mode()
     except Exception:
         logger.exception("Could not identify carrier hardware; FRAM sync disabled")
         return
-    if _detected_board_mode == A0_MODE:
+    _detected_board_mode = _detected_board_mode or detected
+    if detected == A0_MODE:
         try:
             fram_config.startup_sync(
                 Path(utils.data_dir, "config.json"),

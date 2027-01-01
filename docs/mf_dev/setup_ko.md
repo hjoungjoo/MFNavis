@@ -57,6 +57,16 @@ wget -O /tmp/mfnavis-setup.sh https://raw.githubusercontent.com/hjoungjoo/MFNavi
 MFNAVIS_INSTALL_BRANCH=main bash /tmp/mfnavis-setup.sh
 ```
 
+**새 설치의 기본 보드는 MFNavis_A0**입니다. 설치기는 데이터 폴더에
+`board_mode.txt`를 저장합니다. 재설치 시 기존 선택을 유지하며, 이미
+`config.json`만 있는 장비는 기존 자동 감지를 유지합니다. 선택을 변경하려면
+설치 명령의 `bash` 앞에 `MFNAVIS_BOARD_MODE=MFNavis_A0` 또는
+`MFNAVIS_BOARD_MODE=auto`를 추가하세요.
+
+A0를 선택하면 센서가 없어도 A0 화면, 키패드 및 GPS 기본값이 적용됩니다.
+BNO086과 FRAM이 모두 응답할 때만 FRAM 설정을 동기화합니다.
+카메라 선택은 별도입니다.
+
 **새 설치의 기본 카메라는 IMX462**입니다. 위 일반 설치 명령을 그대로
 사용하면 Pi 5/CM5 Trixie에서 IMX678 드라이버·오버레이·튜닝·메뉴 권한도
 함께 준비됩니다. 사용자가 설치 옵션을 지정할 필요는 없습니다.

@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
 # Shared runtime setup for the main installer and the local Trixie installer.
 
+mfnavis_configure_setup_board() {
+    local path="${MFNAVIS_DATA_DIR}/board_mode.txt"
+    local mode="${MFNAVIS_BOARD_MODE:-}"
+    if [[ -z "${mode}" ]]; then
+        # Older installations without a selection continue to use auto detection.
+        if [[ -e "${path}" || -e "${MFNAVIS_DATA_DIR}/config.json" ]]; then
+            return 0
+        fi
+        mode=MFNavis_A0
+    fi
+    case "${mode}" in
+        MFNavis_A0|auto) ;;
+        *) echo "MFNAVIS_BOARD_MODE must be MFNavis_A0 or auto" >&2; return 1 ;;
+    esac
+    printf '%s\n' "${mode}" > "${path}" || return
+    echo "MFNavis board mode: ${mode}"
+}
+
 mfnavis_select_setup_python() {
     MFNAVIS_OS_CODENAME="$(. /etc/os-release; printf '%s' "${VERSION_CODENAME:-}")"
     if [[ "${MFNAVIS_OS_CODENAME}" != trixie ]]; then

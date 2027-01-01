@@ -9,6 +9,15 @@ LEGACY_MODE = "legacy"
 A0_GPS_DEFAULTS = {"gps_type": "ublox", "gps_baud_rate": 115200}
 
 
+def installed_board_mode(data_dir: Path) -> str | None:
+    """Read the installation preference before config.json or FRAM is loaded."""
+    try:
+        mode = (data_dir / "board_mode.txt").read_text().strip()
+    except FileNotFoundError:
+        return None
+    return A0_MODE if mode == A0_MODE else None
+
+
 def split_board_defaults(defaults: dict) -> tuple[dict, dict]:
     """Keep carrier-specific defaults out of saved configuration snapshots."""
     common = defaults.copy()
