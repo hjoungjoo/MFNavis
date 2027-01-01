@@ -141,8 +141,9 @@ mfnavis_plan_setup_camera
 mfnavis_prepare_indi_archive
 
 bash "${MFNAVIS_REPO_DIR}/scripts/ensure_tetra3_link.sh" "${MFNAVIS_REPO_DIR}"
-bash "${MFNAVIS_REPO_DIR}/scripts/setup_mfds.sh"
+# setup_mfds.sh uses the exported MFNAVIS_PYTHON, created here on first install.
 mfnavis_install_setup_python
+bash "${MFNAVIS_REPO_DIR}/scripts/setup_mfds.sh"
 mfnavis_install_setup_indi
 
 # Setup GPSD

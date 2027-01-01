@@ -188,6 +188,14 @@ mfnavis_configure_python_services
         )
 
 
+def test_fresh_setup_creates_app_python_before_mfds():
+    setup = (ROOT / "mfnavis_setup.sh").read_text().splitlines()
+    # setup_mfds.sh executes MFNAVIS_PYTHON, which is absent on a fresh OS.
+    assert setup.index("mfnavis_install_setup_python") < setup.index(
+        'bash "${MFNAVIS_REPO_DIR}/scripts/setup_mfds.sh"'
+    )
+
+
 def test_python_dependencies_follow_os_and_gpio_needs(installation):
     interpreter = installation / "app-venv/bin/python"
     interpreter.parent.mkdir(parents=True)
