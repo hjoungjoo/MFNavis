@@ -11,6 +11,9 @@ else:
     from boot_config import get_boot_config_path
 
 
+CM5_CONVERTER = "imx678-mfnavis-cm5-converter"
+
+
 def _default_imx678_overlay(model_path=Path("/proc/device-tree/model")) -> str:
     """MFNavis CM5 uses the verified CSI0 converter without installer options."""
     try:
@@ -18,7 +21,7 @@ def _default_imx678_overlay(model_path=Path("/proc/device-tree/model")) -> str:
     except OSError:
         model = ""
     if "Raspberry Pi Compute Module 5" in model:
-        return "imx678-mfnavis-cm5-converter"
+        return CM5_CONVERTER
     return "imx678-mfnavis"
 
 
@@ -26,7 +29,7 @@ def _switch_imx678(boot_config_path, *, converter: bool = False) -> None:
     """Keep the selected board wiring across menu switches and boot sections."""
     boot = Path(boot_config_path)
     lines = boot.read_text().splitlines(keepends=True)
-    names = ("imx678-mfnavis", "imx678-mfnavis-cm5-converter")
+    names = ("imx678-mfnavis", CM5_CONVERTER)
     candidates = [
         line.strip().lstrip("#").strip()
         for line in lines
@@ -35,7 +38,7 @@ def _switch_imx678(boot_config_path, *, converter: bool = False) -> None:
     ]
     active = [line.strip() for line in lines if line.strip() in candidates]
     if converter:
-        selected = "dtoverlay=imx678-mfnavis-cm5-converter"
+        selected = f"dtoverlay={CM5_CONVERTER}"
     elif active or candidates:
         selected = (active or candidates)[-1]
     else:
@@ -45,10 +48,15 @@ def _switch_imx678(boot_config_path, *, converter: bool = False) -> None:
         raise RuntimeError(
             "Prepare IMX678 first: sudo bash scripts/install_imx678.sh --install"
         )
+    # Keep firmware detection available alongside the explicit CSI0 wiring.
+    auto_detect = int(overlay == CM5_CONVERTER)
     result = []
     for line in lines:
         value = line.strip()
-        if value.lstrip("#").strip() == selected or value == "camera_auto_detect=0":
+        if value.lstrip("#").strip() == selected or value in (
+            "camera_auto_detect=0",
+            "camera_auto_detect=1",
+        ):
             continue
         if value.startswith(("dtoverlay=imx", "camera_auto_detect=")):
             line = "#" + line
@@ -58,7 +66,7 @@ def _switch_imx678(boot_config_path, *, converter: bool = False) -> None:
         result.pop()
     if result and not result[-1].endswith("\n"):
         result[-1] += "\n"
-    result.extend(["[all]\n", "camera_auto_detect=0\n", selected + "\n"])
+    result.extend(["[all]\n", f"camera_auto_detect={auto_detect}\n", selected + "\n"])
     boot.write_text("".join(result))
 
 
@@ -111,7 +119,12 @@ def switch_boot(cam_type: str, *, converter: bool = False) -> None:
 def ensure_default_boot(cam_type: str = "imx462") -> bool:
     """Select the product camera only if no sensor overlay is configured."""
     with open(get_boot_config_path(), "r") as boot_in:
-        if any(line.strip().startswith("dtoverlay=imx") for line in boot_in):
+        if any(
+            line.strip().startswith(
+                ("dtoverlay=imx", "dtoverlay=ov", "dtoverlay=arducam")
+            )
+            for line in boot_in
+        ):
             return False
     switch_boot(cam_type)
     return True

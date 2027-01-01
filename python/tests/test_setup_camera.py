@@ -31,6 +31,7 @@ def setup_camera(tmp_path):
         }
         env.update(
             MFNAVIS_REPO_DIR=str(repo),
+            MFNAVIS_DATA_DIR=str(tmp_path),
             MFNAVIS_USER="testuser",
             MFNAVIS_OS_CODENAME="trixie",
             BOOT_CONFIG=str(boot),
@@ -82,7 +83,7 @@ def test_default_cm5_prepares_support_then_preserves_sensor(setup_camera):
     assert boot.read_text() == before
 
 
-def test_fresh_setup_installs_support_but_selects_imx462(setup_camera):
+def test_legacy_setup_installs_support_but_selects_imx462(setup_camera):
     invoke, boot = setup_camera
     boot.write_text("camera_auto_detect=1\n")
     result, events = invoke()
@@ -91,6 +92,28 @@ def test_fresh_setup_installs_support_but_selects_imx462(setup_camera):
     assert events[1] == "check --check"
     assert events[2].endswith("-m MFNavis.switch_camera --default imx462")
     assert not any("--activate-converter" in event for event in events)
+
+
+@pytest.mark.parametrize(
+    "board,options,expected",
+    [
+        ("MFNavis_A0", {}, "imx678"),
+        ("auto", {}, "imx462"),
+        ("MFNavis_A0", {"mode": "false"}, "imx462"),
+        ("MFNavis_A0", {"model": "Raspberry Pi 5"}, "imx462"),
+    ],
+)
+def test_camera_default_follows_installed_board_and_driver_support(
+    setup_camera, tmp_path, board, options, expected
+):
+    invoke, boot = setup_camera
+    boot.write_text("camera_auto_detect=1\n")
+    (tmp_path / "board_mode.txt").write_text(board + "\n")
+    result, events = invoke(**options)
+    assert result.returncode == 0, result.stderr
+    assert events[-1].endswith(f"-m MFNavis.switch_camera --default {expected}")
+    if expected == "imx678":
+        assert events[1] == "check --check"
 
 
 def test_converter_install_selects_board_without_imx462_fallback(setup_camera):

@@ -59,9 +59,17 @@ mfnavis_install_setup_camera() {
     fi
     case "${camera}" in
         keep)
-            # Existing overlays, including custom IMX678 parameters, win.
+            # Firmware auto-detection alone cannot power the A0 CSI0 converter.
+            # --default leaves an existing sensor and its wiring untouched.
+            local default_camera=imx462
+            local board_file="${MFNAVIS_DATA_DIR}/board_mode.txt"
+            if [[ "${MFNAVIS_PREPARE_IMX678}" == true &&
+                  "$(mfnavis_board_model)" == *"Compute Module 5"* &&
+                  -f "${board_file}" ]] && grep -qx MFNavis_A0 "${board_file}"; then
+                default_camera=imx678
+            fi
             sudo env PYTHONPATH="${MFNAVIS_REPO_DIR}/python" python3 \
-                -m MFNavis.switch_camera --default imx462
+                -m MFNavis.switch_camera --default "${default_camera}"
             ;;
         imx678-cm5-converter) ;; # Installer backed up and selected this profile.
         *)

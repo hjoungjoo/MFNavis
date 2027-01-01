@@ -75,10 +75,10 @@ MFNAVIS_INSTALL_BRANCH=main bash /tmp/mfnavis-setup.sh
 유지합니다. 자동 감지가 필요한 기존형 보드는 위 명령에서 `bash` 앞에
 `MFNAVIS_BOARD_MODE=auto`를 추가하세요.
 
-새 설치의 기본 카메라는 **IMX462**입니다. Pi 5/CM5 Trixie에서는 별도 옵션
-없이 IMX678 지원도 함께 설치합니다. 설치 후 메뉴에서 **IMX678 (Auto)**를
-선택하면 CM5는 CSI0 컨버터(GPIO34/35, 4레인, 74.25 MHz) 설정을 적용하고
-재부팅합니다. 다른 카메라로 바꿨다가 돌아와도 이 설정을 유지합니다.
+**MFNavis_A0와 CM5** 조합에서는 새 설치 시 카메라 자동 감지를 켠 채
+IMX678 CSI0 전용 컨버터(GPIO34/35, 4레인, 74.25 MHz)를 활성화합니다.
+다른 보드의 기본 카메라는 IMX462입니다. 기존 카메라 선택은 유지하며,
+카메라 메뉴에서 **IMX678 (Auto)**로 전환할 수 있습니다.
 [카메라 설정 안내](docs/mf_dev/setup_ko.md#mfnavis-설치갱신)를 참조하세요.
 
 설치 완료 메시지를 확인한 뒤 재부팅합니다.

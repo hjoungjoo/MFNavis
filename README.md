@@ -80,11 +80,11 @@ Fresh installations use **MFNavis_A0** as the default board. Reinstalling
 preserves the current selection. For older boards that need automatic
 detection, add `MFNAVIS_BOARD_MODE=auto` before `bash` in the command above.
 
-Fresh installations default to **IMX462**. Pi 5/CM5 Trixie also installs IMX678
-support without extra options. After installation, select **IMX678 (Auto)** in
-the camera menu. On CM5 this applies the CSI0 converter configuration
-(GPIO34/35, four lanes, 74.25 MHz) and reboots. Switching away and back preserves
-that configuration. See [camera setup](docs/mf_dev/setup_en.md#install-or-update-mfnavis).
+Fresh **MFNavis_A0 installations on CM5** enable firmware camera detection
+alongside the IMX678 CSI0 converter (GPIO34/35, four lanes, 74.25 MHz).
+Other boards default to IMX462. Setup preserves an existing camera selection.
+Use **IMX678 (Auto)** in the camera menu to switch back to the converter.
+See [camera setup](docs/mf_dev/setup_en.md#install-or-update-mfnavis).
 
 After the script reports successful completion, reboot:
 

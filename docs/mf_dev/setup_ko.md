@@ -65,13 +65,14 @@ MFNAVIS_INSTALL_BRANCH=main bash /tmp/mfnavis-setup.sh
 
 A0를 선택하면 센서가 없어도 A0 화면, 키패드 및 GPS 기본값이 적용됩니다.
 BNO086과 FRAM이 모두 응답할 때만 FRAM 설정을 동기화합니다.
-카메라 선택은 별도입니다.
 
-**새 설치의 기본 카메라는 IMX462**입니다. 위 일반 설치 명령을 그대로
-사용하면 Pi 5/CM5 Trixie에서 IMX678 드라이버·오버레이·튜닝·메뉴 권한도
-함께 준비됩니다. 사용자가 설치 옵션을 지정할 필요는 없습니다.
+**MFNavis_A0와 CM5** 조합에서 카메라를 지정하지 않은 새 설치는
+`camera_auto_detect=1`과 `dtoverlay=imx678-mfnavis-cm5-converter`를 함께
+적용합니다. 컨버터의 전원·리셋에는 전용 오버레이가 필요합니다. 다른 보드와
+IMX678 지원을 끈 새 설치는 IMX462가 기본입니다. Pi 5/CM5 Trixie에서는
+기본으로 IMX678 드라이버·오버레이·튜닝·메뉴 권한을 설치합니다.
 
-설치 이후 `Settings > Camera > Camera Type > IMX678 (Auto)`를 선택하면
+기존 카메라에서 `Settings > Camera > Camera Type > IMX678 (Auto)`를 선택하면
 CM5에서는 **CSI0, 4레인, 74.25 MHz, GPIO34/35 전원·리셋 시퀀스**가 자동
 적용되고 재부팅됩니다. IMX462·IMX296·IMX477로 바꿨다가 IMX678로 돌아와도
 컨버터 설정을 유지합니다. 이미 선택된 IMX678을 다시 선택하면 재부팅하지
@@ -81,7 +82,7 @@ CM5에서는 **CSI0, 4레인, 74.25 MHz, GPIO34/35 전원·리셋 시퀀스**가
 
 | 설치 옵션 | 동작 |
 | --- | --- |
-| `MFNAVIS_CAMERA=keep` (기본) | 기존 카메라 보존, 선택이 없는 새 설치만 IMX462 |
+| `MFNAVIS_CAMERA=keep` (기본) | 기존 카메라 보존. 선택이 없으면 A0 CM5는 IMX678 컨버터, 그 외는 IMX462 |
 | `MFNAVIS_CAMERA=imx678-cm5-converter` | CM5 CSI0 컨버터 드라이버 설치 및 선택 |
 | `MFNAVIS_CAMERA=imx678` | IMX678 설치 및 선택; CM5는 CSI0 컨버터 기본값, 저장된 배선 옵션 우선 |
 | `MFNAVIS_CAMERA=imx462` / `imx296` / `imx477` | 해당 카메라를 명시적으로 선택 |
@@ -673,8 +674,7 @@ generic 튜닝·메뉴 전환 권한을 준비한다. 현재 카메라를 중지
 재빌드를 시도한다. 새 커널에서의 빌드 성공 여부는 업데이트 후 확인한다.
 
 전체 설치는 Pi 5/CM5 Trixie에서 IMX678 지원을 기본으로 준비한다.
-새 설치는 IMX462로 시작하며 설치 이후 카메라 메뉴에서 IMX678을 선택한다.
-CM5에서는 컨버터 설정이 자동 적용되므로 설치 옵션은 필요하지 않다.
+새 A0 CM5 설치에서는 카메라 자동 감지와 CSI0 컨버터를 함께 활성화한다.
 재설치의 기본 `keep`은 기존 카메라 선택을 유지한다. 필요한 libcamera·빌드 패키지를
 설치한 뒤 호환성을 검사하며, 커널 헤더 메타패키지를 설치해 이후 OS 커널
 업데이트 시 DKMS 재빌드가 가능하게 한다. 이미 설치된 같은 종류의 새 커널도
@@ -684,9 +684,9 @@ CM5에서는 컨버터 설정이 자동 적용되므로 설치 옵션은 필요�
 
 ### 실제 모듈 연결 후
 
-**MFNavis A0 PWR2-PD 컨버터 + CM5 CSI0**는 일반 설치를 마친 뒤 메뉴에서
-`IMX678 (Auto)`를 선택하면 된다. 이전 버전의 설치를 수동으로 보완하거나
-메뉴 접근이 어려운 경우에만 다음 명령으로 준비·선택할 수 있다:
+**MFNavis A0 PWR2-PD 컨버터 + CM5 CSI0**는 새 설치 후 재부팅하면 사용할 수 있다.
+다른 카메라에서 전환하려면 메뉴에서 `IMX678 (Auto)`를 선택한다.
+이전 설치를 수동으로 보완하려면 다음 명령을 사용한다.
 
 ```bash
 sudo bash scripts/install_imx678.sh --activate-converter

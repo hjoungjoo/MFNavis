@@ -58,12 +58,11 @@ lock; this requires a dedicated bus, without other devices or probing tools.
 This is software sequencing; rail voltages and actual timing still require
 oscilloscope validation on the assembled converter.
 
-Ordinary MFNavis setup needs no camera options on CM5 Trixie: it installs IMX678
-support while keeping IMX462 as the fresh-install default. Afterwards, select
-**IMX678 (Auto)** in the camera menu. On CM5, the first selection automatically
-uses this CSI0 converter overlay and reboots. Switching away and back preserves
-it. Previously saved custom wiring takes precedence; non-CM5 boards retain the
-generic IMX678 default.
+Fresh MFNavis_A0 installations on CM5 Trixie enable this CSI0 converter
+alongside firmware camera detection. The overlay supplies the converter power
+sequence that detection alone cannot provide. To switch from another sensor,
+select **IMX678 (Auto)** in the camera menu. Previously saved custom wiring
+takes precedence. Other boards retain the generic IMX678 profile.
 
 For manual repair of an older installation, install and select this board
 (backs up config.txt; does not reboot):
@@ -88,7 +87,7 @@ MFNavis updates do not change system drivers.
 The resulting `[all]` section selects:
 
 ```ini
-camera_auto_detect=0
+camera_auto_detect=1
 dtoverlay=imx678-mfnavis-cm5-converter
 ```
 

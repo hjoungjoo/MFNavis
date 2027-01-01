@@ -52,13 +52,14 @@ detection. To change the selection, add `MFNAVIS_BOARD_MODE=MFNavis_A0` or
 
 The A0 display, keypad and GPS defaults apply even when sensors are missing.
 FRAM synchronization requires responses from both the BNO086 and FRAM.
-Camera selection is independent.
 
-**Fresh installations default to IMX462.** The ordinary setup command also
-installs IMX678 dependencies, the DKMS driver, overlays, generic tuning and menu
-permissions on Pi 5/CM5 Trixie. No camera installation options are required.
+**Fresh MFNavis_A0 installations on CM5** set `camera_auto_detect=1` together
+with `dtoverlay=imx678-mfnavis-cm5-converter`. The converter needs its overlay
+for power and reset. Other boards and installations that opt out of IMX678
+support default to IMX462. Setup installs IMX678 dependencies, the DKMS driver,
+overlays, generic tuning and menu permissions on Pi 5/CM5 Trixie by default.
 
-After installation, select `Settings > Camera > Camera Type > IMX678 (Auto)`.
+To change cameras, select `Settings > Camera > Camera Type > IMX678 (Auto)`.
 On CM5, this automatically selects the verified **CSI0 converter** (GPIO34/35,
 four lanes, 74.25 MHz and the board power sequence), then reboots. Switching to
 IMX462/IMX296/IMX477 and back preserves the converter configuration. Selecting
@@ -68,7 +69,7 @@ The following environment variables are optional administrative overrides.
 
 | Option | Behavior |
 | --- | --- |
-| `MFNAVIS_CAMERA=keep` (default) | Preserve the existing camera; select IMX462 only when none is configured |
+| `MFNAVIS_CAMERA=keep` (default) | Preserve the existing camera. If none is selected, use the IMX678 converter on A0 CM5 and IMX462 elsewhere |
 | `MFNAVIS_CAMERA=imx678-cm5-converter` | Install and select the CM5 CSI0 converter |
 | `MFNAVIS_CAMERA=imx678` | Install and select IMX678; CM5 defaults to the CSI0 converter, saved wiring takes precedence |
 | `MFNAVIS_CAMERA=imx462` / `imx296` / `imx477` | Explicitly select that sensor |

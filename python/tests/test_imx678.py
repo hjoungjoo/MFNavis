@@ -68,7 +68,7 @@ def test_fresh_cm5_menu_selection_needs_no_install_options(
     monkeypatch.setattr(callbacks, "sys_utils", system)
     ui = SimpleNamespace(config_object=Mock(), message=Mock())
     callbacks.switch_cam_imx678(ui)
-    expected = "[all]\ncamera_auto_detect=0\ndtoverlay=imx678-mfnavis-cm5-converter\n"
+    expected = "[all]\ncamera_auto_detect=1\ndtoverlay=imx678-mfnavis-cm5-converter\n"
     assert boot.read_text().endswith(expected)
     system.restart_system.assert_called_once()
     # Selecting the already-active sensor is idempotent and does not reboot.
@@ -288,7 +288,7 @@ def test_converter_activation_is_unique_global_and_survives_menu_switch(
     switch_camera.switch_boot("imx678", converter=True)
     expected = boot.read_text()
     assert expected.endswith(
-        "[all]\ncamera_auto_detect=0\ndtoverlay=imx678-mfnavis-cm5-converter\n"
+        "[all]\ncamera_auto_detect=1\ndtoverlay=imx678-mfnavis-cm5-converter\n"
     )
     assert sum(line.startswith("dtoverlay=imx") for line in expected.splitlines()) == 1
     switch_camera.switch_boot("imx678")
@@ -296,7 +296,7 @@ def test_converter_activation_is_unique_global_and_survives_menu_switch(
     switch_camera.switch_boot("imx462")
     switch_camera.switch_boot("imx678")
     assert boot.read_text().endswith(
-        "[all]\ncamera_auto_detect=0\ndtoverlay=imx678-mfnavis-cm5-converter\n"
+        "[all]\ncamera_auto_detect=1\ndtoverlay=imx678-mfnavis-cm5-converter\n"
     )
 
 
